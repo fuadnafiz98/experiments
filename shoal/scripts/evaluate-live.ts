@@ -31,7 +31,7 @@ const unanswerable = ["What is the wifi password for visitors?", "Which dentist 
 
 export async function evaluateLive(db: DatabaseSync, { label, sample, seed, paceMs }: { label: string; sample: number; seed: number; paceMs: number }): Promise<void> {
   const mode = configuredMode();
-  if (mode.mode !== "live") throw new Error("The live evaluation needs OPENROUTER_API_KEY.");
+  if (mode.mode !== "live") throw new Error("The live evaluation needs OPENROUTER_API_KEY or SHOAL_CHAT_URL.");
   const questions = chooseQuestions(db, sample, seed);
   const evaluation: LiveEvaluation = {
     date: new Date().toISOString().slice(0, 10), messages: (db.prepare("SELECT COUNT(*) AS n FROM messages").get() as { n: number }).n,

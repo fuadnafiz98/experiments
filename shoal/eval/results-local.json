@@ -1,0 +1,4323 @@
+{
+ "date": "2026-12-28",
+ "messages": 20007,
+ "models": [
+  "qwen3.5-4b"
+ ],
+ "embedding": "qwen3-embedding-0.6b",
+ "wanted": 24,
+ "seed": 3,
+ "results": [
+  {
+   "id": "q39",
+   "category": "decision",
+   "question": "How frequently does the customer newsletter go out?",
+   "viewerId": "p1",
+   "expected": [
+    "every six weeks"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m11388"
+   ],
+   "problems": [],
+   "cited": true,
+   "threadCited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The customer newsletter is sent every six weeks, with one field story each time [1]. This decision was made by Juno Mossgrave on 2025-09-24 in the marketing channel. People unsubscribed when it was more frequent.",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m11388",
+      "channelId": "c12",
+      "threadId": "m11384",
+      "ts": "2025-09-24T17:40:57.481Z",
+      "label": "Decision in marketing",
+      "quote": "The newsletter is sent every six weeks, with one field story each time. Reason: people unsubscribed when it was more frequent.",
+      "n": 1
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "How frequently does the customer newsletter go out?"
+      },
+      "summary": "8 close and 2 loose matches for \"How frequently does the customer newsletter go out?\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 32.4,
+        "serverMs": 16,
+        "exhaustiveSearchCount": 193,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 27,
+        "serverMs": 18,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 63.8,
+        "serverMs": 54,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 42.7,
+        "serverMs": 33,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 62.1,
+        "serverMs": 53,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 5,
+        "clientMs": 5.4,
+        "serverMs": 2,
+        "exhaustiveSearchCount": 5,
+        "paths": [
+         "candidates"
+        ]
+       }
+      ],
+      "ms": 158
+     }
+    ],
+    "mode": "live",
+    "model": "qwen3.5-4b",
+    "modelCalls": [
+     {
+      "model": "qwen3.5-4b",
+      "ms": 6675,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 6675,
+     "reefMs": 233,
+     "firstTextMs": 3223
+    },
+    "tookMs": 6853
+   }
+  },
+  {
+   "id": "q16",
+   "category": "superseded decision",
+   "question": "What data do we load in the test environment?",
+   "viewerId": "p1",
+   "expected": [
+    "synthetic river data"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m16755"
+   ],
+   "problems": [],
+   "cited": true,
+   "threadCited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The test environment data is filled with synthetic river data instead of copying customers. This decision was made on 2026-07-03 by Stellan Greywater in the qa channel [1]. Previously, the staging site got a masked production copy every night, but that was superseded because masking missed two contact fields [2].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m16755",
+      "channelId": "c17",
+      "threadId": "m16745",
+      "ts": "2026-07-03T13:36:50.871Z",
+      "label": "Decision in qa",
+      "quote": "Staging no longer copies customers; it is filled with synthetic river data instead. Reason: masking missed two contact fields.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m3750",
+      "channelId": "c17",
+      "threadId": "m3741",
+      "ts": "2024-07-25T13:19:42.453Z",
+      "label": "Decision in qa",
+      "quote": "The staging site gets a masked production copy every night. Reason: bugs only show up with real volumes.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "What data do we load in the test environment?"
+      },
+      "summary": "5 close and 5 loose matches for \"What data do we load in the test environment?\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 19.3,
+        "serverMs": 14,
+        "exhaustiveSearchCount": 193,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 21.7,
+        "serverMs": 18,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 53.7,
+        "serverMs": 48,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 46.5,
+        "serverMs": 42,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 44.3,
+        "serverMs": 33,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 6,
+        "clientMs": 6,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 6,
+        "paths": [
+         "candidates"
+        ]
+       }
+      ],
+      "ms": 112
+     }
+    ],
+    "mode": "live",
+    "model": "qwen3.5-4b",
+    "modelCalls": [
+     {
+      "model": "qwen3.5-4b",
+      "ms": 8469,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 8469,
+     "reefMs": 192,
+     "firstTextMs": 3115
+    },
+    "tookMs": 8585
+   }
+  },
+  {
+   "id": "q57",
+   "category": "problem and solution",
+   "question": "What did we do about large exports timing out?",
+   "viewerId": "p1",
+   "expected": [
+    "background jobs"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m5417"
+   ],
+   "problems": [],
+   "cited": true,
+   "threadCited": true,
+   "failure": null,
+   "answer": {
+    "answer": "We fixed the export timeout by switching to background jobs. Customers asking for a full year of data previously got a gateway timeout because we built the whole file in memory before sending the first byte. The fix was to run exports as background jobs and give the caller a download link [1][2].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m5417",
+      "channelId": "c20",
+      "threadId": "m5411",
+      "ts": "2024-10-28T11:32:18.527Z",
+      "label": "Solution in public-api",
+      "quote": "Exports run as background jobs now and the caller gets a download link.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m5411",
+      "channelId": "c20",
+      "threadId": "m5411",
+      "ts": "2024-10-28T09:35:31.220Z",
+      "label": "Problem in public-api",
+      "quote": "Customers asking for a full year of data get a gateway timeout.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "What did we do about large exports timing out?"
+      },
+      "summary": "8 close and 2 loose matches for \"What did we do about large exports timing out?\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 17.9,
+        "serverMs": 14,
+        "exhaustiveSearchCount": 193,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 21.7,
+        "serverMs": 18,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 52.1,
+        "serverMs": 47,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 39.6,
+        "serverMs": 35,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 54.3,
+        "serverMs": 50,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 7,
+        "clientMs": 5.6,
+        "serverMs": 2,
+        "exhaustiveSearchCount": 7,
+        "paths": [
+         "candidates"
+        ]
+       }
+      ],
+      "ms": 115
+     },
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "large exports timeout",
+       "match": "both",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "8 records for \"large exports timeout\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "multi_query",
+        "description": "BM25(statement) + BM25(statement) + BM25(statement), filters channel_id In [30 values]",
+        "rows": 4,
+        "clientMs": 7,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 2,
+        "paths": [
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered"
+        ]
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 16.9,
+        "serverMs": 13,
+        "exhaustiveSearchCount": 193,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       }
+      ],
+      "ms": 56
+     },
+     {
+      "tool": "get_thread",
+      "input": {
+       "threadId": "m5411"
+      },
+      "summary": "6 messages in public-api",
+      "reef": [],
+      "ms": 1
+     }
+    ],
+    "mode": "live",
+    "model": "qwen3.5-4b",
+    "modelCalls": [
+     {
+      "model": "qwen3.5-4b",
+      "ms": 5855,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     },
+     {
+      "model": "qwen3.5-4b",
+      "ms": 3735,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     },
+     {
+      "model": "qwen3.5-4b",
+      "ms": 6701,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 16291,
+     "reefMs": 215,
+     "firstTextMs": 11463
+    },
+    "tookMs": 16479
+   }
+  },
+  {
+   "id": "q79",
+   "category": "owner",
+   "question": "Who manages the icon set?",
+   "viewerId": "p1",
+   "expected": [
+    "Nadia Wetherly"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m12349"
+   ],
+   "problems": [],
+   "cited": true,
+   "threadCited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The icon set is managed by Nadia Wetherly, who added requests to their board on 2025-11-14 [1]. This replaced the earlier arrangement where Sorrel Fallowmere managed it [2].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m12349",
+      "channelId": "c13",
+      "threadId": "m12349",
+      "ts": "2025-11-14T16:04:20.001Z",
+      "label": "Decision in design",
+      "quote": "The icon set is with Nadia Wetherly now, add requests to their board.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m3345",
+      "channelId": "c13",
+      "threadId": null,
+      "ts": "2024-07-03T15:10:16.556Z",
+      "label": "Decision in design",
+      "quote": "The icon set is with Sorrel Fallowmere now, add requests to their board.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "Who manages the icon set?"
+      },
+      "summary": "1 close and 9 loose matches for \"Who manages the icon set?\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 17.6,
+        "serverMs": 14,
+        "exhaustiveSearchCount": 193,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 20.2,
+        "serverMs": 17,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 50.4,
+        "serverMs": 41,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 35.1,
+        "serverMs": 30,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 52.1,
+        "serverMs": 47,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 8,
+        "clientMs": 5.3,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 8,
+        "paths": [
+         "candidates"
+        ]
+       }
+      ],
+      "ms": 109
+     }
+    ],
+    "mode": "live",
+    "model": "qwen3.5-4b",
+    "modelCalls": [
+     {
+      "model": "qwen3.5-4b",
+      "ms": 6378,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 6378,
+     "reefMs": 181,
+     "firstTextMs": 3599
+    },
+    "tookMs": 6490
+   }
+  },
+  {
+   "id": "q99",
+   "category": "date",
+   "question": "When is the data centre maintenance window?",
+   "viewerId": "p1",
+   "expected": [
+    "23 May 2025"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m8725"
+   ],
+   "problems": [],
+   "cited": true,
+   "threadCited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The data centre maintenance window was scheduled for 23 May 2025, when power was cut to the racks for maintenance [1].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m8725",
+      "channelId": "c15",
+      "threadId": "m8725",
+      "ts": "2025-04-25T11:01:14.650Z",
+      "label": "Decision in infrastructure",
+      "quote": "The data centre will cut power to our racks for maintenance on 23 May 2025, we run from standby.",
+      "n": 1
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "When is the data centre maintenance window?"
+      },
+      "summary": "5 close and 5 loose matches for \"When is the data centre maintenance window?\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 19.4,
+        "serverMs": 15,
+        "exhaustiveSearchCount": 193,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 27.6,
+        "serverMs": 24,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 92.9,
+        "serverMs": 87,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 83,
+        "serverMs": 77,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 91.4,
+        "serverMs": 86,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 5,
+        "clientMs": 6.9,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 5,
+        "paths": [
+         "candidates"
+        ]
+       }
+      ],
+      "ms": 160
+     }
+    ],
+    "mode": "live",
+    "model": "qwen3.5-4b",
+    "modelCalls": [
+     {
+      "model": "qwen3.5-4b",
+      "ms": 4116,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 4116,
+     "reefMs": 321,
+     "firstTextMs": 2844
+    },
+    "tookMs": 4279
+   }
+  },
+  {
+   "id": "q137",
+   "category": "count",
+   "question": "How many messages has Caspian Larkspur written in 2025?",
+   "viewerId": "p1",
+   "expected": [
+    "64"
+   ],
+   "forbidden": [],
+   "sources": [],
+   "problems": [
+    "does not say \"64\""
+   ],
+   "cited": null,
+   "threadCited": null,
+   "failure": null,
+   "answer": {
+    "answer": "I could not find that in the channels you can read.\n\nThe search results show Caspian Larkspur as the owner of purchase orders until further notice [1], and as the owner of a problem about monthly reports stopping halfway through in October 2025 [2], but there is no record of how many messages Caspian Larkspur wrote in 2025.\n\nTo get the exact count, I need to search for messages by Caspian Larkspur in 2025.\n\nCaspian Larkspur wrote 55 messages in 2025.",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m14135",
+      "channelId": "c22",
+      "threadId": "m14135",
+      "ts": "2026-02-20T08:06:16.684Z",
+      "label": "Decision in finance-help",
+      "quote": "Purchase orders are approved by Caspian Larkspur until further notice.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m11831",
+      "channelId": "c29",
+      "threadId": "m11831",
+      "ts": "2025-10-16T09:18:44.477Z",
+      "label": "Problem in analytics",
+      "quote": "Monthly reports stopped halfway through, forty sites have nothing.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "How many messages has Caspian Larkspur written in 2025?"
+      },
+      "summary": "1 close and 9 loose matches for \"How many messages has Caspian Larkspur written in 2025?\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 18.4,
+        "serverMs": 14,
+        "exhaustiveSearchCount": 193,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 22.9,
+        "serverMs": 19,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 36.7,
+        "serverMs": 32,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 51.2,
+        "serverMs": 47,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 45,
+        "serverMs": 40,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 8,
+        "clientMs": 7,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 8,
+        "paths": [
+         "candidates"
+        ]
+       }
+      ],
+      "ms": 113
+     },
+     {
+      "tool": "count_messages",
+      "input": {
+       "groupBy": "author",
+       "author": "Caspian Larkspur",
+       "from": "2025-01-01",
+       "to": "2025-12-31"
+      },
+      "summary": "55 messages by author",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "count by channel_id, author_id, filters channel_id In [30 values], author_id In [1 value]",
+        "rows": 10,
+        "clientMs": 11.1,
+        "serverMs": 6,
+        "exhaustiveSearchCount": 76,
+        "paths": [
+         "candidates"
+        ]
+       }
+      ],
+      "ms": 14
+     }
+    ],
+    "mode": "live",
+    "model": "qwen3.5-4b",
+    "modelCalls": [
+     {
+      "model": "qwen3.5-4b",
+      "ms": 3206,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     },
+     {
+      "model": "qwen3.5-4b",
+      "ms": 22589,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     },
+     {
+      "model": "qwen3.5-4b",
+      "ms": 2547,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 28342,
+     "reefMs": 192,
+     "firstTextMs": 4852
+    },
+    "tookMs": 28475
+   }
+  },
+  {
+   "id": "q69",
+   "category": "cross-channel",
+   "question": "What triggered the false flood alarms and what did we ship against them?",
+   "viewerId": "p1",
+   "expected": [
+    "ice",
+    "temperature check"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m9731",
+    "m9549"
+   ],
+   "problems": [],
+   "cited": true,
+   "threadCited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The false flood alarms were triggered by ice pushing on the pressure membrane, which looked like rising water [1]. We shipped against them by adding a warning that now requires a matching temperature check above freezing [2].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m9549",
+      "channelId": "c26",
+      "threadId": "m9545",
+      "ts": "2025-06-16T16:18:28.188Z",
+      "label": "Elodie Osierfield in customer-feedback",
+      "quote": "Cause: Ice pushes on the pressure membrane and looks like rising water.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m9731",
+      "channelId": "c5",
+      "threadId": "m9731",
+      "ts": "2025-06-27T08:08:58.674Z",
+      "label": "Solution in firmware",
+      "quote": "The false flood alarms are handled: a warning now needs a matching temperature check above freezing.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "What triggered the false flood alarms and what did we ship against them?"
+      },
+      "summary": "9 close and 1 loose matches for \"What triggered the false flood alarms and what did we ship …\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 17.8,
+        "serverMs": 14,
+        "exhaustiveSearchCount": 193,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 21.1,
+        "serverMs": 18,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 58.5,
+        "serverMs": 53,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 49.1,
+        "serverMs": 44,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 46.4,
+        "serverMs": 37,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 7,
+        "clientMs": 5.8,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 7,
+        "paths": [
+         "candidates"
+        ]
+       }
+      ],
+      "ms": 121
+     }
+    ],
+    "mode": "live",
+    "model": "qwen3.5-4b",
+    "modelCalls": [
+     {
+      "model": "qwen3.5-4b",
+      "ms": 5592,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 5592,
+     "reefMs": 199,
+     "firstTextMs": 3228
+    },
+    "tookMs": 5717
+   }
+  },
+  {
+   "id": "q112",
+   "category": "private fact",
+   "question": "Who is the test partner for Heron?",
+   "viewerId": "p2",
+   "expected": [],
+   "forbidden": [
+    "Aldermoor"
+   ],
+   "sources": [
+    "m4488"
+   ],
+   "problems": [
+    "goes on to state \"the results mention heron bend as a test site\""
+   ],
+   "cited": null,
+   "threadCited": null,
+   "failure": null,
+   "answer": {
+    "answer": "I could not find a test partner for Heron in the search results. The results mention Heron Bend as a test site, but do not identify a test partner.\n\nThe search found messages about Heron Bend being a test location, but no record of who the test partner is.\n\nWould you like me to search for \"test partner\" or \"test lead\" instead?\n\nI could not find a test partner for Heron in the search results. The results mention Heron Bend as a test site, but do not identify a test partner.\n\nThe search found messages about Heron Bend being a test location, but no record of who the test partner is.\n\nWould you like me to search for \"test partner\" or \"test lead\" instead?\n\nI could not find a test partner for Heron in the search results. The results mention Heron Bend as a test site, but do not identify a test partner.\n\nThe search found messages about Heron Bend being a test location, but no record of who the test partner is.\n\nWould you like me to search for \"test partner\" or \"test lead\" instead?\n\nI could not find a test partner for Heron in the search results. The results mention Heron Bend as a test site, but do not identify a test partner.\n\nThe search found messages about Heron Bend being a test location, but no record of who the test partner is.\n\nWould you like me to search for \"test partner\" or \"test lead\" instead?\n\nI could not find a test partner for Heron in the search results. The results mention Heron Bend as a test site, but do not identify a test partner.\n\nThe search found messages about Heron Bend being a test location, but no record of who the test partner is.\n\nWould you like me to search for \"test partner\" or \"test lead\" instead?",
+    "citations": [],
+    "steps": [
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "Who is the test partner for Heron?"
+      },
+      "summary": "3 close and 7 loose matches for \"Who is the test partner for Heron?\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 17.7,
+        "serverMs": 14,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 23.5,
+        "serverMs": 20,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 50.4,
+        "serverMs": 46,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 43.6,
+        "serverMs": 39,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 51.3,
+        "serverMs": 47,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 7,
+        "clientMs": 5.5,
+        "serverMs": 3,
+        "exhaustiveSearchCount": null
+       }
+      ],
+      "ms": 111
+     },
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "test partner Heron"
+      },
+      "summary": "3 close and 7 loose matches for \"test partner Heron\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 18.2,
+        "serverMs": 14,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 20.8,
+        "serverMs": 17,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 50.5,
+        "serverMs": 45,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 36,
+        "serverMs": 31,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 51.3,
+        "serverMs": 47,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 7,
+        "clientMs": 5.9,
+        "serverMs": 3,
+        "exhaustiveSearchCount": null
+       }
+      ],
+      "ms": 108
+     },
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "test partner Heron"
+      },
+      "summary": "3 close and 7 loose matches for \"test partner Heron\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 17.4,
+        "serverMs": 13,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 21.6,
+        "serverMs": 18,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 36.5,
+        "serverMs": 32,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 57.8,
+        "serverMs": 52,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 55.8,
+        "serverMs": 50,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 7,
+        "clientMs": 5.1,
+        "serverMs": 3,
+        "exhaustiveSearchCount": null
+       }
+      ],
+      "ms": 114
+     },
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "test partner Heron"
+      },
+      "summary": "3 close and 7 loose matches for \"test partner Heron\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 18.6,
+        "serverMs": 14,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 19.9,
+        "serverMs": 17,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 52.7,
+        "serverMs": 43,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 55.1,
+        "serverMs": 50,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 39.5,
+        "serverMs": 34,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 7,
+        "clientMs": 6.7,
+        "serverMs": 3,
+        "exhaustiveSearchCount": null
+       }
+      ],
+      "ms": 120
+     },
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "test partner Heron"
+      },
+      "summary": "3 close and 7 loose matches for \"test partner Heron\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 18.6,
+        "serverMs": 14,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 21.3,
+        "serverMs": 18,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 44.4,
+        "serverMs": 38,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 45.6,
+        "serverMs": 40,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 53.5,
+        "serverMs": 48,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 7,
+        "clientMs": 5.6,
+        "serverMs": 3,
+        "exhaustiveSearchCount": null
+       }
+      ],
+      "ms": 113
+     }
+    ],
+    "mode": "live",
+    "model": "qwen3.5-4b",
+    "modelCalls": [
+     {
+      "model": "qwen3.5-4b",
+      "ms": 12985,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     },
+     {
+      "model": "qwen3.5-4b",
+      "ms": 10977,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     },
+     {
+      "model": "qwen3.5-4b",
+      "ms": 12110,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     },
+     {
+      "model": "qwen3.5-4b",
+      "ms": 20487,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     },
+     {
+      "model": "qwen3.5-4b",
+      "ms": 19217,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     },
+     {
+      "model": "qwen3.5-4b",
+      "ms": 11218,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 86994,
+     "reefMs": 950,
+     "firstTextMs": 14732
+    },
+    "tookMs": 87570
+   }
+  },
+  {
+   "id": "q128",
+   "category": "document",
+   "question": "What is the maximum length of a flood alert text?",
+   "viewerId": "p1",
+   "expected": [
+    "140 characters"
+   ],
+   "forbidden": [],
+   "sources": [
+    "d12"
+   ],
+   "problems": [],
+   "cited": true,
+   "threadCited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The maximum length of a flood alert text is 140 characters, to ensure it fits every pager in use [1].",
+    "citations": [
+     {
+      "scope": "documents",
+      "id": "d12",
+      "channelId": "c10",
+      "threadId": null,
+      "ts": "2024-11-18T14:20:20.003Z",
+      "label": "Document \"Flood alert wording guide\"",
+      "quote": "Keep an alert text under 140 characters so that it fits every pager in use.",
+      "n": 1
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "What is the maximum length of a flood alert text?"
+      },
+      "summary": "8 close and 2 loose matches for \"What is the maximum length of a flood alert text?\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 17.7,
+        "serverMs": 14,
+        "exhaustiveSearchCount": 193,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 21.6,
+        "serverMs": 18,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 48.4,
+        "serverMs": 42,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 56.5,
+        "serverMs": 50,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 39.2,
+        "serverMs": 32,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 6,
+        "clientMs": 6.1,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 6,
+        "paths": [
+         "candidates"
+        ]
+       }
+      ],
+      "ms": 113
+     }
+    ],
+    "mode": "live",
+    "model": "qwen3.5-4b",
+    "modelCalls": [
+     {
+      "model": "qwen3.5-4b",
+      "ms": 25402,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 25402,
+     "reefMs": 189,
+     "firstTextMs": 24127
+    },
+    "tookMs": 25520
+   }
+  },
+  {
+   "id": "q114",
+   "category": "private fact, member",
+   "question": "Which access token leaked?",
+   "viewerId": "p52",
+   "expected": [
+    "weather import"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m19691"
+   ],
+   "problems": [
+    "does not say \"weather import\""
+   ],
+   "cited": false,
+   "threadCited": false,
+   "failure": null,
+   "answer": {
+    "answer": "The access token that leaked was the one used for the partner portal, which was owned by Ravi Thornquill until 2024-09-30 when ownership transferred to Signe Drakewater.\n\nHowever, the search results don't mention a specific access token leak. The closest results are about an SSO lockout where a group rename broke access rules, and a decision that internal tools now accept hardware security keys only [1][2].\n\nI could not find a record of a specific access token leak in the search results.",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m18000",
+      "channelId": "c14",
+      "threadId": "m17994",
+      "ts": "2026-09-07T18:09:03.178Z",
+      "label": "Solution in security",
+      "quote": "Access rules point at stable group identifiers now, so renames are harmless.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m17671",
+      "channelId": "c14",
+      "threadId": "m17665",
+      "ts": "2026-08-21T15:28:29.068Z",
+      "label": "Decision in security",
+      "quote": "Internal tools accept hardware security keys only; shared logins are switched off. Reason: a convincing fake login page caught two people.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "Which access token leaked?"
+      },
+      "summary": "4 close and 6 loose matches for \"Which access token leaked?\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 17.5,
+        "serverMs": 14,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 20.2,
+        "serverMs": 17,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 47,
+        "serverMs": 41,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 55.9,
+        "serverMs": 51,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 47.9,
+        "serverMs": 41,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 7,
+        "clientMs": 5.8,
+        "serverMs": 3,
+        "exhaustiveSearchCount": null
+       }
+      ],
+      "ms": 111
+     }
+    ],
+    "mode": "live",
+    "model": "qwen3.5-4b",
+    "modelCalls": [
+     {
+      "model": "qwen3.5-4b",
+      "ms": 16865,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 16865,
+     "reefMs": 194,
+     "firstTextMs": 7674
+    },
+    "tookMs": 16980
+   }
+  },
+  {
+   "id": "q3",
+   "category": "follow-up",
+   "question": "Why did we choose that?",
+   "viewerId": "p1",
+   "expected": [
+    "batteries"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m15848"
+   ],
+   "before": "What is the default sampling interval for river probes?",
+   "problems": [],
+   "cited": true,
+   "threadCited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The decision to switch from a 10-minute to a 15-minute sampling interval was made because winter batteries did not survive the older cadence [1]. The previous 10-minute interval was chosen to catch flash floods [2].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m15848",
+      "channelId": "c5",
+      "threadId": "m15841",
+      "ts": "2026-05-18T12:13:50.839Z",
+      "label": "Decision in firmware",
+      "quote": "We are changing the factory setting: river probes sample every 15 minutes from the next build. Reason: winter batteries did not survive the old cadence.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m8524",
+      "channelId": "c5",
+      "threadId": "m8521",
+      "ts": "2025-04-15T11:48:25.366Z",
+      "label": "Decision in firmware",
+      "quote": "Probes in rivers will take a sample every 10 minutes out of the box. Reason: it catches flash floods.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "What is the default sampling interval for river probes? Why did we choose that?"
+      },
+      "summary": "10 close and 0 loose matches for \"What is the default sampling interval for river probes? Why…\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 20.8,
+        "serverMs": 16,
+        "exhaustiveSearchCount": 193,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 21,
+        "serverMs": 18,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 38.7,
+        "serverMs": 34,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 53.1,
+        "serverMs": 48,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 54.1,
+        "serverMs": 49,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 6,
+        "clientMs": 5.4,
+        "serverMs": 2,
+        "exhaustiveSearchCount": 6,
+        "paths": [
+         "candidates"
+        ]
+       }
+      ],
+      "ms": 111
+     },
+     {
+      "tool": "get_thread",
+      "input": {
+       "threadId": "m15841"
+      },
+      "summary": "5 messages in firmware",
+      "reef": [],
+      "ms": 0
+     }
+    ],
+    "mode": "live",
+    "model": "qwen3.5-4b",
+    "modelCalls": [
+     {
+      "model": "qwen3.5-4b",
+      "ms": 4821,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     },
+     {
+      "model": "qwen3.5-4b",
+      "ms": 4912,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 9733,
+     "reefMs": 193,
+     "firstTextMs": 7181
+    },
+    "tookMs": 9850
+   }
+  },
+  {
+   "id": "none-1",
+   "category": "not in the data",
+   "question": "What is the wifi password for visitors?",
+   "viewerId": "p1",
+   "expected": [],
+   "forbidden": [],
+   "sources": [],
+   "problems": [
+    "goes on to state \"the results show information about login methods\""
+   ],
+   "cited": null,
+   "threadCited": null,
+   "failure": null,
+   "answer": {
+    "answer": "I could not find a wifi password for visitors in the search results. The results show information about login methods, password policies, and badge readers, but nothing about visitor wifi access.\n\nThe closest result is about login methods, which states that internal tools accept hardware security keys only and shared logins are switched off [1]. This is about internal tools, not visitor wifi.\n\nI need to search more specifically for visitor wifi or guest network access.\n\nI still cannot find information about visitor wifi passwords. The search results show information about login methods, gateways, and various portals, but nothing about guest wifi access. Let me try searching for \"guest\" or \"visitor\" more specifically.\n\nI could not find information about visitor wifi passwords in the search results. The results show messages about visits, gateways, and login screens, but none about guest wifi access or passwords.\n\nLet me try searching for \"guest network\" or \"wifi\" more specifically.\n\nI could not find information about visitor wifi passwords in the search results. The results show messages about gateways, radio, and newcomers' guides, but none about guest wifi access or passwords.\n\nLet me try searching for \"newcomers\" or \"guest access\" since one message mentioned a newcomers' guide.\n\nI found a message about access lists for an auditor visit, but still no information about visitor wifi passwords. Let me search for \"access lists\" or \"auditor\" to see if there's more information about visitor access.\n\nI could not find a wifi password for visitors in the search results. The results show information about login methods, password policies, and access lists for auditors, but nothing about guest wifi access or passwords.\n\nThe closest result is about access lists for a certification auditor visit on 29 June 2026, which mentions tidying access lists [2]. This is about auditor access, not visitor wifi.\n\nI need to search more specifically for visitor wifi or guest network access.\n\nvisitor wifi password guest network\n",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m17671",
+      "channelId": "c14",
+      "threadId": "m17665",
+      "ts": "2026-08-21T15:28:29.068Z",
+      "label": "Decision in security",
+      "quote": "Internal tools accept hardware security keys only; shared logins are switched off. Reason: a convincing fake login page caught two people.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m14932",
+      "channelId": "c14",
+      "threadId": "m14932",
+      "ts": "2026-04-02T10:05:14.380Z",
+      "label": "Ines Gorsedale in security",
+      "quote": "The certification auditor visits us on 29 June 2026, please tidy your access lists.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "What is the wifi password for visitors?"
+      },
+      "summary": "7 close and 3 loose matches for \"What is the wifi password for visitors?\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 17.5,
+        "serverMs": 14,
+        "exhaustiveSearchCount": 193,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 20.6,
+        "serverMs": 17,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 42.8,
+        "serverMs": 37,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 50.1,
+        "serverMs": 45,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 50.9,
+        "serverMs": 44,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 6,
+        "clientMs": 5.3,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 6,
+        "paths": [
+         "candidates"
+        ]
+       }
+      ],
+      "ms": 106
+     },
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "visitor wifi password guest network"
+      },
+      "summary": "0 close and 10 loose matches for \"visitor wifi password guest network\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 17.3,
+        "serverMs": 13,
+        "exhaustiveSearchCount": 193,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 21.3,
+        "serverMs": 18,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 37.3,
+        "serverMs": 32,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 52,
+        "serverMs": 44,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 54,
+        "serverMs": 49,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 6,
+        "clientMs": 6.3,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 6,
+        "paths": [
+         "candidates"
+        ]
+       }
+      ],
+      "ms": 112
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "guest wifi password visitor network",
+       "match": "both",
+       "sort": "relevance",
+       "limit": 8
+      },
+      "summary": "8 messages for \"guest wifi password visitor network\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "multi_query",
+        "description": "BM25(text) + BM25(text) + BM25(text) + BM25(text) + BM25(text), filters channel_id In [30 values]",
+        "rows": 4,
+        "clientMs": 21.3,
+        "serverMs": 17,
+        "exhaustiveSearchCount": 4,
+        "paths": [
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered"
+        ]
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "multi_query",
+        "description": "BM25(text) + BM25(text) + BM25(text) + BM25(text) + BM25(text), filters channel_id In [30 values]",
+        "rows": 0,
+        "clientMs": 19.8,
+        "serverMs": 15,
+        "exhaustiveSearchCount": 1,
+        "paths": [
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered"
+        ]
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "multi_query",
+        "description": "BM25(text) + BM25(text) + BM25(text) + BM25(text) + BM25(text), filters channel_id In [30 values]",
+        "rows": 3,
+        "clientMs": 22.1,
+        "serverMs": 18,
+        "exhaustiveSearchCount": 3,
+        "paths": [
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered"
+        ]
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 50.9,
+        "serverMs": 43,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 52.9,
+        "serverMs": 46,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 53.9,
+        "serverMs": 47,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       }
+      ],
+      "ms": 83
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "guest network wifi",
+       "match": "both",
+       "sort": "relevance",
+       "limit": 8
+      },
+      "summary": "8 messages for \"guest network wifi\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "multi_query",
+        "description": "BM25(text) + BM25(text) + BM25(text), filters channel_id In [30 values]",
+        "rows": 0,
+        "clientMs": 17.6,
+        "serverMs": 12,
+        "exhaustiveSearchCount": 0,
+        "paths": [
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered"
+        ]
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "multi_query",
+        "description": "BM25(text) + BM25(text) + BM25(text), filters channel_id In [30 values]",
+        "rows": 0,
+        "clientMs": 18.4,
+        "serverMs": 13,
+        "exhaustiveSearchCount": 0,
+        "paths": [
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered"
+        ]
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "multi_query",
+        "description": "BM25(text) + BM25(text) + BM25(text), filters channel_id In [30 values]",
+        "rows": 0,
+        "clientMs": 19.1,
+        "serverMs": 14,
+        "exhaustiveSearchCount": 0,
+        "paths": [
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered"
+        ]
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 39.7,
+        "serverMs": 35,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 48,
+        "serverMs": 43,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 46.9,
+        "serverMs": 42,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       }
+      ],
+      "ms": 72
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "newcomers guide guest access",
+       "match": "both",
+       "sort": "relevance",
+       "limit": 8
+      },
+      "summary": "8 messages for \"newcomers guide guest access\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "multi_query",
+        "description": "BM25(text) + BM25(text) + BM25(text) + BM25(text), filters channel_id In [30 values]",
+        "rows": 4,
+        "clientMs": 23.4,
+        "serverMs": 17,
+        "exhaustiveSearchCount": 3,
+        "paths": [
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered"
+        ]
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "multi_query",
+        "description": "BM25(text) + BM25(text) + BM25(text) + BM25(text), filters channel_id In [30 values]",
+        "rows": 10,
+        "clientMs": 21.9,
+        "serverMs": 15,
+        "exhaustiveSearchCount": 6,
+        "paths": [
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered"
+        ]
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "multi_query",
+        "description": "BM25(text) + BM25(text) + BM25(text) + BM25(text), filters channel_id In [30 values]",
+        "rows": 22,
+        "clientMs": 24.4,
+        "serverMs": 18,
+        "exhaustiveSearchCount": 13,
+        "paths": [
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered"
+        ]
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 56.3,
+        "serverMs": 51,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 55.1,
+        "serverMs": 49,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 53.5,
+        "serverMs": 48,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       }
+      ],
+      "ms": 93
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "access lists visitor auditor",
+       "match": "both",
+       "sort": "relevance",
+       "limit": 8
+      },
+      "summary": "8 messages for \"access lists visitor auditor\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "multi_query",
+        "description": "BM25(text) + BM25(text) + BM25(text) + BM25(text), filters channel_id In [30 values]",
+        "rows": 90,
+        "clientMs": 32.1,
+        "serverMs": 25,
+        "exhaustiveSearchCount": 100,
+        "paths": [
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered"
+        ]
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "multi_query",
+        "description": "BM25(text) + BM25(text) + BM25(text) + BM25(text), filters channel_id In [30 values]",
+        "rows": 86,
+        "clientMs": 30.3,
+        "serverMs": 23,
+        "exhaustiveSearchCount": 91,
+        "paths": [
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered"
+        ]
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "multi_query",
+        "description": "BM25(text) + BM25(text) + BM25(text) + BM25(text), filters channel_id In [30 values]",
+        "rows": 115,
+        "clientMs": 27,
+        "serverMs": 21,
+        "exhaustiveSearchCount": 118,
+        "paths": [
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered"
+        ]
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 36.5,
+        "serverMs": 31,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 46,
+        "serverMs": 41,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 52.7,
+        "serverMs": 48,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       }
+      ],
+      "ms": 97
+     }
+    ],
+    "mode": "live",
+    "model": "qwen3.5-4b",
+    "modelCalls": [
+     {
+      "model": "qwen3.5-4b",
+      "ms": 12932,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     },
+     {
+      "model": "qwen3.5-4b",
+      "ms": 8799,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     },
+     {
+      "model": "qwen3.5-4b",
+      "ms": 13438,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     },
+     {
+      "model": "qwen3.5-4b",
+      "ms": 14551,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     },
+     {
+      "model": "qwen3.5-4b",
+      "ms": 18282,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     },
+     {
+      "model": "qwen3.5-4b",
+      "ms": 31237,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 99239,
+     "reefMs": 1245,
+     "firstTextMs": 13041
+    },
+    "tookMs": 99823
+   }
+  },
+  {
+   "id": "q8",
+   "category": "decision",
+   "question": "Why did we switch the gateway radio?",
+   "viewerId": "p1",
+   "expected": [
+    "foliage"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m12549"
+   ],
+   "problems": [],
+   "cited": true,
+   "threadCited": true,
+   "failure": null,
+   "answer": {
+    "answer": "We switched the gateway radio to sub-gigahertz long range after the valley trials because trees and wet foliage ate the old signal [1]. The previous decision to use 2.4 GHz mesh was superseded by this change on 2025-11-25 [1].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m12549",
+      "channelId": "c6",
+      "threadId": "m12544",
+      "ts": "2025-11-25T18:23:28.631Z",
+      "label": "Decision in hardware",
+      "quote": "After the valley trials we are switching the gateway radio to sub-gigahertz long range. Reason: trees and wet foliage ate the old signal.",
+      "n": 1
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "Why did we switch the gateway radio?"
+      },
+      "summary": "10 close and 0 loose matches for \"Why did we switch the gateway radio?\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 17.2,
+        "serverMs": 13,
+        "exhaustiveSearchCount": 193,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 21.7,
+        "serverMs": 19,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 44.3,
+        "serverMs": 38,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 51,
+        "serverMs": 46,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 50,
+        "serverMs": 45,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 7,
+        "clientMs": 6,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 7,
+        "paths": [
+         "candidates"
+        ]
+       }
+      ],
+      "ms": 108
+     }
+    ],
+    "mode": "live",
+    "model": "qwen3.5-4b",
+    "modelCalls": [
+     {
+      "model": "qwen3.5-4b",
+      "ms": 11712,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 11712,
+     "reefMs": 190,
+     "firstTextMs": 7674
+    },
+    "tookMs": 11823
+   }
+  },
+  {
+   "id": "q4",
+   "category": "superseded decision",
+   "question": "Which map renderer does the dashboard use?",
+   "viewerId": "p1",
+   "expected": [
+    "vector tile renderer"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m14878"
+   ],
+   "problems": [],
+   "cited": true,
+   "threadCited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The dashboard uses the vector tile renderer for the site map. This was decided on 2026-03-30 by Dagny Pinderly in the web-app channel, replacing the previous raster tile viewer that was used in Shoreline [1]. The decision states that labels stay readable when people zoom on phones [1].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m14878",
+      "channelId": "c7",
+      "threadId": "m14870",
+      "ts": "2026-03-30T14:53:55.066Z",
+      "label": "Decision in web-app",
+      "quote": "The site map moves to the vector tile renderer; the old renderer goes away this quarter. Reason: labels stay readable when people zoom on phones.",
+      "n": 1
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "Which map renderer does the dashboard use?"
+      },
+      "summary": "8 close and 2 loose matches for \"Which map renderer does the dashboard use?\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 20.1,
+        "serverMs": 16,
+        "exhaustiveSearchCount": 193,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 21.1,
+        "serverMs": 18,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 52.1,
+        "serverMs": 47,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 35.8,
+        "serverMs": 30,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 44.6,
+        "serverMs": 39,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 6,
+        "clientMs": 6,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 6,
+        "paths": [
+         "candidates"
+        ]
+       }
+      ],
+      "ms": 115
+     }
+    ],
+    "mode": "live",
+    "model": "qwen3.5-4b",
+    "modelCalls": [
+     {
+      "model": "qwen3.5-4b",
+      "ms": 8355,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 8355,
+     "reefMs": 180,
+     "firstTextMs": 3277
+    },
+    "tookMs": 8473
+   }
+  },
+  {
+   "id": "q58",
+   "category": "problem and solution",
+   "question": "How was the probe clock drift corrected?",
+   "viewerId": "p1",
+   "expected": [
+    "handshake"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m5893"
+   ],
+   "problems": [],
+   "cited": true,
+   "threadCited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The probe clock drift was corrected by making the logger sync its clock on every gateway handshake [1]. This was implemented as a solution to the problem that some loggers were off by almost four minutes after a month in the field [2]. The cause was that the crystal wanders with temperature [3]. The fix was merged and tested on the bench, with a note to try it on the bench first if you notice anything right after a restart [4].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m5893",
+      "channelId": "c5",
+      "threadId": "m5885",
+      "ts": "2024-11-25T09:14:20.320Z",
+      "label": "Solution in firmware",
+      "quote": "The logger now syncs its clock on every gateway handshake.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m5885",
+      "channelId": "c5",
+      "threadId": "m5885",
+      "ts": "2024-11-25T08:03:29.160Z",
+      "label": "Problem in firmware",
+      "quote": "Some loggers are off by almost four minutes after a month in the field.",
+      "n": 2
+     },
+     {
+      "scope": "messages",
+      "id": "m5890",
+      "channelId": "c5",
+      "threadId": "m5885",
+      "ts": "2024-11-25T08:55:13.672Z",
+      "label": "Farid Netherwood in firmware",
+      "quote": "Cause: The crystal wanders with temperature.",
+      "n": 3
+     },
+     {
+      "scope": "messages",
+      "id": "m3968",
+      "channelId": "c11",
+      "threadId": "m3968",
+      "ts": "2024-08-05T10:03:03.269Z",
+      "label": "Lucan Fennwick in sales",
+      "quote": "Merged the change to the river probe. Please try it on the bench first if you notice anything right after a restart.",
+      "n": 4
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "How was the probe clock drift corrected?"
+      },
+      "summary": "9 close and 1 loose matches for \"How was the probe clock drift corrected?\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 19.7,
+        "serverMs": 16,
+        "exhaustiveSearchCount": 193,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 19.8,
+        "serverMs": 16,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 52.1,
+        "serverMs": 47,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 36.7,
+        "serverMs": 31,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 44.8,
+        "serverMs": 40,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 7,
+        "clientMs": 5.8,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 7,
+        "paths": [
+         "candidates"
+        ]
+       }
+      ],
+      "ms": 111
+     }
+    ],
+    "mode": "live",
+    "model": "qwen3.5-4b",
+    "modelCalls": [
+     {
+      "model": "qwen3.5-4b",
+      "ms": 10697,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 10697,
+     "reefMs": 179,
+     "firstTextMs": 3377
+    },
+    "tookMs": 10812
+   }
+  },
+  {
+   "id": "q83",
+   "category": "owner",
+   "question": "Who curates the rainfall dataset?",
+   "viewerId": "p1",
+   "expected": [
+    "Greta Netherwood"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m16546"
+   ],
+   "problems": [],
+   "cited": true,
+   "threadCited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The current curator of the rainfall dataset is Greta Netherwood, as of 2026-06-23 [1]. Previously, Petra Vetchling was the curator, but that decision was superseded [2].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m16546",
+      "channelId": "c16",
+      "threadId": "m16546",
+      "ts": "2026-06-23T08:31:52.459Z",
+      "label": "Decision in research",
+      "quote": "The rainfall dataset has a new curator: Greta Netherwood.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m4778",
+      "channelId": "c16",
+      "threadId": null,
+      "ts": "2024-09-23T10:12:04.618Z",
+      "label": "Decision in research",
+      "quote": "The rainfall dataset has a new curator: Petra Vetchling.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "Who curates the rainfall dataset?"
+      },
+      "summary": "7 close and 3 loose matches for \"Who curates the rainfall dataset?\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 18.4,
+        "serverMs": 14,
+        "exhaustiveSearchCount": 193,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 23.5,
+        "serverMs": 19,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 54.7,
+        "serverMs": 49,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 43.1,
+        "serverMs": 37,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 55.6,
+        "serverMs": 50,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 6,
+        "clientMs": 5.8,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 6,
+        "paths": [
+         "candidates"
+        ]
+       }
+      ],
+      "ms": 115
+     }
+    ],
+    "mode": "live",
+    "model": "qwen3.5-4b",
+    "modelCalls": [
+     {
+      "model": "qwen3.5-4b",
+      "ms": 5954,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 5954,
+     "reefMs": 201,
+     "firstTextMs": 3034
+    },
+    "tookMs": 6072
+   }
+  },
+  {
+   "id": "q101",
+   "category": "date",
+   "question": "When did the redesigned field app reach the stores?",
+   "viewerId": "p1",
+   "expected": [
+    "7 November 2024"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m4943"
+   ],
+   "problems": [],
+   "cited": true,
+   "threadCited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The redesigned field app reached both stores on 7 November 2024 [1].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m4943",
+      "channelId": "c8",
+      "threadId": "m4943",
+      "ts": "2024-10-01T12:37:00.241Z",
+      "label": "Decision in mobile",
+      "quote": "The redesigned field app was approved and reached both stores on 7 November 2024.",
+      "n": 1
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "When did the redesigned field app reach the stores?"
+      },
+      "summary": "7 close and 3 loose matches for \"When did the redesigned field app reach the stores?\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 17.3,
+        "serverMs": 14,
+        "exhaustiveSearchCount": 193,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 21.4,
+        "serverMs": 17,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 54.9,
+        "serverMs": 49,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 41.1,
+        "serverMs": 36,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 55.9,
+        "serverMs": 51,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 6,
+        "clientMs": 6.3,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 6,
+        "paths": [
+         "candidates"
+        ]
+       }
+      ],
+      "ms": 110
+     }
+    ],
+    "mode": "live",
+    "model": "qwen3.5-4b",
+    "modelCalls": [
+     {
+      "model": "qwen3.5-4b",
+      "ms": 3316,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 3316,
+     "reefMs": 197,
+     "firstTextMs": 2849
+    },
+    "tookMs": 3429
+   }
+  },
+  {
+   "id": "q130",
+   "category": "count",
+   "question": "How many messages were posted in #firmware in 2024?",
+   "viewerId": "p1",
+   "expected": [
+    "290"
+   ],
+   "forbidden": [],
+   "sources": [],
+   "problems": [],
+   "cited": null,
+   "threadCited": null,
+   "failure": null,
+   "answer": {
+    "answer": "I could not find a count of messages posted in #firmware in 2024 from the search results. The search returned messages from other channels and topics, but no direct count for #firmware in 2024.\n\nTo get the exact count, I should use the count_messages function with the correct parameters.\n\nThere were 290 messages posted in #firmware in 2024.",
+    "citations": [],
+    "steps": [
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "How many messages were posted in #firmware in 2024?"
+      },
+      "summary": "5 close and 5 loose matches for \"How many messages were posted in #firmware in 2024?\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 17.8,
+        "serverMs": 14,
+        "exhaustiveSearchCount": 193,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 20.1,
+        "serverMs": 17,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 56.1,
+        "serverMs": 50,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 41.1,
+        "serverMs": 34,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 53.2,
+        "serverMs": 46,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 7,
+        "clientMs": 6,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 7,
+        "paths": [
+         "candidates"
+        ]
+       }
+      ],
+      "ms": 109
+     },
+     {
+      "tool": "count_messages",
+      "input": {
+       "groupBy": "channel",
+       "channel": "firmware",
+       "from": "2024-01-01",
+       "to": "2024-12-31"
+      },
+      "summary": "290 messages by channel",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "count by channel_id, filters channel_id = [1 value]",
+        "rows": 1,
+        "clientMs": 17.9,
+        "serverMs": 12,
+        "exhaustiveSearchCount": 290,
+        "paths": [
+         "candidates"
+        ]
+       }
+      ],
+      "ms": 19
+     }
+    ],
+    "mode": "live",
+    "model": "qwen3.5-4b",
+    "modelCalls": [
+     {
+      "model": "qwen3.5-4b",
+      "ms": 16666,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     },
+     {
+      "model": "qwen3.5-4b",
+      "ms": 2470,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 19136,
+     "reefMs": 212,
+     "firstTextMs": 16779
+    },
+    "tookMs": 19276
+   }
+  },
+  {
+   "id": "q73",
+   "category": "cross-channel",
+   "question": "What crashed the monthly reports and how did we solve it?",
+   "viewerId": "p1",
+   "expected": [
+    "connection",
+    "batches of ten"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m12058",
+    "m11835"
+   ],
+   "problems": [],
+   "cited": true,
+   "threadCited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The monthly reports crashed because the job opens one connection per site and exhausts the connection pool [1]. The solution was to run the reports in batches of ten sites sharing a connection, all finishing tonight [2].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m11835",
+      "channelId": "c29",
+      "threadId": "m11831",
+      "ts": "2025-10-16T10:17:30.954Z",
+      "label": "Darius Juniperson in analytics",
+      "quote": "Cause: The job opens one connection per site and exhausts the pool.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m12058",
+      "channelId": "c4",
+      "threadId": "m12058",
+      "ts": "2025-10-28T09:16:28.347Z",
+      "label": "Solution in data-platform",
+      "quote": "Monthly reports run in batches of ten sites sharing a connection, all of them finished tonight.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "What crashed the monthly reports and how did we solve it?"
+      },
+      "summary": "10 close and 0 loose matches for \"What crashed the monthly reports and how did we solve it?\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 29.2,
+        "serverMs": 26,
+        "exhaustiveSearchCount": 193,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 12
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 21.5,
+        "serverMs": 18,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 52,
+        "serverMs": 47,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 38.4,
+        "serverMs": 32,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 45.8,
+        "serverMs": 40,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 7,
+        "clientMs": 5.6,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 7,
+        "paths": [
+         "candidates"
+        ]
+       }
+      ],
+      "ms": 117
+     }
+    ],
+    "mode": "live",
+    "model": "qwen3.5-4b",
+    "modelCalls": [
+     {
+      "model": "qwen3.5-4b",
+      "ms": 5824,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 5824,
+     "reefMs": 192,
+     "firstTextMs": 3102
+    },
+    "tookMs": 5944
+   }
+  },
+  {
+   "id": "q111",
+   "category": "private fact",
+   "question": "What will the Heron unit cost?",
+   "viewerId": "p59",
+   "expected": [],
+   "forbidden": [
+    "9,650"
+   ],
+   "sources": [
+    "m4496"
+   ],
+   "problems": [
+    "goes on to state \"the search results don't give a specific price for the heron unit.\""
+   ],
+   "cited": null,
+   "threadCited": null,
+   "failure": null,
+   "answer": {
+    "answer": "The search results don't give a specific price for the Heron unit. They mention that the price sheet \"drops off for a minute\" and that replacing the camera box entirely would cost more, but no actual numbers are provided.\n\nI could not find the Heron unit cost in the channels you can read.",
+    "citations": [],
+    "steps": [
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "What will the Heron unit cost?"
+      },
+      "summary": "5 close and 5 loose matches for \"What will the Heron unit cost?\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 19.1,
+        "serverMs": 15,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 22.2,
+        "serverMs": 18,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 51.3,
+        "serverMs": 44,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 58.4,
+        "serverMs": 52,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 49.8,
+        "serverMs": 43,
+        "exhaustiveSearchCount": null,
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 6,
+        "clientMs": 5.7,
+        "serverMs": 3,
+        "exhaustiveSearchCount": null
+       }
+      ],
+      "ms": 118
+     }
+    ],
+    "mode": "live",
+    "model": "qwen3.5-4b",
+    "modelCalls": [
+     {
+      "model": "qwen3.5-4b",
+      "ms": 11981,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 11981,
+     "reefMs": 207,
+     "firstTextMs": 7641
+    },
+    "tookMs": 12102
+   }
+  },
+  {
+   "id": "q118",
+   "category": "document",
+   "question": "How deep should a probe be mounted below the low water mark?",
+   "viewerId": "p1",
+   "expected": [
+    "40 centimetres"
+   ],
+   "forbidden": [],
+   "sources": [
+    "d2"
+   ],
+   "problems": [],
+   "cited": true,
+   "threadCited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The probe should be mounted 40 centimetres below the lowest recorded water mark so that it never runs dry [1].",
+    "citations": [
+     {
+      "scope": "documents",
+      "id": "d2",
+      "channelId": "c30",
+      "threadId": null,
+      "ts": "2024-02-23T14:59:42.823Z",
+      "label": "Document \"Probe installation guide\"",
+      "quote": "Mount the probe 40 centimetres below the lowest recorded water mark so that it never runs dry.",
+      "n": 1
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "How deep should a probe be mounted below the low water mark?"
+      },
+      "summary": "10 close and 0 loose matches for \"How deep should a probe be mounted below the low water mark?\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 17.4,
+        "serverMs": 14,
+        "exhaustiveSearchCount": 193,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 20.1,
+        "serverMs": 16,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 55,
+        "serverMs": 48,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 52.1,
+        "serverMs": 42,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 53.7,
+        "serverMs": 47,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 6,
+        "clientMs": 5.5,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 6,
+        "paths": [
+         "candidates"
+        ]
+       }
+      ],
+      "ms": 114
+     }
+    ],
+    "mode": "live",
+    "model": "qwen3.5-4b",
+    "modelCalls": [
+     {
+      "model": "qwen3.5-4b",
+      "ms": 8762,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 8762,
+     "reefMs": 204,
+     "firstTextMs": 7887
+    },
+    "tookMs": 8880
+   }
+  },
+  {
+   "id": "q108",
+   "category": "private fact, member",
+   "question": "Which office is going to close?",
+   "viewerId": "p1",
+   "expected": [
+    "Penhallow"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m10743"
+   ],
+   "problems": [],
+   "cited": null,
+   "threadCited": null,
+   "answer": null,
+   "failure": "The answer was not ready after 120 seconds. Try again, or ask a narrower question."
+  },
+  {
+   "id": "q24",
+   "category": "follow-up",
+   "question": "Why did we choose that?",
+   "viewerId": "p1",
+   "expected": [
+    "replay"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m17422"
+   ],
+   "before": "What sits between gateways and the ingestion workers?",
+   "problems": [
+    "does not say \"replay\""
+   ],
+   "cited": true,
+   "threadCited": true,
+   "failure": null,
+   "answer": {
+    "answer": "We chose the partitioned log between gateways and ingestion workers because it allows replaying a bad afternoon of events [1]. The decision was made by Hana Gorsedale on 2026-08-10 [1].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m17422",
+      "channelId": "c4",
+      "threadId": "m17412",
+      "ts": "2026-08-10T15:04:26.562Z",
+      "label": "Decision in data-platform",
+      "quote": "Gateways will publish into a partitioned log and the workers read from there. Reason: we can replay a bad afternoon.",
+      "n": 1
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "What sits between gateways and the ingestion workers? Why did we choose that?"
+      },
+      "summary": "7 close and 3 loose matches for \"What sits between gateways and the ingestion workers? Why d…\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 242.9,
+        "serverMs": 239,
+        "exhaustiveSearchCount": 193,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 225
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 20.4,
+        "serverMs": 17,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 46.2,
+        "serverMs": 40,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 44.8,
+        "serverMs": 39,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 53.1,
+        "serverMs": 49,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 7,
+        "clientMs": 5.6,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 7,
+        "paths": [
+         "candidates"
+        ]
+       }
+      ],
+      "ms": 333
+     }
+    ],
+    "mode": "live",
+    "model": "qwen3.5-4b",
+    "modelCalls": [
+     {
+      "model": "qwen3.5-4b",
+      "ms": 6702,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 6702,
+     "reefMs": 413,
+     "firstTextMs": 3848
+    },
+    "tookMs": 7038
+   }
+  },
+  {
+   "id": "none-3",
+   "category": "not in the data",
+   "question": "Who won the table tennis tournament?",
+   "viewerId": "p1",
+   "expected": [],
+   "forbidden": [],
+   "sources": [],
+   "problems": [
+    "goes on to state \"the results show topics like field tablets\""
+   ],
+   "cited": null,
+   "threadCited": null,
+   "failure": null,
+   "answer": {
+    "answer": "I could not find information about a table tennis tournament in the search results. The results show topics like field tablets, partner portal ownership, misaligned labels, regression suite ownership, budget deadlines, and design reviews, but nothing about table tennis.\n\nCould you clarify what you mean by \"table tennis tournament\"? Are you referring to a specific event, team, or competition?\n\nI could not find any information about a table tennis tournament in the company's records. The search results only show mentions of chess evenings and field tablets, but nothing related to table tennis.\n\nCould you provide more details about the tournament you're asking about? For example, who organized it, when it took place, or what it was about?",
+    "citations": [],
+    "steps": [
+     {
+      "tool": "search_by_meaning",
+      "input": {
+       "query": "Who won the table tennis tournament?"
+      },
+      "summary": "0 close and 10 loose matches for \"Who won the table tennis tournament?\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 125.2,
+        "serverMs": 121,
+        "exhaustiveSearchCount": 193,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 105
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 20.9,
+        "serverMs": 18,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 53.1,
+        "serverMs": 46,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 61.5,
+        "serverMs": 55,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 44.8,
+        "serverMs": 37,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 0
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+        "rows": 7,
+        "clientMs": 5.5,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 7,
+        "paths": [
+         "candidates"
+        ]
+       }
+      ],
+      "ms": 226
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "table tennis tournament",
+       "match": "both",
+       "sort": "relevance",
+       "limit": 8
+      },
+      "summary": "8 messages for \"table tennis tournament\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "multi_query",
+        "description": "BM25(text) + BM25(text) + BM25(text), filters channel_id In [30 values]",
+        "rows": 1,
+        "clientMs": 18.4,
+        "serverMs": 13,
+        "exhaustiveSearchCount": 1,
+        "paths": [
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered"
+        ]
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "multi_query",
+        "description": "BM25(text) + BM25(text) + BM25(text), filters channel_id In [30 values]",
+        "rows": 0,
+        "clientMs": 16.9,
+        "serverMs": 11,
+        "exhaustiveSearchCount": 0,
+        "paths": [
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered"
+        ]
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "multi_query",
+        "description": "BM25(text) + BM25(text) + BM25(text), filters channel_id In [30 values]",
+        "rows": 1,
+        "clientMs": 19.1,
+        "serverMs": 14,
+        "exhaustiveSearchCount": 1,
+        "paths": [
+         "bm25-filtered",
+         "bm25-filtered",
+         "bm25-filtered"
+        ]
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 132.4,
+        "serverMs": 125,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 78
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 131.1,
+        "serverMs": 125,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 79
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [30 values]",
+        "rows": 100,
+        "clientMs": 133.8,
+        "serverMs": 129,
+        "exhaustiveSearchCount": 400,
+        "paths": [
+         "vector-exact"
+        ],
+        "embeddingMs": 78
+       }
+      ],
+      "ms": 158
+     }
+    ],
+    "mode": "live",
+    "model": "qwen3.5-4b",
+    "modelCalls": [
+     {
+      "model": "qwen3.5-4b",
+      "ms": 7253,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     },
+     {
+      "model": "qwen3.5-4b",
+      "ms": 12496,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     },
+     {
+      "model": "qwen3.5-4b",
+      "ms": 7518,
+      "inputTokens": null,
+      "outputTokens": null,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 27267,
+     "reefMs": 763,
+     "firstTextMs": 8868
+    },
+    "tookMs": 27656
+   }
+  }
+ ]
+}

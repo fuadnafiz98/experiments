@@ -48,7 +48,7 @@ function pauseAfter(error: unknown, failures: number, pauseMs: number): number {
 }
 
 function throwIfHopeless(error: unknown): void {
-  if (statusOf(error) === 401) throw new ModelsUnavailableError("OpenRouter rejected the API key. Check OPENROUTER_API_KEY.");
+  if (statusOf(error) === 401) throw new ModelsUnavailableError(process.env.SHOAL_CHAT_URL ? "The chat server rejected the key. Check SHOAL_CHAT_KEY." : "OpenRouter rejected the API key. Check OPENROUTER_API_KEY.");
   const { responseBody, message } = (error ?? {}) as ProviderError;
   if (/per-day/.test(`${responseBody} ${message}`)) throw new ModelsUnavailableError("The daily limit for free models is used up. It resets at midnight UTC.");
 }
@@ -138,7 +138,10 @@ async function startStream(model: ChatModel, options: CallOptions, onEnd: (usage
       onEnd(usage);
       controller.close();
     },
-    cancel: cause => reader.cancel(cause),
+    async cancel(cause) {
+      // Upstream fix: https://github.com/OpenRouterTeam/ai-sdk-provider/pull/627 is not in 3.1.0. An aborted request is closed already, and cancelling it again crashes the process.
+      if (!options.abortSignal?.aborted) await reader.cancel(cause);
+    },
   });
   return { ...result, stream };
 }
@@ -146,6 +149,7 @@ async function startStream(model: ChatModel, options: CallOptions, onEnd: (usage
 function orAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
     const stop = () => reject(signal.reason as Error);
+    work.catch(() => {});
     if (signal.aborted) return stop();
     signal.addEventListener("abort", stop, { once: true });
     work.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));

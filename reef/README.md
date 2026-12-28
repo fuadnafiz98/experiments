@@ -847,6 +847,25 @@ REEF_EMBED_TOKEN=...
 
 `REEF_EMBED_DIMS` has to be set, since its default is 512. If the server reaches the internet only through a proxy, also set `REEF_MODEL_PROXY=env`.
 
+A local [llama.cpp](https://github.com/ggml-org/llama.cpp) server works for both tasks and needs no key. This was tried with `Qwen3-Embedding-0.6B` and `Qwen3-Reranker-0.6B`:
+
+```sh
+llama-server -m Qwen3-Embedding-0.6B-Q8_0.gguf --alias qwen3-embedding-0.6b --embeddings --pooling last \
+  -ngl 99 -c 4096 -b 2048 -ub 2048 -np 4 --kv-unified --port 8091
+llama-server -m qwen3-reranker-0.6b-q8_0.gguf --alias qwen3-reranker-0.6b --rerank \
+  -ngl 99 -c 4096 -b 2048 -ub 2048 -np 4 --kv-unified --port 8092
+```
+
+```sh
+REEF_EMBED_URL=http://127.0.0.1:8091/v1/embeddings
+REEF_EMBED_MODELS='{"qwen3-embedding-0.6b": {"default_dims": 1024, "dtypes": ["f16", "f32"], "max_input_bytes": 8192, "query_template": {"prefix": "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"}}}'
+REEF_EMBED_MAX_INPUTS=32
+REEF_RERANK_URL=http://127.0.0.1:8092/v1/rerank
+REEF_RERANK_MODEL=qwen3-reranker-0.6b
+```
+
+`llama-server` ignores `dimensions` and always returns the full size, so `default_dims` has to be the model's own, or `truncate` has to be set. A text of more tokens than `-c` is refused with HTTP 400, so `max_input_bytes` cuts it before. On a server without a GPU, set `-t` to the number of cores it may use: with more threads than cores it was many times slower.
+
 With `REEF_EMBED_URL` set, `REEF_EMBED_MODELS` can register named models as a JSON object at the same endpoint. The settings below register `my-embedding-model` with two output sizes and an upstream model name. Use `dtypes` and `default_dtype` to configure the storage precision. Registered models default to `f16`. A model registered under a name that turbopuffer documents, such as `voyage/voyage-4`, takes the documented dimensions unless the entry states its own; use `alias` for the name that your endpoint knows. A longer text than the model reads is cut at its end. The limit is `max_input_bytes`. Its default is the documented context length of the model at 4 bytes per token, or 131,072 bytes for other names. Set it lower if your texts have more tokens per byte, or the endpoint may refuse them. Reef asks the endpoint for vectors of the column's length. If the endpoint returns longer ones all the same, the request fails with HTTP 502, unless the entry has `"truncate": true`: then Reef keeps the first values and scales them to unit length. Set it only for models that were trained for shortened vectors (Matryoshka embeddings), since for others the shortened vectors rank badly. The single-model environment variables above use `f32`.
 
 ```json

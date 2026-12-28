@@ -328,7 +328,7 @@ So the loss stands. The second attempt answered 105 of the 129 questions, but th
 - **Demo (no key):** Reef local embeddings; the agent is a scripted planner that picks tools from the question
   with rules, then composes an answer from tool results with citations. Extraction of decisions uses the
   structured markers the generator plants.
-- **Live (`OPENROUTER_API_KEY` set):** the agent is an AI SDK tool loop on OpenRouter chat models
+- **Live (`OPENROUTER_API_KEY` or `SHOAL_CHAT_URL` set):** the agent is an AI SDK tool loop on chat models of OpenRouter or of the server at `SHOAL_CHAT_URL`
   (`SHOAL_CHAT_MODELS`, tried in order by `fallback-model.ts`; a model that fails rests for a while). It must search first (or gets the results of a first search by meaning), has six steps
   and a time limit, and gets no tools in the last step. If it says it found nothing without a search of its own, the reply is dropped and it has to search once. Citation numbers are checked while the text streams; messages posted in the app are indexed with rules at once, then classified and their threads summarized by the model; Reef embeds through OpenRouter's
   OpenAI-compatible embeddings endpoint (`REEF_EMBED_URL`, `REEF_EMBED_MODEL`, `REEF_EMBED_TOKEN`). Shoal needs the same `REEF_EMBED_MODEL` and a rebuilt index.

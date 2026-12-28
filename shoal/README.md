@@ -53,7 +53,7 @@ Things to try:
 | `npm run eval:paraphrases` | Searches for 60 things by their gist and for 103 questions with typing errors, and times searches. `npm run eval:compare` writes [eval/RESULTS-neural.md](eval/RESULTS-neural.md) from its results |
 | `npm run eval:closeness`, `npm run eval:help` | The first sets up to which distance a text counts as close, with one half of the descriptions. The second compares search with and without help on the other half. Both need a neural model |
 | `npm run embedding-relay` | Connects Reef to an embedding provider, see [Semantic search](#semantic-search) |
-| `npm run e2e` | Browser checks against the running app and Reef. It posts messages. Needs a global Playwright; `SHOAL_URL` sets the address. `node apps/web/scripts/e2e-search.mjs` checks the search page in more depth |
+| `npm run e2e` | Browser checks against the running app and Reef. It posts messages. Start the app with `SHOAL_MODE=demo`, since four checks expect the words of the scripted agent. Needs a global Playwright; `SHOAL_URL` sets the address. `node apps/web/scripts/e2e-search.mjs` checks the search page in more depth |
 | `npm run e2e:writes` | Browser checks of edits, removals and the index, after `npm run build`. It starts its own Reef and web app with a temporary company |
 | `npm run findings` | Repeats the slow Reef requests of [REEF-FINDINGS.md](REEF-FINDINGS.md) |
 | `npm run demo` | Plays 73 scenarios in a browser against the running app, checks them and writes [demo/RESULTS.md](demo/RESULTS.md). `-- --record` also films them. It posts messages, so use a fresh index |
@@ -108,6 +108,8 @@ Copy [.env.example](.env.example) to `apps/web/.env.local`. The web app, the scr
 | `REEF_KEYS_FILE`, `SHOAL_PRIVATE_KEY_NAME` | unset | Key file outside the repository, read by Reef, and the name of the key in it, see [Encrypt private channels](#encrypt-private-channels) |
 | `OPENROUTER_API_KEY` | unset | Key for the chat models. Without it Shoal runs in demo mode: a scripted agent and no model calls |
 | `SHOAL_CHAT_MODELS` | five free models, listed in `apps/web/lib/model.ts` | OpenRouter models that support tool calling, separated by commas. The first is used, the others take over when it is busy or broken. Free models have a daily limit |
+| `SHOAL_CHAT_URL` | unset: OpenRouter | Address of another OpenAI-compatible chat server, up to `/v1`, such as Ollama or `llama-server`. Needs `SHOAL_CHAT_MODELS`, and turns on the live agent without `OPENROUTER_API_KEY` |
+| `SHOAL_CHAT_KEY` | unset | Key for the server at `SHOAL_CHAT_URL`. The OpenRouter key is never sent there |
 | `SHOAL_ANSWER_SECONDS` | `120` | The longest an answer may take |
 | `SHOAL_DEMO_FALLBACK` | unset | `1` lets the scripted agent answer when no model does. Such answers say so |
 | `SHOAL_MODE` | unset | `demo` turns model calls off even with a key |
@@ -165,6 +167,40 @@ This sends the text of every message, thread, record and document in public chan
 | Hybrid message search across three years, p50 / p95 | 211 / 307 ms | 810 / 986 ms |
 
 About 340 ms of the 810 are the wait for the embedding model. Posting a message waits for it too: 316 ms (p50 of 20) until it can be found. A search with the same text is faster, because the relay still has the vector. [eval/RESULTS-neural.md](eval/RESULTS-neural.md) has every scope and mode, and what is still missed. The ranking was adjusted while looking at these searches, so the hybrid numbers are optimistic, and the 60 descriptions also set the limits for "close".
+
+### Models on your own machine
+
+Nothing leaves your machine when both models run on it. Start [llama.cpp](https://github.com/ggml-org/llama.cpp) servers for embeddings (see [Automatic embeddings and reranking](../reef/README.md#automatic-embeddings-and-reranking)) and for chat. The chat model has to support tool calls:
+
+```sh
+llama-server -m qwen3.5-4b.gguf --alias qwen3.5-4b --jinja --reasoning-budget 0 -c 16384 -np 1 --port 8093
+```
+
+`--reasoning-budget 0` turns off the long reasoning before each answer. Then put this into `apps/web/.env.local`, start Reef without the relay, and rebuild the index:
+
+```sh
+REEF_EMBED_URL=http://127.0.0.1:8091/v1/embeddings
+REEF_EMBED_MODEL=qwen3-embedding-0.6b
+REEF_EMBED_DIMS=1024
+REEF_EMBED_MAX_INPUTS=32
+REEF_EMBED_TIMEOUT_SECONDS=60
+REEF_EMBED_MODELS='{"qwen3-embedding-0.6b":{"default_dims":1024,"default_dtype":"f32","dtypes":["f16","f32"],"max_input_bytes":8192,"query_template":{"prefix":"Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"}}}'
+SHOAL_CHAT_URL=http://127.0.0.1:8093/v1
+SHOAL_CHAT_MODELS=qwen3.5-4b
+```
+
+A chat model that sends nothing for 40 seconds counts as failed. A prompt of the agent has up to 6,000 tokens, so the server has to read at least 150 tokens a second, which processors alone did not reach here (75).
+
+Measured on 2026-12-28 on a laptop with an 8 GB GPU that other programs used too, with `Qwen3-Embedding-0.6B` and `qwen3.5:4b`, both with their layers on the processors, while the GPU helped to read long prompts:
+
+| Hybrid search, thing or its conversation among the first five | `text-embedding-3-small` | `Qwen3-Embedding-0.6B` |
+| --- | --- | --- |
+| 60 things described without one of their words | 51 (85%) | 42 (70%) |
+| 103 questions with two typing errors | 78 (76%) | 71 (69%) |
+
+The ranking and the limits for "close" were set with the paid model, which favours it. Indexing 24,729 documents took 8 minutes.
+
+The agent on `qwen3.5:4b` answered 23 of 24 sampled questions; one ran into the time limit of 120 seconds. By the strict rules of the evaluation 16 of 23 answers are correct, and 16 of 17 cite their source. Four of the seven wrong ones say that they found nothing, which is right, but then describe unrelated results, which the rules refuse. No private fact reached somebody outside its channel. An answer took 9.8 seconds at the median and 88 seconds at the 95th percentile, and its first word 4.9 seconds. The sample is small. Details are in `eval/RESULTS-local.md`.
 
 ## When you are not sure what you are looking for
 

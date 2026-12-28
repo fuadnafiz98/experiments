@@ -119,7 +119,7 @@ def test_only_the_steps_after_the_answer_leave_the_sync_to_the_checkpoint(store,
 
 
 def test_other_writers_leave_the_checkpoint_to_the_removal(store, commits, monkeypatch):
-    fill(store, "ns", rare_words(300))
+    fill(store, "ns", rare_words(1000))
     fill(store, "other", rare_words(1))
     real, inside = builder._remove_dropped, []
 
@@ -186,7 +186,7 @@ def test_a_removal_rests_longer_while_others_write(store, monkeypatch, others, a
     """It does not if somebody waits for the name."""
     monkeypatch.setattr(builder, "OTHER_WRITERS_SECONDS", 60 if others else 0)
     monkeypatch.setattr(index.settings, "drain_pause", 0.02)
-    fill(store, "ns", rare_words(300))
+    fill(store, "ns", rare_words(1000))
     rests, held, real = [], [], builder.next_size
     monkeypatch.setattr("reef.builder.time.sleep", rests.append)
     monkeypatch.setattr(builder, "next_size", lambda *a, **k: held.append(a[2]) or real(*a, **k))

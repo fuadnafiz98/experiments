@@ -105,6 +105,15 @@ Limits: one model wrote the questions and judged the answers, and nobody checked
 
 ## Next step: a GPU machine with local models
 
+**Done on 2026-12-28**, on a Windows laptop with an 8 GB GPU. The numbers are under "Local models" in [PLAN-USE-CASES.md](PLAN-USE-CASES.md), the settings that worked in the [README](../README.md). What it changes in the text below:
+
+- Reef needs Linux (`fcntl`). On Windows run it in WSL or a container, with the database on a Linux volume: on a mounted Windows folder writes were about twenty times slower.
+- Git on Windows cannot check out `company-brain`, because a file name there contains `<`, `>` and `*`. A sparse checkout made by Git in a Linux container works.
+- Embedding and reranking with `llama-server` needed no change to Reef.
+- `real_embeddings.py` takes `--embed-url`, `--model`, `--dims` and `--query-prefix`, and has a `rerank` phase. `labelled_questions.py` measures 150,000 real passages with labels from people.
+- `SHOAL_CHAT_URL` points Shoal at a local chat server.
+- Still open: a person has to check the labels of the 60 questions.
+
 The aim is to replace the paid provider with models served on your own GPU, and to measure what the paid run could not: reranking, larger real corpora, and Shoal's agent on a local chat model.
 
 ### 1. Set up
@@ -122,7 +131,7 @@ The README describes how to start the server and which settings exist. Lean 4.8.
 
 ### 2. Point Reef at a local embedding server
 
-Reef needs an OpenAI-compatible embedding endpoint. llama.cpp's `llama-server` started with its embedding option, and Ollama, both offer one under `/v1/embeddings`. This pairing has not been tried yet; the settings below are the ones that worked against OpenRouter, with a local address.
+Reef needs an OpenAI-compatible embedding endpoint. llama.cpp's `llama-server` started with its embedding option, and Ollama, both offer one under `/v1/embeddings`. `llama-server` was tried and works; Ollama was not.
 
 ```bash
 export REEF_EMBED_URL=http://127.0.0.1:8080/v1/embeddings
@@ -139,11 +148,11 @@ Things to know before the first request:
 
 ### 3. Point Reef at a local reranker
 
-Reef speaks a Cohere-style rerank request (`REEF_RERANK_URL`, `REEF_RERANK_MODEL`). llama.cpp can serve a reranking model on a rerank route. No real reranker has ever been run against Reef, only the built-in lexical stand-in, so expect to find differences in the request or response shape. `reef/models.py` holds the client.
+Reef speaks a Cohere-style rerank request (`REEF_RERANK_URL`, `REEF_RERANK_MODEL`). llama.cpp can serve a reranking model on a rerank route. `Qwen3-Reranker-0.6B` works on it without a change to Reef. `reef/models.py` holds the client.
 
 ### 4. Repeat the measurement with local models
 
-`real_embeddings.py` has phases for fetching the corpus, embedding, loading and measuring; run it with `--help`. It was written against OpenRouter, so the first task is an option for another embedding address and for running without the provider's usage check. Then:
+`real_embeddings.py` has phases for fetching the corpus, embedding, loading and measuring; run it with `--help`. The steps were:
 
 1. The same 4,511 passages and 60 questions with the local embedding model: is answer quality close to the paid model?
 2. Hybrid plus the local reranker: does reranking the top 50 beat vector alone? This is the open question from the paid run.
@@ -153,7 +162,7 @@ Reef speaks a Cohere-style rerank request (`REEF_RERANK_URL`, `REEF_RERANK_MODEL
 ### 5. Shoal on local models
 
 - Semantic search: `npm run embedding-relay` connects Reef to an embedding provider, and `EMBED_RELAY_UPSTREAM` names the endpoint, so it can point at the local server.
-- Chat: `shoal/apps/web/lib/model.ts` builds its client with the OpenRouter provider and reads `OPENROUTER_API_KEY` and `SHOAL_CHAT_MODELS`. There is no setting for another base address yet. Adding one (any OpenAI-compatible server, such as `llama-server` or Ollama) is the first code change needed for a local chat model. The agent calls tools, so pick a model that supports tool calling.
+- Chat: `shoal/apps/web/lib/model.ts` builds its client with the OpenRouter provider and reads `OPENROUTER_API_KEY` and `SHOAL_CHAT_MODELS`. `SHOAL_CHAT_URL` names another OpenAI-compatible server, such as `llama-server`, and `SHOAL_CHAT_KEY` its key. The agent calls tools, so pick a model that supports tool calling.
 - Then rerun `npm test`, `npm run e2e` and the evaluation script, and compare answer quality and time to first answer with the recorded run in `shoal/README.md`.
 
 ### 6. What not to expect from the GPU

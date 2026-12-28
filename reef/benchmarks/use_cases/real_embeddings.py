@@ -9,11 +9,17 @@
     python -m benchmarks.use_cases.real_embeddings hook --work DIR --key-file KEY
     python -m benchmarks.use_cases.real_embeddings grow --work DIR
     python -m benchmarks.use_cases.real_embeddings large --work DIR --server-env REEF_ANN_EXACT_BELOW=0
+    python -m benchmarks.use_cases.real_embeddings rerank --work DIR --rerank-url URL --rerank-model NAME
 
 PAGES holds the Markdown pages of the turbopuffer documentation (listed in https://turbopuffer.com/llms.txt),
 one file each, with `/` in the address written as `_`. REPO is the folder of Reef whose Markdown files are
 added. `embed` sends the text to OpenRouter once and keeps the vectors in DIR. `search` and `large` need no
 key. `hook` pays for its few texts at every run. The key can also be in OPENROUTER_API_KEY; it is never printed.
+
+--embed-url names another OpenAI-compatible server, up to `/v1`, such as a local `llama-server`. It is asked
+without a key, a budget or a usage check. Give --model and --dims with it, in every phase, and --query-prefix
+if the model wants an instruction before a question. Vectors of several models can share DIR.
+`rerank` compares rankings with and without a Cohere-style reranking server; --rerank-url is its full address.
 
 The questions and their answers are in QUESTIONS. An answer is a document and a phrase of the passage that
 answers the question, so the labels survive a different cut of the text. `pool` prints the passages that the
@@ -40,12 +46,6 @@ OPENROUTER = "https://openrouter.ai/api/v1"
 MODEL = "openai/text-embedding-3-small"
 DIMS = 1536
 TARGET_CHARACTERS = 1000
-TEXT_SCHEMA = {
-    "text": {"type": "string", "full_text_search": True},
-    "vector": f"[{DIMS}]f32",
-    "source": "string",
-    "document": "string",
-}
 QUESTIONS = [
     (
         "how do i make the search ignore typos",
@@ -699,68 +699,106 @@ def usage(client):
     return client.get("/key").raise_for_status().json()["data"]["usage"]
 
 
-def fingerprint(text):
-    """The name of a text's vector in the cache."""
-    return hashlib.sha256(f"{MODEL}/{DIMS}/{text}".encode()).hexdigest()
+def text_schema(args):
+    """The columns of a passage with a vector that the client supplies."""
+    return {
+        "text": {"type": "string", "full_text_search": True},
+        "vector": f"[{args.dims}]f32",
+        "source": "string",
+        "document": "string",
+    }
+
+
+def paid(args):
+    """Whether the embedding server is OpenRouter, which needs a key and costs money."""
+    return args.embed_url == OPENROUTER
+
+
+def asked(args):
+    """The questions as the embedding model gets them."""
+    return [args.query_prefix + question for question, _ in QUESTIONS]
 
 
 class Vectors:
     """Vectors kept on disk, one array file per paid request."""
 
-    def __init__(self, work):
-        self.folder = work / "vectors"
+    def __init__(self, args):
+        self.shape = f"{args.model}/{args.dims}"
+        self.folder = args.work / "vectors"
         self.folder.mkdir(exist_ok=True)
         self.known = {}
         for path in sorted(self.folder.glob("*.npz")):
             with np.load(path) as data:
                 self.known |= dict(zip(data["names"].tolist(), data["vectors"], strict=True))
 
+    def name(self, text):
+        """The name of a text's vector in the cache."""
+        return hashlib.sha256(f"{self.shape}/{text}".encode()).hexdigest()
+
+    def missing(self, texts):
+        """The different texts that have no kept vector."""
+        return [text for text in dict.fromkeys(texts) if self.name(text) not in self.known]
+
     def keep(self, texts, vectors):
-        names = [fingerprint(text) for text in texts]
+        names = [self.name(text) for text in texts]
         vectors = np.asarray(vectors, np.float32)
         np.savez(self.folder / f"{names[0]}.npz", names=np.array(names), vectors=vectors)
         self.known |= dict(zip(names, vectors, strict=True))
 
     def of(self, texts):
-        return np.stack([self.known[fingerprint(text)] for text in texts])
+        return np.stack([self.known[self.name(text)] for text in texts])
+
+
+def embed_batch(client, args, batch):
+    """The vectors of some texts, their tokens and the seconds it took."""
+    start = time.perf_counter()
+    body = {"model": args.model, "input": batch, "dimensions": args.dims, "encoding_format": "float"}
+    answer = client.post("embeddings", json=body).raise_for_status().json()
+    seconds = time.perf_counter() - start
+    data = sorted(answer["data"], key=lambda item: item["index"])
+    if len(data) != len(batch) or any(len(item["embedding"]) != args.dims for item in data):
+        raise SystemExit("The server returned another number or size of vectors than asked for")
+    return [item["embedding"] for item in data], answer["usage"]["prompt_tokens"], seconds
 
 
 def embed(args):
-    """Embed the passages and questions that have no kept vector, within the budget in US dollars."""
-    store = Vectors(args.work)
-    texts = [c["text"] for c in load(args)] + [question for question, _ in QUESTIONS]
-    missing = [t for t in dict.fromkeys(texts) if fingerprint(t) not in store.known]
-    headers = {"Authorization": f"Bearer {read_key(args)}"}
-    with httpx.Client(base_url=OPENROUTER, headers=headers, timeout=120) as client:
-        models = client.get("/embeddings/models").raise_for_status().json()["data"]
-        price = next(float(m["pricing"]["prompt"]) for m in models if m["id"] == MODEL)
+    """Embed the passages and questions that have no kept vector, at OpenRouter within the budget."""
+    store = Vectors(args)
+    missing = store.missing([passage["text"] for passage in load(args)] + asked(args))
+    headers = {"Authorization": f"Bearer {read_key(args)}"} if paid(args) else {}
+    with httpx.Client(base_url=args.embed_url, headers=headers, timeout=120) as client:
+        price, before = 0, None
+        if paid(args):
+            models = client.get("/embeddings/models").raise_for_status().json()["data"]
+            price = next(float(m["pricing"]["prompt"]) for m in models if m["id"] == args.model)
+            before = usage(client)
         expected = sum(len(text.encode()) for text in missing) / 3 * price
         if expected > args.budget:
             raise SystemExit(f"Expected cost {expected:.4f} USD is above the budget {args.budget}")
-        before, tokens, seconds = usage(client), 0, []
-        for first in range(0, len(missing), 100):
-            batch = missing[first : first + 100]
-            start = time.perf_counter()
-            body = {"model": MODEL, "input": batch, "dimensions": DIMS, "encoding_format": "float"}
-            answer = client.post("/embeddings", json=body).raise_for_status().json()
-            seconds.append(time.perf_counter() - start)
-            data = sorted(answer["data"], key=lambda item: item["index"])
-            if len(data) != len(batch):
-                raise SystemExit("The provider returned another number of vectors than texts")
-            store.keep(batch, [item["embedding"] for item in data])
-            tokens += answer["usage"]["prompt_tokens"]
+        tokens, seconds = 0, []
+        for first in range(0, len(missing), args.batch):
+            batch = missing[first : first + args.batch]
+            vectors, count, took = embed_batch(client, args, batch)
+            store.keep(batch, vectors)
+            tokens += count
+            seconds.append(took)
             if tokens * price > args.budget:
                 raise SystemExit("The budget is spent; the vectors so far are kept")
-        after = usage(client)
-    return {
+        after = usage(client) if paid(args) else None
+    result = {
         "sent": len(missing),
         "tokens": tokens,
-        "expected_usd_at_most": round(expected, 5),
-        "price_times_tokens_usd": round(tokens * price, 5),
-        "usage_before": before,
-        "usage_after": after,
+        "tokens_per_second": round(tokens / sum(seconds)) if seconds else None,
         "seconds_per_request": summary(seconds) if seconds else None,
     }
+    if paid(args):
+        result |= {
+            "expected_usd_at_most": round(expected, 5),
+            "price_times_tokens_usd": round(tokens * price, 5),
+            "usage_before": before,
+            "usage_after": after,
+        }
+    return result
 
 
 def load(args):
@@ -806,7 +844,7 @@ def connect(server):
     return turbopuffer.Turbopuffer(api_key=server.key, base_url=server.url, timeout=120, max_retries=0)
 
 
-def write(space, passages, vectors, size=500, schema=TEXT_SCHEMA):
+def write(space, passages, vectors, schema, size=500):
     """Upsert passages with their vectors and return the seconds it took."""
     start = time.perf_counter()
     for first in range(0, len(passages), size):
@@ -908,11 +946,11 @@ class Corpus:
     """The passages, the questions, their vectors and the labels."""
 
     def __init__(self, args, labelled=True):
-        store = Vectors(args.work)
+        store = Vectors(args)
         self.passages = load(args)
         self.questions = [question for question, _ in QUESTIONS]
         self.vectors = store.of([passage["text"] for passage in self.passages])
-        self.asked = store.of(self.questions)
+        self.asked = store.of(asked(args))
         self.exact = Exact(self.vectors)
         self.wanted = labels(self.passages) if labelled else None
 
@@ -934,7 +972,7 @@ def pool(args):
     corpus = Corpus(args)
     with Server(fresh(args, "pool"), environment(args)) as server:
         space = connect(server).namespace("documentation")
-        write(space, corpus.passages, corpus.vectors)
+        write(space, corpus.passages, corpus.vectors, text_schema(args))
         settle(server)
         found = [
             [ask(space, spec)[1] for spec in corpus.bodies(kind, args.depth)]
@@ -951,10 +989,11 @@ def pool(args):
 def words(args):
     """Answer quality when the text column removes stop words and stems, which it does not by default."""
     corpus = Corpus(args)
-    text = TEXT_SCHEMA["text"] | {"full_text_search": {"stemming": True, "remove_stopwords": True}}
+    schema = text_schema(args)
+    schema["text"] |= {"full_text_search": {"stemming": True, "remove_stopwords": True}}
     with Server(fresh(args, "words"), environment(args)) as server:
         space = connect(server).namespace("documentation")
-        write(space, corpus.passages, corpus.vectors, schema=TEXT_SCHEMA | {"text": text})
+        write(space, corpus.passages, corpus.vectors, schema)
         settle(server)
         return {
             kind: quality(rounds(space, corpus, kind, 1)[1], corpus.wanted)[0]
@@ -991,7 +1030,9 @@ def search(args):
     folder = fresh(args, "search")
     with Server(folder, environment(args)) as server:
         space = connect(server).namespace("documentation")
-        result["write_seconds"] = round(write(space, corpus.passages, corpus.vectors), 1)
+        result["write_seconds"] = round(
+            write(space, corpus.passages, corpus.vectors, text_schema(args)), 1
+        )
         result["settle_seconds"] = round(settle(server), 1)
         result["database_mb"] = round(server.disk() / 1e6, 1)
         ask(space, next(corpus.bodies("hybrid")))
@@ -1046,17 +1087,25 @@ def environment(args, extra=None):
 
 
 def hook(args):
-    """Let Reef call OpenRouter itself, for the search text and for a part of the passages."""
+    """Let Reef call the embedding server itself, for the search text and for a part of the passages."""
     corpus = Corpus(args)
-    key = read_key(args)
     provider = {
-        "REEF_EMBED_URL": f"{OPENROUTER}/embeddings",
-        "REEF_EMBED_TOKEN": key,
-        "REEF_MODEL_PROXY": "env",
+        "REEF_EMBED_URL": f"{args.embed_url}/embeddings",
         "REEF_MODEL_ERROR_DETAIL": "1",
+        "REEF_EMBED_MAX_INPUTS": str(args.batch),
     }
-    single = provider | {"REEF_EMBED_MODEL": MODEL, "REEF_EMBED_DIMS": str(DIMS)}
-    named = provider | {"REEF_EMBED_MODELS": json.dumps({MODEL: {}})}
+    if not paid(args):
+        shape = {"default_dims": args.dims, "dtypes": ["f16", "f32"]}
+        prefix = {"query_template": {"prefix": args.query_prefix}} if args.query_prefix else {}
+        env = provider | {"REEF_EMBED_MODELS": json.dumps({args.model: shape | prefix})}
+        return {
+            "single_model": hook_search(args, corpus, env),
+            "named_model": hook_named(args, corpus, env),
+        }
+    key = read_key(args)
+    provider |= {"REEF_EMBED_TOKEN": key, "REEF_MODEL_PROXY": "env"}
+    single = provider | {"REEF_EMBED_MODEL": args.model, "REEF_EMBED_DIMS": str(args.dims)}
+    named = provider | {"REEF_EMBED_MODELS": json.dumps({args.model: {}})}
     with httpx.Client(base_url=OPENROUTER, headers={"Authorization": f"Bearer {key}"}) as client:
         result = {"usage_before": usage(client)}
         result["single_model"] = hook_search(args, corpus, single)
@@ -1066,10 +1115,61 @@ def hook(args):
     return result
 
 
-def embedding_schema(**options):
-    """TEXT_SCHEMA without the vector column, with a text that Reef embeds."""
-    text = TEXT_SCHEMA["text"] | {"embed": {"model": MODEL, "attribute": "vector"} | options}
-    return TEXT_SCHEMA | {"text": text}
+def rerank(args):
+    """Answer quality and latency with the first rows of a ranking put in order by a reranking model."""
+    corpus = Corpus(args)
+    env = {
+        "REEF_RERANK_URL": args.rerank_url,
+        "REEF_RERANK_MODEL": args.rerank_model,
+        "REEF_MODEL_ERROR_DETAIL": "1",
+        "REEF_QUERY_TIMEOUT_SECONDS": "60",
+        "REEF_RERANK_TIMEOUT_SECONDS": "60",
+    }
+    rankings, ranks = {}, {}
+    result = {"rerank_model": args.rerank_model, "candidates": args.candidates}
+    with Server(fresh(args, "rerank"), environment(args, env)) as server:
+        space = connect(server).namespace("documentation")
+        write(space, corpus.passages, corpus.vectors, text_schema(args))
+        settle(server)
+        for kind in ("vector", "hybrid"):
+            seconds, rankings[kind] = rounds(space, corpus, kind, args.repeats)
+            shares, ranks[kind] = quality(rankings[kind], corpus.wanted)
+            result[kind] = shares | summary(seconds)
+            name = f"{kind} reranked"
+            seconds, rankings[name] = [], []
+            for question, spec in zip(
+                corpus.questions, corpus.bodies(kind, args.candidates), strict=True
+            ):
+                queries = spec.get("queries", [spec])
+                each = args.candidates // len(queries)
+                took, ids = ask(
+                    space,
+                    {
+                        "queries": [query | {"limit": each} for query in queries],
+                        "rerank_by": {
+                            "model": args.rerank_model,
+                            "query": question,
+                            "attribute": "text",
+                        },
+                        "limit": 10,
+                    },
+                )
+                seconds.append(took)
+                rankings[name].append(ids)
+            shares, ranks[name] = quality(rankings[name], corpus.wanted)
+            result[name] = shares | summary(seconds)
+    result["ranks"] = {
+        question: [ranks[name][number] for name in ranks]
+        for number, question in enumerate(corpus.questions)
+    }
+    return result
+
+
+def embedding_schema(args):
+    """The columns of a passage whose text Reef embeds."""
+    schema = text_schema(args)
+    schema["text"] |= {"embed": {"model": args.model, "attribute": "vector"}}
+    return schema
 
 
 def by_text(space, questions, kind="vector"):
@@ -1097,7 +1197,7 @@ def hook_search(args, corpus, env):
     with Server(fresh(args, "hook"), environment(args, env)) as server:
         client = connect(server)
         space = client.namespace("documentation")
-        write(space, corpus.passages, corpus.vectors, schema=embedding_schema())
+        write(space, corpus.passages, corpus.vectors, embedding_schema(args))
         settle(server)
         _, expected = rounds(space, corpus, "vector", 1)
         first, answers, tokens = by_text(space, corpus.questions)
@@ -1110,7 +1210,7 @@ def hook_search(args, corpus, env):
         for at in range(0, len(part), 100):
             written.write(
                 upsert_rows=part[at : at + 100],
-                schema=embedding_schema(),
+                schema=embedding_schema(args),
                 distance_metric="cosine_distance",
             )
         took = time.perf_counter() - start
@@ -1147,7 +1247,7 @@ def hook_named(args, corpus, env):
     part = corpus.passages[:40]
     with Server(fresh(args, "named"), environment(args, env)) as server:
         space = connect(server).namespace("named")
-        schema = {k: v for k, v in embedding_schema().items() if k != "vector"}
+        schema = {k: v for k, v in embedding_schema(args).items() if k != "vector"}
         space.write(upsert_rows=part, schema=schema, distance_metric="cosine_distance")
         _, answers, tokens = by_text(space, corpus.questions[:5])
         exact = Exact(corpus.vectors[:40])
@@ -1165,7 +1265,7 @@ def hook_refused(args, env):
     with Server(fresh(args, "refused"), environment(args, env)) as server:
         space = connect(server).namespace("refused")
         try:
-            space.write(upsert_rows=[{"id": 1, "text": "coral"}], schema=embedding_schema())
+            space.write(upsert_rows=[{"id": 1, "text": "coral"}], schema=embedding_schema(args))
         except turbopuffer.APIStatusError as error:
             return {"status": error.status_code, "answer": error.response.text}
     return {"status": 200}
@@ -1181,7 +1281,7 @@ def grown(corpus, args):
     count, more = len(corpus.vectors), args.rows - len(corpus.vectors)
     origin = np.concatenate([np.arange(count), rng.integers(0, count, more)])
     ends = rng.integers(0, count, (2, more))
-    copies = np.empty((more, DIMS), np.float32)
+    copies = np.empty((more, args.dims), np.float32)
     for first in range(0, more, 10_000):
         part = slice(first, first + 10_000)
         moved = corpus.vectors[ends[0, part]] - corpus.vectors[ends[1, part]]
@@ -1203,7 +1303,7 @@ def grow(args):
     ]
     with Server(fresh(args, "large"), environment(args)) as server:
         space = connect(server).namespace("documentation")
-        took = write(space, rows, vectors)
+        took = write(space, rows, vectors, text_schema(args))
         waited = settle(server)
         size = server.disk()
     exact = Exact(vectors)
@@ -1270,6 +1370,14 @@ def main():
     parser.add_argument("--pages")
     parser.add_argument("--repository")
     parser.add_argument("--key-file")
+    parser.add_argument("--embed-url", default=OPENROUTER, help="OpenAI-compatible server, up to /v1")
+    parser.add_argument("--model", default=MODEL, help="Embedding model")
+    parser.add_argument("--dims", type=int, default=DIMS, help="Size of its vectors")
+    parser.add_argument("--query-prefix", default="", help="Instruction before each question")
+    parser.add_argument("--batch", type=int, default=100, help="Texts per embedding request")
+    parser.add_argument("--rerank-url", help="Full address of a Cohere-style reranking server")
+    parser.add_argument("--rerank-model")
+    parser.add_argument("--candidates", type=int, default=50, help="Rows that `rerank` puts in order")
     parser.add_argument("--budget", type=float, default=0.05, help="US dollars `embed` may spend")
     parser.add_argument("--repeats", type=int, default=5, help="Rounds over the questions when timing")
     parser.add_argument("--characters", type=int, default=600, help="Length of a passage in `pool`")
@@ -1281,6 +1389,10 @@ def main():
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--server-env", action="append", default=[], metavar="NAME=VALUE")
     args = parser.parse_args()
+    args.embed_url = args.embed_url.rstrip("/")
+    args.query_prefix = args.query_prefix.replace("\\n", "\n")
+    if args.phase == "rerank" and not (args.rerank_url and args.rerank_model):
+        parser.error("rerank needs --rerank-url and --rerank-model")
     args.work.mkdir(parents=True, exist_ok=True)
     result = PHASES[args.phase](args)
     if result is not None:
@@ -1297,6 +1409,7 @@ PHASES = {
     "hook": hook,
     "grow": grow,
     "large": large,
+    "rerank": rerank,
 }
 
 if __name__ == "__main__":

@@ -756,6 +756,41 @@ Everything measured before this section used synthetic vectors. This run used re
 
 **Limits of this run.** The questions and the labels come from one model, which judged mostly by the start of each passage; no person checked them. It read the first five rows of each ranking and searched the text for more. After the first measurement it also read rows six to ten for the questions that had failed, and added five labels; vector hit@10 rose from 0.867 to 0.883 by that, the other two did not change. The corpus is small and technical, much of it about Reef itself. The recall at 100,001 rows is not a figure for 100,001 real passages.
 
+## Local models
+
+Measured on 2026-12-28 with models served by `llama-server` (build 13741) on a laptop (RTX 5060 with 8 GB, 16 cores), in a Linux container beside other programs that used the GPU and the processors. Embedding: `Qwen3-Embedding-0.6B` (Q8, 1,024 dimensions, with its instruction before each question). Reranking: `Qwen3-Reranker-0.6B` (Q8). The settings are in the [README](../README.md).
+
+**The run of [Real embeddings](#real-embeddings) again.** The same 4,511 passages and 60 questions; BM25 gave the same four figures as before. `rerank` puts 50 candidates in order: 50 of the vector search, or 25 of each ranking for hybrid.
+
+| Ranking | hit@1 | hit@5 | hit@10 | MRR@10 | p50 ms |
+| --- | --- | --- | --- | --- | --- |
+| Vector, paid model | 0.450 | 0.833 | 0.883 | 0.588 | 7.9 |
+| Vector, local model | 0.517 | 0.817 | 0.883 | 0.640 | 7.4 |
+| Vector, local, reranked | 0.617 | 0.850 | 0.867 | 0.716 | 1,226 |
+| Hybrid, local | 0.450 | 0.750 | 0.883 | 0.575 | 24.0 |
+| Hybrid, local, reranked | 0.600 | 0.867 | 0.900 | 0.721 | 1,079 |
+
+- The local embedding model is as good as the paid one here. The differences are one to four questions, too few to rank the two.
+- Reranking moves right answers to the first place (6 and 9 questions more) and changes little at ten rows. It costs more than a second for each search on this machine.
+- Recall was 1.0 with and without filters, and 360 searches gave the same rows with `REEF_INDEX=0`.
+- Reef needed no change for either server. `llama-server` ignores `dimensions`. With its own calls Reef gave the same ten rows as the client's vectors for 50 of 60 questions, and the same answer quality: the server's vectors depend slightly on what else is in the batch (lowest cosine 0.9997).
+
+**150,000 real passages.** Script: `benchmarks/use_cases/labelled_questions.py`. Quora questions from [BEIR](https://github.com/beir-cellar/beir), a median of 10 words, and 500 questions whose duplicates people marked. The column needs 614 MB, more than the 512 MB of `REEF_VECTOR_CACHE_BYTES`.
+
+| Setting | Path | Recall@10 | Worst question | hit@10 | p50 ms | p99 ms | Process memory |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Default (60 questions) | all compared, from disk | 1.0 | 1.0 | 1.0 | 1,390 | 1,502 | 107 MB |
+| `REEF_VECTOR_CACHE_BYTES=1073741824` | all compared, in memory | 1.0 | 1.0 | 0.998 | 42 | 50 | 707 MB |
+| `REEF_ANN_PROBES=32` | probes | 0.944 | 0.3 | 0.984 | 158 | 268 | 125 MB |
+| `REEF_ANN_PROBES=64` | probes | 0.971 | 0.5 | 0.994 | 295 | 363 | 104 MB |
+
+- **By default the trial of the probes refused them on this column, narrowly (0.925, it asks for 0.93), and every search read all vectors from disk.** The answers are exact and 33 times slower than from memory. With the synthetic copies of [Real embeddings](#real-embeddings) the trial had accepted the probes, so those figures said too much about real data.
+- Raising `REEF_VECTOR_CACHE_BYTES` above the size of the column (rows × dimensions × 4 bytes) is the first thing to do here too: exact, and faster than any number of probes tried.
+- No question lost all its rows with 32 or 64 probes. Two of 500 lost more than half with 32.
+- In the same memory setting, 100 questions gave hit@10 0.94 for BM25 (p50 105 ms) and 0.99 for hybrid (172 ms).
+
+**Limits of this run.** The labels of the 60 questions were chosen from what the paid model, BM25 and hybrid had found, which favours those; nobody has checked them. The Quora labels come from people, but the texts are short and the task is finding the same question, not an answer. 128 probes were not measured. All times are from a shared machine.
+
 ## State
 
 | Round | Lane | Item | State |
@@ -800,7 +835,7 @@ Everything measured before this section used synthetic vectors. This run used re
 | U4 | B audit | U4-B1 audit log | done, off by default (`REEF_AUDIT_LOG`). `legora.py`, phase `walls`: the log names the key inside the wall (200) and the one outside (403). Small queries take 5 to 13 % longer with it. For the owner: if the answer "on by default" meant this log, the default has to change |
 | U4 | C by decision | U4-C1 keyed index or word positions | open, not started in this round |
 | U4 | A lifecycle | Miss of U2-A1: the removal of 100,000 documents beside other writers | partly: the longest write of others 420 and 499 ms in two whole removals (1,547 before) and 501 to 982 ms in four runs of 60 s, aim 250; writes over 250 ms 10 and 9 (74 before); rows gone in 220 and 250 s, 68 s without traffic, aim 60. Left: the removal still makes the disk stall under scattered pages. A longer rest makes that rarer and not shorter; next ideas are a layout of the postings without a second tree, or one file for each namespace |
-| U4 | embeddings | Real embeddings | done, see [Real embeddings](#real-embeddings). Left: a person checks the labels; 100,001 real passages; the trial of the probes in `reef/ann.py` accepts on the mean, so one question can miss all its rows |
+| U4 | embeddings | Real embeddings | done, see [Real embeddings](#real-embeddings). 100,000 real passages and reranking: done, see [Local models](#local-models). Left: a person checks the labels; the trial of the probes in `reef/ann.py` accepts on the mean, so one question can miss all its rows |
 | U4 | gate | Full test pass in both formats, SDK comparison with format 2 | done, all checks green, see [Follow-up round](#follow-up-round); the Node SDK comparison was not run |
 
 ## Not planned, with the reason
