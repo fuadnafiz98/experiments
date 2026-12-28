@@ -108,7 +108,7 @@ Limits: one model wrote the questions and judged the answers, and nobody checked
 **Done on 2026-12-28**, on a Windows laptop with an 8 GB GPU. The numbers are under "Local models" in [PLAN-USE-CASES.md](PLAN-USE-CASES.md), the settings that worked in the [README](../README.md). What it changes in the text below:
 
 - Reef needs Linux (`fcntl`). On Windows run it in WSL or a container, with the database on a Linux volume: on a mounted Windows folder writes were about twenty times slower.
-- Git on Windows cannot check out `company-brain`, because a file name there contains `<`, `>` and `*`. A sparse checkout made by Git in a Linux container works.
+- Git on Windows cannot check out `company-brain`, because a file name there contains `<`, `>` and `*`. A sparse checkout made by Git in a Linux container works. Commit from there as well: Git on Windows left an unrelated file out of a commit in such a checkout.
 - Embedding and reranking with `llama-server` needed no change to Reef.
 - `real_embeddings.py` takes `--embed-url`, `--model`, `--dims` and `--query-prefix`, and has a `rerank` phase. `labelled_questions.py` measures 150,000 real passages with labels from people.
 - `SHOAL_CHAT_URL` points Shoal at a local chat server.

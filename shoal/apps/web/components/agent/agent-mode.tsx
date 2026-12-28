@@ -9,6 +9,6 @@ export function AgentMode({ answer }: { answer: AgentAnswer | undefined }) {
   const { session } = useWorkspace();
   const mode = answer?.mode ?? session?.mode;
   if (!mode) return null;
-  if (mode === "demo") return <Badge variant="secondary" title="Answers follow scripted rules. Set an OpenRouter key to use a model.">Demo mode, no model</Badge>;
+  if (mode === "demo") return <Badge variant="secondary" title="Answers follow scripted rules. Set OPENROUTER_API_KEY or SHOAL_CHAT_URL to use a model.">Demo mode, no model</Badge>;
   return <Badge variant="secondary" className="max-w-56"><span className="truncate">{answer?.model ? `Live, ${answer.model}` : "Live mode"}</span></Badge>;
 }

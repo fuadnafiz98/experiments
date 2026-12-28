@@ -123,7 +123,10 @@ async function startStream(model: ChatModel, options: CallOptions, onEnd: (usage
     const { done, value } = await reader.read();
     if (value?.type === "error") throw value.error;
     if (value?.type === "text-delta") opening = (opening + value.delta).trimStart();
-    if (writtenToolCall.test(opening)) throw new MisplacedToolCallError();
+    if (writtenToolCall.test(opening)) {
+      await reader.cancel().catch(() => {});
+      throw new MisplacedToolCallError();
+    }
     const ended = done || value.type === "finish";
     if (ended && !opening) throw new EmptyAnswerError();
     if (value) held.push(value);

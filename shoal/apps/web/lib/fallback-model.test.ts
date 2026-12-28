@@ -93,3 +93,17 @@ test("cancelling an answer after the time limit has cut its connection leaves no
   }
   assert.deepEqual(unhandled.map(String), []);
 });
+
+test("a discarded answer is cancelled, so that a server with one place is free for the next attempt", async () => {
+  const cancelled: string[] = [];
+  const answer = (name: string, text: string) => async () => ({ stream: new ReadableStream({
+    start: controller => controller.enqueue({ type: "text-delta" as const, id: "1", delta: text }),
+    cancel: () => { cancelled.push(name); },
+  }) });
+  const written = new MockLanguageModelV4({ modelId: "writes tool calls", doStream: answer("written", "<tool_call>search") });
+  const good = new MockLanguageModelV4({ modelId: "answers", doStream: answer("good", "The gateway radio was replaced because its range was too short. ") });
+  const { stream } = await fallbackModel([written, good]).doStream({ prompt: [] });
+  assert.deepEqual(cancelled, ["written"]);
+  await stream.cancel();
+  assert.deepEqual(cancelled, ["written", "good"]);
+});
