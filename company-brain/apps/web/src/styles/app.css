@@ -1,0 +1,43 @@
+@import "@workspace/ui/globals.css";
+
+:root {
+  --info: #0a6ce0;
+  --info-muted: #e8f1fd;
+  --dept-1: #0a72ef;
+  --dept-2: #7c3aed;
+  --dept-3: #0d9488;
+  --dept-4: #db2777;
+  --dept-5: #ea580c;
+  --dept-6: #0891b2;
+  --dept-7: #4f46e5;
+  --dept-8: #65a30d;
+  --dept-9: #ca8a04;
+  --dept-10: #8b5e34;
+  --ring: #0a6ce0;
+}
+.dark {
+  --info: #52a8ff;
+  --info-muted: #0f1d33;
+  --dept-1: #3b9eff;
+  --dept-2: #a78bfa;
+  --dept-3: #2dd4bf;
+  --dept-4: #f472b6;
+  --dept-5: #fb923c;
+  --dept-6: #22d3ee;
+  --dept-7: #818cf8;
+  --dept-8: #a3e635;
+  --dept-9: #facc15;
+  --dept-10: #c8956a;
+  --ring: #52a8ff;
+}
+
+@theme inline {
+  --color-info: var(--info);
+  --color-info-muted: var(--info-muted);
+}
+
+@layer components {
+  [data-slot="card"] {
+    box-shadow: var(--tactile-soft-shadow);
+  }
+}
