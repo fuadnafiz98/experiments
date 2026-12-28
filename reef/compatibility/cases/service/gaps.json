@@ -27,28 +27,6 @@
   ]
  },
  {
-  "id": "A21",
-  "area": "service",
-  "title": "All endpoints return {status:error, error} on failure",
-  "url": "https://turbopuffer.com/docs/api-overview",
-  "classification": "partial",
-  "difference": "An unknown route and a wrong method answer with another error body.",
-  "steps": [
-   {
-    "method": "GET",
-    "path": "/v1/unknown",
-    "documented": {"status": 404, "body": [["status", "equals", "error"], ["error", "absent", false]]},
-    "observed": {"status": 404, "body": [["detail", "equals", "Not Found"]]}
-   },
-   {
-    "method": "PUT",
-    "path": "/v1/namespaces",
-    "documented": {"status": 405, "body": [["status", "equals", "error"], ["error", "absent", false]]},
-    "observed": {"status": 405, "body": [["detail", "equals", "Method Not Allowed"]]}
-   }
-  ]
- },
- {
   "id": "A40",
   "area": "service",
   "title": "Error message starts with an emoji",
@@ -84,11 +62,12 @@
  },
  {
   "id": "A60",
+  "also_shows": ["A43"],
   "area": "service",
   "title": "408 Request Timeout",
   "url": "https://turbopuffer.com/docs/errors",
   "classification": "partial",
-  "difference": "A query over its time limit answers 503 instead of 408.",
+  "difference": "A query over its time limit answers 503 instead of 408, and the answer tells SDKs not to retry it.",
   "environment": {"REEF_QUERY_TIMEOUT_SECONDS": "0.001"},
   "steps": [
    {
@@ -106,47 +85,6 @@
     "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["a", "Regex", "(t|e|x)+ .* z$"]},
     "documented": {"status": 408},
     "observed": {"status": 503}
-   }
-  ]
- },
- {
-  "id": "A63",
-  "area": "service",
-  "title": "413 Content Too Large",
-  "url": "https://turbopuffer.com/docs/errors",
-  "classification": "partial",
-  "difference": "A body over the limit answers 400 instead of 413 unless REEF_REFERENCE_STATUS=1 is set.",
-  "environment": {"REEF_MAX_WRITE_BODY_BYTES": "2000"},
-  "steps": [
-   {
-    "method": "POST",
-    "path": "/v2/namespaces/ns",
-    "body": {"upsert_rows": [{"id": 1, "a": {"$repeat": ["x", 3000]}}]},
-    "documented": {"status": 413},
-    "observed": {"status": 400, "body": [["error", "contains", "exceeds 2000 bytes"]]}
-   }
-  ]
- },
- {
-  "id": "A77",
-  "area": "service",
-  "title": "502 provider error includes Retry-After",
-  "url": "https://turbopuffer.com/docs/errors",
-  "classification": "partial",
-  "difference": "An answer 502 has no Retry-After header.",
-  "environment": {"REEF_EMBED_MODELS": "{\"voyage/voyage-4\": {}, \"baai/bge-m3\": {}}", "REEF_MODEL_RETRIES": "0"},
-  "model_endpoint": {"status": 500},
-  "steps": [
-   {
-    "method": "POST",
-    "path": "/v2/namespaces/ns",
-    "body": {
-     "distance_metric": "cosine_distance",
-     "schema": {"text": {"type": "string", "embed": "baai/bge-m3"}},
-     "upsert_rows": [{"id": 1, "text": "a refused text"}]
-    },
-    "documented": {"status": 502, "headers": [["retry-after", "absent", false]]},
-    "observed": {"status": 502, "headers": [["retry-after", "absent", true]]}
    }
   ]
  },

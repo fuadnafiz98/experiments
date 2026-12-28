@@ -71,7 +71,6 @@ for url in urls:
             if line.startswith((">", "[^"))
             else "text"
         )
-        # Hash each source line to detect unnoticed drift without copying full pages.
         digest = hashlib.sha256(line.encode()).hexdigest()[:16]
         names = re.findall(
             r'(?:`|["\x27])([a-zA-Z_$][a-zA-Z_$0-9.-]{0,62})(?:`|["\x27])|\b([a-zA-Z_][\w]{0,60})\s*(?=[:=(])|\*\*([\w.$-]{1,60})\*\*',

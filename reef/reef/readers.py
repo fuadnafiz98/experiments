@@ -81,7 +81,7 @@ def reject_invalid(store, db, info, body, run=search):
 
 
 def scan(store, db, name):
-    """(every decoded row, total payload bytes) of a namespace."""
+    """(every decoded row, their logical bytes) of a namespace."""
     rows = []
     size = 0
     for row, length in store.scan(db, name):

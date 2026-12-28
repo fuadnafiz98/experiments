@@ -10,14 +10,14 @@ This file compares Reef with the public turbopuffer documentation, item by item.
 | [Queries, aggregations, explain, performance](#q-rows) | 272 | 225 | 28 | 5 | 14 |
 | [Filters](#f-rows) | 121 | 116 | 3 | 0 | 2 |
 | [Full-text and hybrid search](#t-rows) | 178 | 160 | 10 | 1 | 7 |
-| [Vector search, recall, sharding, testing](#v-rows) | 119 | 86 | 14 | 1 | 18 |
-| [Schema, metadata, namespaces, pinning](#s-rows) | 272 | 224 | 23 | 2 | 23 |
+| [Vector search, recall, sharding, testing](#v-rows) | 119 | 87 | 13 | 1 | 18 |
+| [Schema, metadata, namespaces, pinning](#s-rows) | 272 | 225 | 22 | 2 | 23 |
 | [Embedding, reranking, export, branching, backups](#d-rows) | 192 | 115 | 53 | 1 | 23 |
-| [Service: API basics, errors, limits, security, roadmap](#a-rows) | 379 | 243 | 49 | 31 | 56 |
-| [Official SDKs (Python 3.5.0, TypeScript 2.16.0)](#k-rows) | 93 | 77 | 11 | 0 | 5 |
-| **Total** | **1847** | **1428** | **211** | **43** | **165** |
+| [Service: API basics, errors, limits, security, roadmap](#a-rows) | 379 | 247 | 45 | 31 | 56 |
+| [Official SDKs (Python 3.5.0, TypeScript 2.16.0)](#k-rows) | 93 | 78 | 10 | 0 | 5 |
+| **Total** | **1847** | **1435** | **204** | **43** | **165** |
 
-Without the rows that cannot apply, 1428 of 1682 rows are done (84.9 %).
+Without the rows that cannot apply, 1435 of 1682 rows are done (85.3 %).
 
 How to read the status:
 
@@ -46,7 +46,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | W3 | Namespace name must match \[A-Za-z0-9-_.\]{1,128} | [write](https://turbopuffer.com/docs/write) | done | 128 characters and 'A-z_0.9' -> 200; 129 characters and 'bad name' -> 400 Invalid namespace name |
 | W4 | Requires a valid API key | [write](https://turbopuffer.com/docs/write) | done | Wrong token -> 401 {status:error, error:Invalid API key} |
 | W5 | Requires the write role | [write](https://turbopuffer.com/docs/write) | partial | Deliberate difference: a key with only write is refused for conditional writes, filter writes, return_affected_ids, copies and branches, because their affected counts and results would disclose document contents. The write page and the roles table ask only for the write role. A read key gets 403 as documented. |
-| W6 | Request payload up to 512 MB | [write](https://turbopuffer.com/docs/write) | partial | Reef's limit is 512,000,000 bytes, which matches '512 MB' here; the limits and errors pages say 512 MiB (536,870,912). Over the limit the default status is 400, not 413; 413 needs REEF_REFERENCE_STATUS=1. Exactly 512,000,000 bytes -> 200, one more -> 400. Far above the limit the answer comes before the body is read, so a simple client can see a reset connection instead of the 400. |
+| W6 | Request payload up to 512 MB | [write](https://turbopuffer.com/docs/write) | partial | Reef's limit is 512,000,000 bytes, which matches '512 MB' here; the limits and errors pages say 512 MiB (536,870,912). Exactly 512,000,000 bytes -> 200, one more -> 413. Far above the limit the answer comes before the body is read, so a simple client can see a reset connection instead of the 413. |
 | W7 | IDs: unsigned 64-bit integers | [write](https://turbopuffer.com/docs/write) | done | 18446744073709551615 -> 200 and returned exactly; 2^64 and -1 -> 400 Expected id type uint |
 | W8 | IDs: 128-bit UUIDs | [write](https://turbopuffer.com/docs/write) | done | Page schema example with id:'uuid' -> 200, id returned the same |
 | W9 | IDs: strings up to 64 bytes | [write](https://turbopuffer.com/docs/write) | done | Counted in bytes, not characters: 32 two-byte characters -> 200, 33 -> 400 id must fit in 64 bytes |
@@ -200,7 +200,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | W157 | Example: patch by filter with And, Eq, Lte | [write](https://turbopuffer.com/docs/write) | done | First pass, SDK: rows_affected 2; 101 and 103 archived, 102 published |
 | W158 | Endpoint POST /v2/namespaces/:namespace/async | [write](https://turbopuffer.com/docs/write) | done | 202, Location header, {token} |
 | W159 | async: requires the write role | [write](https://turbopuffer.com/docs/write) | partial | Deliberate difference: a write-only key is refused, because a copy would disclose the contents of its source. It is accepted (202) if copy_from_namespace is an object with a source_api_key that may read the source. |
-| W160 | async: body contains only copy_from_namespace | [write](https://turbopuffer.com/docs/write) | done | Reef also accepts sharding and encryption with it. upsert_rows, branch_from_namespace or an empty body -> 400. |
+| W160 | async: body contains only copy_from_namespace | [write](https://turbopuffer.com/docs/write) | done | Any other field, such as sharding, encryption or upsert_rows, and an empty body -> 400. A write with Prefer: respond-async keeps sharding and encryption. |
 | W161 | async: copy_from_namespace takes the same values (string or object) | [write](https://turbopuffer.com/docs/write) | done | String re-probed; first pass: object with the local source_region -> 202 |
 | W162 | async: always 202, never runs synchronously | [write](https://turbopuffer.com/docs/write) | done | 3-row copy, non-empty destination and missing source: always 202 with a token, the error is in the operation |
 | W163 | Location header points to the operation | [write](https://turbopuffer.com/docs/write) | done | GET on /v1/namespaces/asd/operations/TOKEN -> 200; under another namespace -> 404 |
@@ -275,7 +275,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | Q4 | Hosted latency figures, full-text query (warm p50 13 ms at 1M docs) | [query](https://turbopuffer.com/docs/query) | partial | 110,000 documents: 6 ms for rare terms, 472 ms for very frequent ones; 1M documents were not tested |
 | Q5 | Hosted latency figures, cold queries (vector p50 874 ms, full-text p50 316 ms) | [query](https://turbopuffer.com/docs/query) | not applicable | Measures reads from object storage, which Reef does not have. First query after a restart at 130,000 docs: ANN 68 ms, BM25 166 ms (file cache of the system was warm) |
 | Q6 | rank_by required unless aggregate_by is set | [query](https://turbopuffer.com/docs/query) | done | {limit:2} -> 400 'Specify exactly one of rank_by and aggregate_by' |
-| Q7 | rank_by ANN | [query](https://turbopuffer.com/docs/query) | done | Up to 100,000 vectors the answer is exact, above that clusters are probed |
+| Q7 | rank_by ANN | [query](https://turbopuffer.com/docs/query) | done | All vectors are compared if there are at most 10,000 or the column fits the memory for vectors; otherwise clusters are probed |
 | Q8 | rank_by kNN with filters | [query](https://turbopuffer.com/docs/query) | done | \["vector","kNN",\[0.1,0.1\]\] + filters id Gte 2 -> ids 2,3 |
 | Q9 | kNN requires filters | [query](https://turbopuffer.com/docs/query) | partial | Not enforced by default; REEF_REQUIRE_KNN_FILTERS=1 enforces it |
 | Q10 | rank_by BM25 | [query](https://turbopuffer.com/docs/query) | done | \["text","BM25","fox jumping"\] -> ids 2,5,1 with descending \$dist |
@@ -410,7 +410,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | Q139 | performance.last_included_write_at | [query](https://turbopuffer.com/docs/query) | done | RFC 3339 time of the last write |
 | Q140 | performance.embedding_tokens (only with native embedding) | [query](https://turbopuffer.com/docs/query) | partial | 0 when Reef still remembers the vector of the text |
 | Q141 | performance.embedding_ms (only with native embedding) | [query](https://turbopuffer.com/docs/query) | done | 4 for a new text, 0 for a remembered one; absent for other queries |
-| Q142 | Query vector needs the dimensions of the column | [query](https://turbopuffer.com/docs/query) | done | 3 numbers for a 2-dimensional column -> 400 'query vector dimension does not match schema' |
+| Q142 | Query vector needs the dimensions of the column | [query](https://turbopuffer.com/docs/query) | done | 3 numbers for a 2-dimensional column -> 400 'Invalid query dimensions! Query has dimensions=3, but index has dimensions=2' |
 | Q143 | Example: vector search (curl and SDK) | [query](https://turbopuffer.com/docs/query) | done | SDK -> Row(id=1, vector=None, \$dist=...) |
 | Q144 | Example: filters with datetime and bool | [query](https://turbopuffer.com/docs/query) | done | SDK with datetime -> id 5, timestamp '2024-03-03T00:00:00.000000000Z' |
 | Q145 | Example: ordering by timestamp with filter | [query](https://turbopuffer.com/docs/query) | done | Rechecked through the SDK: rows 3,2,1 |
@@ -653,8 +653,8 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | F103 | Typo-tolerant substring (Fuzzy with fuzzy on), table row | [filtering#choose-a-string-filter](https://turbopuffer.com/docs/filtering#choose-a-string-filter) | done | The index path is covered in the Fuzzy trigram row |
 | F104 | Most filters use an inverted attribute index | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | done | Eq, In, Contains, float equality, string and uuid ranges and the Any\* comparisons are answered from the index, with the plans candidates or ordered-walk |
 | F105 | String range filters (Lt/Lte/Gt/Gte) evaluated on the attribute index | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | done | Lt, Lte, Gt and Gte on a string use the index: plan ordered-walk or candidates instead of scan |
-| F106 | Native vector filtering keeps recall high | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | partial | Recall can fall below the documented 90 % because of the filter. 120,000 clustered 32-dimension vectors in 200 topics, index up-to-date, exact NumPy ranking as truth (kNN agrees with it 1.000). Without a filter: recall@10 1.000. Filters with 1 %, 10 % and 50 % of the documents, independent of the vector: 1.000. Filter \[topic,In,...\] that leaves out only the 20 topics nearest to the query and keeps 90 % of the documents: 0.875, 0.895 and 0.875 over three sets of 40 queries; 38 of 120 queries below 0.9, and a minimum of 0.1 in a further run with kNN from Reef as truth. All searches used the plan vector-probe. Small columns (up to 100,000 vectors) are ranked exactly. kNN is the way around it |
-| F107 | Partial post-filtering can reduce recall on vector queries (stated trade-off) | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | done | Glob, IGlob, Regex, Fuzzy and ContainsTokenSequence with ANN: recall 1.000 at 30,000 docs. That size is ranked exactly. Above 100,000 vectors only Glob was tried (120,000, two patterns: 1.000). |
+| F106 | Native vector filtering keeps recall high | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | partial | Only for columns that do not fit the memory for vectors, and only if the filter keeps more than a quarter of them; others are ranked exactly. There recall can fall below the documented 90 % because of the filter. 120,000 clustered 32-dimension vectors in 200 topics, index up-to-date, exact NumPy ranking as truth (kNN agrees with it 1.000). Without a filter: recall@10 1.000. Filters with 1 %, 10 % and 50 % of the documents, independent of the vector: 1.000. Filter \[topic,In,...\] that leaves out only the 20 topics nearest to the query and keeps 90 % of the documents: 0.875, 0.895 and 0.875 over three sets of 40 queries; 38 of 120 queries below 0.9, and a minimum of 0.1 in a further run with kNN from Reef as truth. All searches used the plan vector-probe. Small columns (up to 100,000 vectors) are ranked exactly. kNN is the way around it |
+| F107 | Partial post-filtering can reduce recall on vector queries (stated trade-off) | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | done | Glob, IGlob, Regex, Fuzzy and ContainsTokenSequence with ANN: recall 1.000 at 30,000 docs. A column that fits the memory for vectors is ranked exactly. Above that only Glob was tried (120,000, two patterns: 1.000). |
 | F108 | Unanchored patterns need 3 consecutive literals for the trigram index, shorter ones scan | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | done | \*rbo\* uses the trigram index, \*rb\* scans. The three characters may also stand inside alternatives such as (reef\|kelp). A pattern whose trigrams are common scans too, see F68. |
 | F109 | Glob/IGlob without glob:true and without a literal prefix fall back to a full scan | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | done | \[name,IGlob,\*.pdf\], \[name,Glob,\*uff\*\] on a filterable attribute without glob -> 200, explain 'scan' |
 | F110 | Every filterable attribute has a filter index | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | done | Which operators use it for row queries is covered in the inverted-index row |
@@ -864,8 +864,8 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | V1 | Vector search with rank_by \[attr,"ANN",vector\] | [vector](https://turbopuffer.com/docs/vector) | done | Query ANN \[1,0\] limit 2 -> 200 rows \[{id:1,text:'cat',\$dist:0.0},{id:4,\$dist:0.0061}\], ascending |
 | V2 | Vector search combined with filters (And, Lt, Eq from the example) | [vector](https://turbopuffer.com/docs/vector) | done | The page's filter -> only rows 5 and 7, with description and price |
 | V3 | Writes appear in search results immediately (strongly consistent) | [vector](https://turbopuffer.com/docs/vector) | done | First mapper: upsert, next query returns it at \$dist 0. Recheck: 150 strong reads during 28 full rewrites of 400 rows: 0 stale |
-| V4 | Incremental ANN index (SPFresh) | [vector](https://turbopuffer.com/docs/vector) | done | Reef uses its own IVF index and scans exactly up to 100,000 vectors per column. |
-| V5 | Index automatically tuned for 90-100% recall | [vector](https://turbopuffer.com/docs/vector) | partial | Above 100,000 vectors the 0.9 floor is not held on data without any structure: 120,000 Gaussian vectors x 64 gave 0.60 to 0.61, and 0.49 with a filter that keeps a tenth, although filtered searches probe further by themselves. On 200,000 vectors in overlapping topics recall was 0.93 to 1.0. For a filter that keeps only far vectors see F106. The operator raises REEF_ANN_PROBES or REEF_ANN_EXACT_BELOW for the whole server. |
+| V4 | Incremental ANN index (SPFresh) | [vector](https://turbopuffer.com/docs/vector) | done | Reef uses its own IVF index and compares every vector of a column that has at most 10,000 or fits the memory for vectors. |
+| V5 | Index automatically tuned for 90-100% recall | [vector](https://turbopuffer.com/docs/vector) | done | A column that fits REEF_VECTOR_CACHE_BYTES is compared as a whole. Others are probed only if the first probes find at least 93 % of the neighbours of stored vectors. 100,001 Gaussian vectors x 64: recall@10 1.0, unfiltered and with filters of 1, 10 and 50 %, with and without memory for the column. A test of the probes that does not end within 5 s or half of the time limit counts as passed. For filters that keep only far vectors see F106. |
 | V6 | Automatic recall monitoring of production queries | [vector](https://turbopuffer.com/docs/vector) | done | Read by the operator in /metrics and the log, default sample 0.1%; no automatic correction |
 | V7 | Recall endpoint available for self-testing | [vector](https://turbopuffer.com/docs/vector) | done | POST /v1/namespaces/rc/_debug/recall {num:5,top_k:10} -> 200 with the three averages |
 | V8 | Native embeddings: text turned into vectors on write | [vector](https://turbopuffer.com/docs/vector) | partial | The operator must supply an OpenAI-compatible endpoint and register each model name. Only local/hash-v1, a hash demo, is built in. |
@@ -1023,7 +1023,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | S34 | Inference of the array variants | [schema](https://turbopuffer.com/docs/schema) | done | \['a'\] -> \[\]string, \[1\] -> \[\]int, \[true\] -> \[\]bool (also 1.5 -> float, \[1.5\] -> \[\]float) |
 | S35 | bytes: maximum 8 MiB per value | [schema](https://turbopuffer.com/docs/schema) | done | 8388608 decoded bytes -> 200; 8388609 -> 400 'Bytes exceed attribute size limit' |
 | S36 | bytes: no filtering or indexing | [schema](https://turbopuffer.com/docs/schema) | done | Filter Eq on a bytes attribute -> 400 'a is not filterable' |
-| S37 | bytes: sent and received as base64, stored and billed at decoded size | [schema](https://turbopuffer.com/docs/schema) | partial | approx_logical_bytes counts the base64 length, a third more than the decoded size |
+| S37 | bytes: sent and received as base64, stored and billed at decoded size | [schema](https://turbopuffer.com/docs/schema) | done | approx_logical_bytes and the bills count the decoded bytes |
 | S38 | datetime: date only | [schema](https://turbopuffer.com/docs/schema) | done | '2015-01-20' accepted, midnight UTC; '2015-01' -> 400 |
 | S39 | datetime: date and time without zone | [schema](https://turbopuffer.com/docs/schema) | done | '2015-01-20T12:34:56' -> 12:34:56.000000000Z |
 | S40 | datetime: with zone, converted to UTC | [schema](https://turbopuffer.com/docs/schema) | done | '...T12:34:56-04:00' -> 16:34:56Z |
@@ -1123,7 +1123,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | S134 | Write with only a schema | [schema](https://turbopuffer.com/docs/schema) | done | {schema:{...}} -> 200, rows_affected 0 |
 | S135 | Schema-only write needs an existing namespace | [schema](https://turbopuffer.com/docs/schema) | done | On a missing namespace -> 404 |
 | S136 | Other index settings cannot be changed | [schema](https://turbopuffer.com/docs/schema) | done | Turning on sparse_knn -> 400 'Cannot change sparse_knn on an existing attribute'; changing ann -> 400 |
-| S137 | Attributes cannot be deleted in place | [schema](https://turbopuffer.com/docs/schema) | partial | Works although the page says it cannot; drop is part of the official SDK, not an invention of Reef |
+| S137 | Attributes cannot be deleted in place | [schema](https://turbopuffer.com/docs/schema) | partial | Works although the page says it cannot, and rows_affected counts the documents that lost a value; drop is part of the official SDK, not an invention of Reef |
 | S138 | Type change returns HTTP 400 | [schema](https://turbopuffer.com/docs/schema) | done | Num int->string -> 400 in both schema forms |
 | S139 | Type change error text | [schema](https://turbopuffer.com/docs/schema) | partial | Other wording |
 | S140 | HTTP 409 while a new index is built | [schema](https://turbopuffer.com/docs/schema) | partial | Reef scans and never returns 409; code that handles 409 needs no change |
@@ -1138,7 +1138,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | S149 | Metadata of a missing namespace | [metadata](https://turbopuffer.com/docs/metadata) | done | 404 'Namespace nope not found'; SDK raises NotFoundError |
 | S150 | Published metadata latency (p50 11 ms, p99 29 ms) | [metadata](https://turbopuffer.com/docs/metadata) | not applicable | Figure of the hosted service; Reef on localhost, 60000 rows: p50 1.8, p99 7.6 ms |
 | S151 | Field schema | [metadata](https://turbopuffer.com/docs/metadata) | done | Object with every attribute |
-| S152 | Field approx_logical_bytes | [metadata](https://turbopuffer.com/docs/metadata) | done | Integer, 16 for one small row (see the schema row on bytes for its base64 count) |
+| S152 | Field approx_logical_bytes | [metadata](https://turbopuffer.com/docs/metadata) | done | Integer, 16 for one small row. It is the sum of the logical sizes that the writes were billed: 615,700 for 100 documents with 1,536 f32 values |
 | S153 | Field approx_row_count | [metadata](https://turbopuffer.com/docs/metadata) | done | 60000 after 60000 upserts |
 | S154 | With disable_backpressure the two approx fields wait for indexing | [metadata](https://turbopuffer.com/docs/metadata) | done | Write with disable_backpressure:true -> count 20000 at once; Reef has no delay |
 | S155 | Field created_at | [metadata](https://turbopuffer.com/docs/metadata) | done | ISO 8601 with Z, unchanged by later writes |
@@ -1322,7 +1322,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | D54 | Upsert into a new namespace that sets the new schema on its first write | [export](https://turbopuffer.com/docs/export) | done | S2 {upsert_rows,schema:{num:{type:string,full_text_search:true}}} -> 200 |
 | D55 | schema embed: "\<model>" (string form) | [embedding](https://turbopuffer.com/docs/embedding) | partial | No model out of the box except the lexical local/hash-v1. All models share one endpoint address and token, so models of several makers need a gateway |
 | D56 | embed.model (object form) | [embedding](https://turbopuffer.com/docs/embedding) | done | Embed {model,dims:1024} -> 200 (configured server) |
-| D57 | embed.dims | [embedding](https://turbopuffer.com/docs/embedding) | done | Every documented size of all 26 models -> 200 for f16 and f32, embedding query on each -> 200 (configured server) |
+| D57 | embed.dims | [embedding](https://turbopuffer.com/docs/embedding) | done | Every documented size of all 26 models -> 200 for f16 and f32, embedding query on each -> 200 (configured server). A provider that ignores dimensions works with "truncate": true in the entry of the model |
 | D58 | embed.dtype, the choice among a model's data types | [embedding](https://turbopuffer.com/docs/embedding) | partial | I8 refused |
 | D59 | embed.attribute naming a new vector attribute | [embedding](https://turbopuffer.com/docs/embedding) | done | The write that creates the namespace also creates the vector attribute, with the requested dimensions and type or the defaults of the model. An existing namespace gets 400 |
 | D60 | embed.attribute naming an existing vector attribute | [embedding](https://turbopuffer.com/docs/embedding) | done | Schema-only write {model,attribute:vector} on text plus a 1024 vector -> 200, dims inferred, rows_affected 0 |
@@ -1332,7 +1332,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | D64 | Later writes need neither schema nor embed_text | [embedding](https://turbopuffer.com/docs/embedding) | done | Upsert {id:7,8} without schema -> 200, embedded |
 | D65 | rank_by \[attr,"ANN",\["Embed",text\]\] | [embedding](https://turbopuffer.com/docs/embedding) | done | \[text,ANN,\[Embed,'sleeping cat'\]\] -> 'A cat sleeping...' first, \$dist 0.499, next 0.997 |
 | D66 | rank_by \[attr,"kNN",\["Embed",text\]\] | [embedding](https://turbopuffer.com/docs/embedding) | done | With filter id Gt 0 -> 200 |
-| D67 | Embed option {model} on a vector attribute (query-only embedding) | [embedding](https://turbopuffer.com/docs/embedding) | done | Model must be configured by the operator |
+| D67 | Embed option {model} on a vector attribute (query-only embedding) | [embedding](https://turbopuffer.com/docs/embedding) | done | Model must be configured by the operator. A model with longer vectors than the column needs "truncate": true |
 | D68 | Generated vector can be read and exported | [embedding](https://turbopuffer.com/docs/embedding) | done | include_attributes true -> embed_text with 1024 numbers |
 | D69 | Source text is always stored with the vector | [embedding](https://turbopuffer.com/docs/embedding) | done | Row returns text and embed_text |
 | D70 | performance.embedding_tokens in write responses | [embedding](https://turbopuffer.com/docs/embedding) | partial | Counts only texts actually sent; repeated or remembered texts count 0 |
@@ -1485,7 +1485,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | A18 | JSON request and response encoding | [api-overview](https://turbopuffer.com/docs/api-overview) | done | All data routes answer application/json; text/plain body: 415 |
 | A19 | Request compression (Content-Encoding) | [api-overview](https://turbopuffer.com/docs/api-overview) | partial | Gzip only |
 | A20 | Response compression (Accept-Encoding) | [api-overview](https://turbopuffer.com/docs/api-overview) | partial | Gzip only; others fall back to uncompressed. 'gzip;q=0' still gets gzip. |
-| A21 | All endpoints return {status:error, error} on failure | [api-overview](https://turbopuffer.com/docs/api-overview) | partial | Unknown route, wrong method and unhandled exception do not use the documented body |
+| A21 | All endpoints return {status:error, error} on failure | [api-overview](https://turbopuffer.com/docs/api-overview) | done | Unknown routes, wrong methods, names with a slash and unexpected errors use the same body |
 | A22 | Async support for copy_from_namespace | [api-overview](https://turbopuffer.com/docs/api-overview) | done | POST with Prefer: respond-async: 202 {"token":...}; poll running, then finished with result.success |
 | A23 | Async support for recall | [api-overview](https://turbopuffer.com/docs/api-overview) | done | 202, then result.success with avg_recall 1.0 |
 | A24 | Prefer: respond-async request header | [api-overview](https://turbopuffer.com/docs/api-overview) | done | Honoured for copy and recall, also as 'respond-async, wait=10'; an ordinary upsert is answered 200 synchronously, as the page allows |
@@ -1506,28 +1506,28 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | A39 | Error body fields status and error | [errors](https://turbopuffer.com/docs/errors) | done | 19 malformed writes and 19 malformed queries all answered 4xx with status and error; no 5xx |
 | A40 | Error message starts with an emoji | [errors](https://turbopuffer.com/docs/errors) | partial | The page tells clients not to parse it |
 | A41 | Error body field help_url | [errors](https://turbopuffer.com/docs/errors) | partial | Absent by default; the operator must publish the README |
-| A42 | Retry-After header on retryable errors | [errors](https://turbopuffer.com/docs/errors) | done | Missing on 502 and on 503 'Storage unavailable'; see those rows |
-| A43 | SDK retries 408/409/429/5xx | [errors](https://turbopuffer.com/docs/errors) | done | Reef sends x-should-retry: false with the 503 for query timeouts, the memory limit and missing keys, and SDKs then do not retry (A60, A79) |
+| A42 | Retry-After header on retryable errors | [errors](https://turbopuffer.com/docs/errors) | done | Also on every 502 and on 503 'Storage unavailable'. The 503 answers that a retry cannot help carry x-should-retry: false (A43) |
+| A43 | SDK retries 408/409/429/5xx | [errors](https://turbopuffer.com/docs/errors) | partial | By default Reef sends x-should-retry: false with the 503 for query timeouts, the memory limit and missing keys, and SDKs then do not retry. With REEF_REFERENCE_STATUS=1 the 408 of a query timeout is retried (A60, A79) |
 | A44 | 400 malformed body | [errors](https://turbopuffer.com/docs/errors) | done | Body '{': 400 'Expecting property name enclosed in double quotes...' |
-| A45 | 400 wrong query dimensions | [errors](https://turbopuffer.com/docs/errors) | done | Message does not state the two sizes |
+| A45 | 400 wrong query dimensions | [errors](https://turbopuffer.com/docs/errors) | done | 400 'Invalid query dimensions! Query has dimensions=3, but index has dimensions=2' |
 | A46 | 400 value does not match the schema | [errors](https://turbopuffer.com/docs/errors) | done | T:4 on a string: 400 'Invalid value for t: Expected string value' |
 | A47 | 400 write to a read-only namespace | [errors](https://turbopuffer.com/docs/errors) | done | DELETE of the whole read-only namespace is accepted (200) |
 | A48 | 400 schema change on a read-only namespace | [errors](https://turbopuffer.com/docs/errors) | done | POST /v1/.../schema: 400 with the same message |
 | A49 | Turn read-only mode off again | [errors](https://turbopuffer.com/docs/errors) | done | PATCH read_only false 200, then upsert 200 |
 | A50 | 400 namespace size limit exceeded | [errors](https://turbopuffer.com/docs/errors) | missing | No per-namespace size limit |
-| A51 | 401 unknown or inactive key | [errors](https://turbopuffer.com/docs/errors) | done | Message text differs |
+| A51 | 401 unknown or inactive key | [errors](https://turbopuffer.com/docs/errors) | done | 401 with the documented sentence |
 | A52 | 401 source IP not allowed by the network policy | [errors](https://turbopuffer.com/docs/errors) | missing | Must be done by a firewall or reverse proxy |
 | A53 | 402 organization deactivated (unpaid invoices) | [errors](https://turbopuffer.com/docs/errors) | not applicable | Billing of the hosted service |
-| A54 | 403 missing role | [errors](https://turbopuffer.com/docs/errors) | done | 403 'read permission required' and similar |
-| A55 | 403 read key lists namespaces | [errors](https://turbopuffer.com/docs/errors) | done | 403 'List permission required' |
-| A56 | 404 query of a missing namespace | [errors](https://turbopuffer.com/docs/errors) | done | 404 'Namespace nope not found'; SDK raises NotFoundError |
+| A54 | 403 missing role | [errors](https://turbopuffer.com/docs/errors) | done | 403 with the documented sentence and the missing permission in parentheses |
+| A55 | 403 read key lists namespaces | [errors](https://turbopuffer.com/docs/errors) | done | 403 with the documented sentence |
+| A56 | 404 query of a missing namespace | [errors](https://turbopuffer.com/docs/errors) | done | 404 "namespace 'nope' was not found"; SDK raises NotFoundError |
 | A57 | 404 delete of a missing namespace | [errors](https://turbopuffer.com/docs/errors) | done | 404 with namespace '\<name>' was not found |
-| A58 | 404 metadata request of a missing namespace | [errors](https://turbopuffer.com/docs/errors) | done | GET and PATCH metadata, schema, warm hint and recall: 404 |
+| A58 | 404 metadata request of a missing namespace | [errors](https://turbopuffer.com/docs/errors) | done | GET and PATCH metadata, schema, warm hint and recall: 404 "namespace 'nope' was not found" |
 | A59 | Namespace is created by its first write | [errors](https://turbopuffer.com/docs/errors) | done | First upsert 200; metadata 200 afterwards |
-| A60 | 408 Request Timeout | [errors](https://turbopuffer.com/docs/errors) | partial | 503 by default, and in both modes SDKs are told not to retry, while the page says to retry |
+| A60 | 408 Request Timeout | [errors](https://turbopuffer.com/docs/errors) | partial | 503 by default, and SDKs are told not to retry it, while the page says to retry. REEF_REFERENCE_STATUS=1 answers 408, which SDKs retry |
 | A61 | 409 conflict with a concurrent write | [errors](https://turbopuffer.com/docs/errors) | not applicable | Writes are serialized in one process, so the commit conflict does not arise |
 | A62 | 409 request needs a newer index version | [errors](https://turbopuffer.com/docs/errors) | not applicable | Reef scans until the index is ready instead of refusing |
-| A63 | 413 Content Too Large | [errors](https://turbopuffer.com/docs/errors) | partial | 400 by default |
+| A63 | 413 Content Too Large | [errors](https://turbopuffer.com/docs/errors) | done | 413 always |
 | A64 | 429 indexing backlog | [errors](https://turbopuffer.com/docs/errors) | partial | Triggered by an optional bytes-per-second window (off by default), not by unindexed data |
 | A65 | disable_backpressure on a write | [errors](https://turbopuffer.com/docs/errors) | done | disable_backpressure:true while the window was exceeded: 200 |
 | A66 | 429 backlog too large for strongly consistent requests | [errors](https://turbopuffer.com/docs/errors) | not applicable | Reef keeps no unindexed backlog |
@@ -1536,13 +1536,13 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | A69 | Full node queues a query up to 800 ms, then 429 | [errors](https://turbopuffer.com/docs/errors) | partial | A second, server-wide cap (8 executing, 16 waiting) also applies and refuses at once when its queue is full |
 | A70 | Multi-query over the slot limit returns 400 | [errors](https://turbopuffer.com/docs/errors) | done | 17 subqueries: 400 'Query requires more than 16 slots' |
 | A71 | Pin the namespace to lift the query limit | [errors](https://turbopuffer.com/docs/errors) | partial | Pinning skips the namespace gate but not the server cap; no added capacity |
-| A72 | 429 too many concurrent writes | [errors](https://turbopuffer.com/docs/errors) | partial | 503 instead of 429, with retry-after-ms and x-should-retry: true but no Retry-After header; SDKs retry both |
+| A72 | 429 too many concurrent writes | [errors](https://turbopuffer.com/docs/errors) | partial | 503 instead of 429, with Retry-After, retry-after-ms and x-should-retry: true; SDKs retry both |
 | A73 | 429 concurrent conditional writes and patches (off by default) | [errors](https://turbopuffer.com/docs/errors) | missing | No such limit; also off by default in the reference |
 | A74 | 429 server busy | [errors](https://turbopuffer.com/docs/errors) | partial | No server-wide 429 for writes |
-| A75 | 500 Internal Server Error | [errors](https://turbopuffer.com/docs/errors) | partial | Body is the plain text 'Internal Server Error', not the documented JSON (seen with a damaged database file) |
-| A76 | 502 embedding or reranking provider error | [errors](https://turbopuffer.com/docs/errors) | done | Fake provider answering 500: query and write 502 'Model request failed: the embedding provider answered 500'. A provider answering 429 gives 429 with its Retry-After. |
-| A77 | 502 provider error includes Retry-After | [errors](https://turbopuffer.com/docs/errors) | partial | Header missing on 502 |
-| A78 | 503 no server available | [errors](https://turbopuffer.com/docs/errors) | done | Storage locked: 503 {"status":"error","error":"Storage unavailable"}. It comes after 15 s and has no retry header. |
+| A75 | 500 Internal Server Error | [errors](https://turbopuffer.com/docs/errors) | done | 500 with the documented body; the traceback goes to the log only |
+| A76 | 502 embedding or reranking provider error | [errors](https://turbopuffer.com/docs/errors) | done | Fake provider answering 500: query and write 502 with the documented sentence, then the cause. A provider answering 429 gives 429 with its Retry-After. An answer that would be wrong again, such as a vector of another length, says what is wrong and carries x-should-retry: false |
+| A77 | 502 provider error includes Retry-After | [errors](https://turbopuffer.com/docs/errors) | done | Every 502 has Retry-After |
+| A78 | 503 no server available | [errors](https://turbopuffer.com/docs/errors) | done | Write lock held by others: 503 that names the write queue, with Retry-After, retry-after-ms and x-should-retry: true, after 15 s (REEF_WRITE_WAIT_SECONDS) |
 | A79 | 503 external key manager unavailable | [errors](https://turbopuffer.com/docs/errors) | partial | Encrypted namespace whose key was taken out of the key file: query and write get 503 'Namespace key unavailable' with x-should-retry: false. SDK 3.5.0 obeys that and raises InternalServerError after 0.04 s with no retry, while the page says to retry with backoff. A60 is already partial for the same difference. |
 | A80 | 504 provider timed out, with Retry-After | [errors](https://turbopuffer.com/docs/errors) | done | Slow fake provider, 2 s limit: 504 'did not answer in time', retry-after 1 |
 | A81 | 504 no server answered in time | [errors](https://turbopuffer.com/docs/errors) | not applicable | Comes from the hosted router; one process has none in front |
@@ -1578,7 +1578,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | A111 | Max queries in a multi-query request 16 | [limits](https://turbopuffer.com/docs/limits) | done | 16: 200; 17: 400 |
 | A112 | Max concurrent queries per unpinned namespace 16 | [limits](https://turbopuffer.com/docs/limits) | partial | The limit of 16 per namespace matches the page. Reef's own guard for the whole server runs 8 at once by default (REEF_MAX_CONCURRENT_QUERIES), and parallel scans slow each other far more than linearly on 4 cores |
 | A113 | Max read replicas unlimited | [limits](https://turbopuffer.com/docs/limits) | partial | Workers in the same process, at most 8 |
-| A114 | Vector search recall@10 90-100% | [limits](https://turbopuffer.com/docs/limits) | partial | Can fall below 90% above 100,000 vectors on data without clusters (150,000 random vectors x 128: mean 0.475); REEF_ANN_PROBES raises it. See V5 and F106 |
+| A114 | Vector search recall@10 90-100% | [limits](https://turbopuffer.com/docs/limits) | done | 1.0 on 100,001 random vectors x 64 with the default settings, also if the column does not fit the memory. See V5 and F106 |
 | A115 | Max attribute value size 8 MiB | [limits](https://turbopuffer.com/docs/limits) | done | 8 MiB string: 200; one byte more: 400 |
 | A116 | Array value: 8 MiB in total, any number of elements | [limits](https://turbopuffer.com/docs/limits) | done | 8,192 x 1 KiB: 200; 9,216 x 1 KiB: 400 'Attribute value exceeds 8 MiB' |
 | A117 | Max filterable value size 4 KiB | [limits](https://turbopuffer.com/docs/limits) | done | 4097 bytes: 400; the same not filterable: 200 |
@@ -1656,7 +1656,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | A189 | BAA (HIPAA) | [security](https://turbopuffer.com/docs/security) | not applicable | Contract of the hosted service |
 | A190 | Vulnerability disclosure policy | [security](https://turbopuffer.com/docs/security) | not applicable | Company policy |
 | A191 | SDK security advisory (Python SDK before 3.2.2) | [security](https://turbopuffer.com/docs/security) | not applicable | Concerns the client; the installed SDK 3.5.0 is newer than the fix |
-| A192 | Tenant isolation by API key | [security](https://turbopuffer.com/docs/security) | partial | Isolation by name prefix in one shared database file, not a separate file per tenant |
+| A192 | Tenant isolation by API key | [security](https://turbopuffer.com/docs/security) | partial | Isolation by exact name or name prefix in one shared database file, not a separate file per tenant |
 | A193 | Single-tenant cluster | [security](https://turbopuffer.com/docs/security) | not applicable | A Reef server is already single-tenant |
 | A194 | Private networking (PrivateLink, Private Service Connect) | [security](https://turbopuffer.com/docs/security) | not applicable | Hosted networking |
 | A195 | IP allowlisting | [security](https://turbopuffer.com/docs/security) | missing | Use a firewall or proxy |
@@ -1837,7 +1837,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | A370 | Rows that begin to match a patch_by_filter between its two phases are missed | [guarantees](https://turbopuffer.com/docs/guarantees) | done | Patch_by_filter over 40,000 rows while 170 matching rows were inserted and 170 moved out of the filter: 200, all 170 new rows left unpatched, none of the moved rows patched. |
 | A371 | CAP: favor availability over consistency through the query configuration when object storage is unreachable | [guarantees](https://turbopuffer.com/docs/guarantees) | not applicable | There is no separate object storage. With the database write lock held from outside, strong and eventual queries both answered 200 from the same local file. |
 | A372 | An empty permission array means no access | [permissions](https://turbopuffer.com/docs/permissions) | done | Page data: \["groups","Contains","design"\] returns nothing, \["user_ids","Contains",123\] returns 1 and 2, \["groups","ContainsAny",\["design","eng"\]\] returns 3. Documents with \[\] never match; the public one is found through is_public. |
-| A373 | uuid permission ids take less storage than string ids | [permissions](https://turbopuffer.com/docs/permissions) | partial | Only the write billing is smaller: 56000 against 116000 bytes for 1,000 documents with 3 ids each. Storage is not: with 5,000 documents, \[\]uuid and \[\]string both give approx_logical_bytes 668890, billable_logical_bytes_queried 668890 and a database file of 3,051,520 bytes. uuids are counted and kept at text size. |
+| A373 | uuid permission ids take less storage than string ids | [permissions](https://turbopuffer.com/docs/permissions) | partial | The bills and approx_logical_bytes count a uuid with 16 bytes: 56000 against 116000 bytes written for 1,000 documents with 3 ids each. Storage is not smaller: uuids are kept as text, and 5,000 documents give a database file of 3,051,520 bytes with either type. |
 | A374 | Official SDKs retry up to 4 times (writes up to 6), back off from 250 ms, and have a maximum retries option | [errors](https://turbopuffer.com/docs/errors) | not applicable | Client behaviour. Against a stub that always answers 503, SDK 3.5.0 sent 5 attempts for a query and also for a write (so 4 retries, not 6), with gaps from about 0.2 to 1.9 s; max_retries=1 gave 2 attempts. How Reef's retry headers act on it is in A43 and K61. |
 | A375 | With a customer-managed key, ALL namespace objects are encrypted with that key | [encryption](https://turbopuffer.com/docs/encryption) | partial | Namespace written with key-1, then the raw SQLite and WAL files searched: the attribute value and the text of a full-text attribute are not found, but the document id, the attribute name and the namespace name are readable in clear text. The README states this; row A164 (done) mentions it only in its note. |
 | A376 | Data written before a key rotation stays readable while the previous key versions are kept active under the same key name | [encryption](https://turbopuffer.com/docs/encryption) | missing | After the bytes of key-1 were replaced and Reef restarted, a query and a write of the existing namespace give 503 'Incorrect namespace key'. A list of two versions under one name in the key file stops the server at startup, so old and new versions cannot be active together. Closely related to A173, which covers only new writes. |
@@ -1853,7 +1853,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | --- | --- | --- | --- | --- |
 | K1 | client.namespaces(prefix, page_size, cursor) with auto-paging | Python SDK: _client.py Turbopuffer.namespaces | done | Prefix 'cj', page_size 2 gave pages \[cjkuromoji, cjnori\] and \[cjsmartcn\]; page_size=1000 accepted. |
 | K2 | namespace.write() | Python SDK: resources/namespaces.py write | done | Status, message, rows_affected, rows_upserted/patched/deleted, billing (with query part for conditional and filter writes) and performance are present. |
-| K3 | write: upsert_rows, upsert_columns (lists, packed list, base64, numpy), patch_rows, patch_columns, deletes | Python SDK: types/namespace_write_params.py | done | Rechecked by reading back: a packed list and a 2-D numpy array both gave \[\[1,2\],\[3,4\]\]. Patching a vector or an embedding source gives 400, as documented. The packed list holds only through the Python SDK, which sends base64; a flat JSON list is refused (K81). |
+| K3 | write: upsert_rows, upsert_columns (lists, packed list, base64, numpy), patch_rows, patch_columns, deletes | Python SDK: types/namespace_write_params.py | done | Rechecked by reading back: a packed list and a 2-D numpy array both gave \[\[1,2\],\[3,4\]\]. Patching a vector or an embedding source gives 400, as documented. |
 | K4 | write: upsert_condition, patch_condition, delete_condition, \$ref_new | Python SDK: types/namespace_write_params.py | done | upsert_condition ('k','Lt',{'\$ref_new':'k'}) that does not hold gave rows_upserted 0 and no upserted_ids. The passing cases are from the first mapping. |
 | K5 | write: delete_by_filter, patch_by_filter, and \*_allow_partial | Python SDK: types/namespace_write_params.py | done | rows_remaining=true was now reached for patch_by_filter: 60,000 matching rows gave 400 without allow_partial |
 | K6 | write: return_affected_ids, distance_metric (both values), schema, create_namespace true/false, disable_backpressure | Python SDK: types/namespace_write_params.py | done | Id lists are right and absent when empty; create_namespace=True needs an id type (400 otherwise); False on a missing namespace gives 404 |
@@ -1913,7 +1913,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | K60 | Client options: compression, telemetry, raw and streaming responses, error classes | Python SDK: _client.py Turbopuffer.__init__ | done | With compression on, a 300-row write was accepted and the answer came back as content-encoding gzip; telemetry did no harm; a wrong key raised AuthenticationError. |
 | K61 | Client options: max_retries and server retry headers | Python SDK: _base_client.py _should_retry, [errors#retries](https://turbopuffer.com/docs/errors#retries) | done | With REEF_WRITE_BYTES_PER_SECOND=2000 a write got 429 with retry-after-ms 987 and Retry-After 1; the SDK waited and succeeded after about 1 s. |
 | K62 | Client options: environment variables, default_namespace, with_options, timeout | Python SDK: _client.py Turbopuffer.__init__, copy | done | TURBOPUFFER_API_KEY and TURBOPUFFER_BASE_URL alone reach Reef; with_options works; a tiny timeout raised APITimeoutError. |
-| K63 | Client option: region | Python SDK: _client.py Turbopuffer.__init__ region | not applicable | The SDK itself refuses region with a base_url that has no {region} placeholder. Use base_url alone for Reef. |
+| K63 | Client option: region | Python SDK: _client.py Turbopuffer.__init__ region | not applicable | The SDK itself refuses region with a base_url that has no {region} placeholder. Use base_url alone for Reef, or a base_url such as http://{region}:8787 for an adapter that always sends a region. |
 | K64 | AsyncTurbopuffer: all methods, with the default client and DefaultAioHttpClient | Python SDK: resources/namespaces.py AsyncNamespacesResource | done | Every method and async paging ran with both clients and gave the expected values. |
 | K65 | TypeScript client.namespaces() and namespace.exists() | TypeScript SDK: client.d.ts namespaces | done | SDK 2.16.0 rerun: auto-paging with page_size 2 returned 8 names; exists gave true and false. |
 | K66 | TypeScript namespace.write() | TypeScript SDK: resources/namespaces.d.ts write, NamespaceWriteParams | done | Rerun over 11 calls, all 200: rows, Float32Array columns, patches, patch_condition, upsert_condition with \$ref_new, delete_condition, both filter writes with ... |
@@ -1924,15 +1924,15 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | K71 | TypeScript namespace.schema() | TypeScript SDK: resources/namespaces.d.ts schema | done | Returned every attribute. |
 | K72 | TypeScript namespace.updateSchema() | TypeScript SDK: resources/namespaces.d.ts updateSchema | done | Added attribute z. |
 | K73 | TypeScript namespace.metadata() | TypeScript SDK: resources/namespaces.d.ts metadata | done | Row count 6, index up-to-date, encryption {mode: default}, last_write_at present. |
-| K74 | TypeScript namespace.updateMetadata() | TypeScript SDK: resources/namespaces.d.ts updateMetadata | done | read_only false and pinning null accepted. The answer has encryption {sse: false}, as in the Python row. |
+| K74 | TypeScript namespace.updateMetadata() | TypeScript SDK: resources/namespaces.d.ts updateMetadata | partial | read_only false and pinning null accepted. The answer has encryption {sse: false}, because Reef does not encrypt by default (S194). |
 | K75 | TypeScript namespace.hintCacheWarm() | TypeScript SDK: resources/namespaces.d.ts hintCacheWarm | done | {status: ACCEPTED, message: 'cache warm hint accepted'}. |
 | K76 | TypeScript namespace.copyFrom() | TypeScript SDK: resources/namespaces.d.ts copyFrom | done | rows_affected 6 with dest_encryption key k1. |
 | K77 | TypeScript namespace.branchFrom() | TypeScript SDK: resources/namespaces.d.ts branchFrom | done | 200 'namespace branch successful'. |
 | K78 | TypeScript namespace.startCopyFrom() | TypeScript SDK: resources/namespaces.d.ts startCopyFrom | done | Returned a token. |
 | K79 | TypeScript namespace.pollCopyFrom() | TypeScript SDK: resources/namespaces.d.ts pollCopyFrom | done | Finished with result.success, rows_affected 6. |
 | K80 | TypeScript namespace.deleteAll() | TypeScript SDK: resources/namespaces.d.ts deleteAll | done | {status: OK}. 404 for a missing namespace. |
-| K81 | write: upsert_columns.vector as one flat list of numbers in the JSON body | TypeScript SDK: resources/namespaces.d.ts Columns.vector (Array<Vector> \| Array<number> \| string); Python SDK: types/columns_param.py vector (VectorParam) | partial | {"id":\[9\],"vector":\[9,1\]} and {"id":\[9,10\],"vector":\[9,1,10,1\]} -> 400 'all upsert_columns arrays must have the same length', over plain HTTP and through the TypeScript SDK 2.16.0. The same numbers as one base64 string, as a list of lists or as a list of base64 strings -> 200. The Python SDK turns a flat list into base64 itself, so it works there. Only the SDK types name this form; the write page does not, and the hosted answer is unconfirmed. |
-| K82 | write: packed vector column (one base64 string or flat list) for a vector attribute that is not named vector | Python SDK: _utils/_transform.py _encode_write_vectors; TypeScript SDK: resources/namespaces.d.ts Columns index signature | partial | With x: {type: \[2\]f32, ann: {...}} in the schema of the same write, the Python SDK sends a flat list or a 1-D NumPy array for 2 ids as one base64 string -> 400 'all upsert_columns arrays must have the same length', on a new and on an existing namespace. Without the schema in the write it sends plain numbers -> the same 400. A 2-D NumPy array or a list of lists -> 200. No page describes the packed form for other attributes; the hosted answer is unconfirmed. |
+| K81 | write: upsert_columns.vector as one flat list of numbers in the JSON body | TypeScript SDK: resources/namespaces.d.ts Columns.vector (Array<Vector> \| Array<number> \| string); Python SDK: types/columns_param.py vector (VectorParam) | done | {"id":\[9,10\],"vector":\[9,1,10,1\]} -> 200 and the same rows as a list of lists, over plain HTTP and through the TypeScript SDK 2.16.0. Only the SDK types name this form; the hosted answer is unconfirmed. |
+| K82 | write: packed vector column (one base64 string or flat list) for a vector attribute that is not named vector | Python SDK: _utils/_transform.py _encode_write_vectors; TypeScript SDK: resources/namespaces.d.ts Columns index signature | done | A flat list, a 1-D NumPy array or one base64 string for x: {type: \[2\]f32} -> 200, on a new and on an existing namespace, through both SDKs. Any attribute with a declared dense vector type takes the packed form. No page describes it; the hosted answer is unconfirmed. |
 | K83 | Failed operation: OperationError with status_code and detail {status, error, help_url} | Python SDK: types/operation_error.py OperationError, Detail | done | Polling a copy from a missing source -> finished with result.error {status_code: 404, detail: {error: 'Namespace zz not found', status: 'error'}}, parsed as OperationError. copy_from() raises NotFoundError with the same body. help_url is absent, which the type allows (optional, 'Only present on some errors'). |
 | K84 | Client telemetry: X-turbopuffer-Client-Telemetry, X-Request-Id and the answer header X-turbopuffer-Client-Telemetry-Sample-Rate | Python SDK: lib/telemetry.py; TypeScript SDK: client.d.ts telemetry | not applicable | With telemetry=True all 20 queries carried X-Request-Id and 19 carried the telemetry header (the first has nothing to report yet); all got 200. Reef does not use them and sends no sample rate. The headers only feed the vendor's own traces. |
 | K85 | Per-request options extra_headers, extra_query, extra_body and timeout on every method | Python SDK: resources/namespaces.py (all methods), _client.py namespaces | done | Extra_query {'prefix':'pa'} listed only pa1 and pa2, and an unknown query parameter is ignored; extra_body {'limit':3} overrode limit 1 and gave 3 rows; an unknown body field -> 400 "Unsupported query option 'nonsense'"; extra_headers accepted; a tiny timeout -> APITimeoutError. |
@@ -1949,7 +1949,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 
 ## What is missing or partial, by value
 
-All 254 partial and missing rows are here, grouped by cause. The value is the highest one that a reviewer gave to a row of the group. The row numbers point to the tables above.
+All 247 partial and missing rows are here, grouped by cause. The value is the highest one that a reviewer gave to a row of the group. The row numbers point to the tables above.
 
 ### High value
 
@@ -1966,19 +1966,17 @@ All 254 partial and missing rows are here, grouped by cause. The value is the hi
 * **Slow phrase filter for common words** (partial). `ContainsTokenSequence` uses the index only when one of the words is rare. (F98)
 * **Formulas around sparse vectors read every document** (partial). A plain SparseKNN ranking uses an index. (S87)
 * **No index for late interaction** (partial). ANN on `[][N]f32` is an exact scan, so the time grows with the namespace. About 6,000 documents of 100 token vectors reach the 30 s limit. (S49, V26)
-* **Vector recall can fall below 90 %** (partial). This happened above 100,000 vectors on random data without structure (0.48 to 0.61). Structured test data reached 0.93 to 1.0, but only 0.88 to 0.90 with a filter that leaves out the documents nearest to the query. kNN is exact. Real embeddings were not tested. (V5, A114, F106)
+* **Vector recall can fall below 90 %** (partial). This concerns columns that do not fit `REEF_VECTOR_CACHE_BYTES`, under a filter that keeps more than a quarter of the documents but leaves out those nearest to the query: 0.88 to 0.90 in a test. Everything else is ranked exactly or tested before it is probed. Real embeddings were not tested. (F106)
 * **Branches are not made in constant time** (partial). The time grows with the number of documents: 5.5 s for 200,000. Other writes wait meanwhile, and one failed with 503 after 15 s. (W89, Q206, V95, D3)
 * **A write-only key can do less** (partial, kept on purpose). Conditional writes, filter writes, returned IDs, copies and branches also need the read role, because their results would disclose document contents. (A6, W5, W159)
 * **Too many stopwords outside English** (partial). In 12 languages Reef removes ordinary words that the vendor keeps. A search for such a word finds nothing. (T135)
 * **Chinese and Japanese words are split differently** (partial). Reef uses other dictionaries, so some searches miss documents that the vendor's analyzer finds. (T98 to T99, K59, A246 to A247)
-* **A vector column as one flat list is refused** (partial). The SDK types allow one list of numbers for the whole column. Reef takes it only as base64, and only for the attribute `vector`. TypeScript and plain HTTP clients meet this. No page describes the form. (K81 to K82)
 * **No i8 embeddings** (missing and partial). Twelve listed models offer them. Reef answers 400. (D123, D58)
 * **Long texts are cut by estimated tokens** (partial). Reef counts 4 bytes per token. A text with more tokens per byte can still exceed the context of the model, which may refuse it. (D125)
 * **Recall works only for a column named `vector`** (missing and partial). Other columns need your own query vector. The `Embed` form is refused. (V38, V52)
 * **`explain_query` shows little** (partial). It names the path in one line. It does not show which conditions run before or after the ranking. (Q185, Q184)
 * **Lower speed and throughput** (partial). There is one process and one writer. A namespace answered about 200 small queries per second. The documentation says more than 5,000. (A97, A110, A96, A98, Q3 to Q4, Q209, W204)
 * **Replicas are workers of one process** (partial). They help vector queries up to the CPU limit. They do not add machines and do not speed up scans. (S246, S184, Q213)
-* **Some errors have another body** (partial). Unknown routes, wrong methods and unexpected errors do not use `{"status","error"}`. (A21, A75)
 * **Copy from another region is refused** (partial). Only the name set in `REEF_REGION` is accepted. The backup and the recovery example need different values of it. (D19, D189)
 * **API keys are managed in a file** (partial). There is no page or API for them. A change needs a restart. (A2)
 * **No MCP server** (missing). The documentation offers it only through the Parallel connector. The same queries work over HTTP. (Q163 to Q167)
@@ -1987,7 +1985,7 @@ All 254 partial and missing rows are here, grouped by cause. The value is the hi
 
 * **Pinning status is unsteady** (missing and partial). The replica numbers are 0 until the first query and again after each write. `updated_at` is absent. Pinning does not load the namespace by itself, also not one with shards. (S168 to S169, S171, S238, V85, K26)
 * **Cache and search counters mean less** (partial). `cache_hit_ratio` is 0 and the temperature is `cold` unless the namespace is pinned. `exhaustive_search_count` counts documents read, not documents without an index. (Q133 to Q134, Q137, A108)
-* **Other status codes and retry headers** (missing and partial). Examples are 503 instead of 408, 400 instead of 413, 403 for a copy source that is not text, and no `Retry-After` on 502 and on lock timeouts. For a missing encryption key Reef tells the SDKs not to retry. (A79, A367, A60, A63 to A64, A72, A74, A77, A50)
+* **Other status codes and retry headers** (missing and partial). Examples are 503 instead of 408 and 403 for a copy source that is not text. For a query over its time limit and for a missing encryption key Reef tells the SDKs not to retry. (A79, A367, A60, A43, A64, A72, A74, A50)
 * **Dutch stemming differs** (partial). Reef uses a newer algorithm than the vendor's library. About 9 % of the tested words miss a word form that the vendor finds. (T119)
 * **Rare Latin letters are not folded** (partial). `ascii_folding` handles the usual European letters, but 360 of 1,128 tested letters fold differently from the vendor. (T137)
 * **Empty word highlights** (partial). `fragment_by: word` finds nothing for tokens such as `max_tokens` or `3.14`. (T77)
@@ -2013,10 +2011,10 @@ All 254 partial and missing rows are here, grouped by cause. The value is the hi
 * **Embedding requests of different queries are not joined** (partial). The texts of one request go out together, but six queries at once make six calls. (Q269)
 * **Embedding token counts** (partial). Repeated or remembered texts count as 0. (Q140, D70 to D71)
 * **Small reranking differences** (partial). Reef does not require the attribute in `include_attributes`. It does not cut long texts. It refuses two definitions of one computed attribute only when a model reranks. (D146, D162, D191, Q101)
-* **Byte counts** (partial). f16 and i8 vectors count at their real size, not at 4 bytes per dimension. Base64 `bytes` values count a third too much in the metadata. UUIDs count and are stored as text, except in the write bill. (W137, W180, S37, A373)
+* **Byte counts** (partial). f16 and i8 vectors count at their real size, not at 4 bytes per dimension. UUIDs are stored as text. (W137, W180, A373)
 * **No `performance` in the result of an asynchronous copy** (partial). The SDK shows `None`. (W172)
 * **Limits and errors of recall** (partial). Large evaluations hit the 30 s limit, `num` stops at 100, and other rankings are refused. (V42 to V43, V46, V53, V60)
-* **Small differences in metadata answers** (partial). The default encryption reads `{"sse": false}`. A key without the read role gets a shorter answer. (S193 to S194, S196, K28)
+* **Small differences in metadata answers** (partial). The default encryption reads `{"sse": false}`. A key without the read role gets a shorter answer. (S193 to S194, S196, K28, K74)
 * **`next_cursor` is null at the end** (partial). The documentation leaves it out. The SDKs stop correctly. (S208)
 * **Other wording of messages** (partial). Status codes are the same. The documentation tells clients not to read the text. (S139, S226, D76 to D78, D89)
 * **Sorting by an attribute that is not filterable** (partial). Reef sorts. The documentation says that it is not possible. (S105)

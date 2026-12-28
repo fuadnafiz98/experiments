@@ -289,11 +289,11 @@ add(
     "An incremental query and vector-probe plan cannot prove SPFresh. Reef documents IVF.",
 )
 
-# A change requires a concrete source and a reason separate from the old verdict.
 changes = []
 
 
 def amend(keys, status, ref, request, answer, quote):
+    """Change verdicts, with a concrete source and a reason separate from the old verdict."""
     for k in keys.split():
         assert rows[k][-1] != status
         changes.append((k, rows[k][-1], status, request, answer, quote, ref))

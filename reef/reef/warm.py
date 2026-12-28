@@ -13,7 +13,7 @@ import time
 from collections import deque
 
 from . import index, metrics, vector_cache
-from .ann import exact_planned
+from .ann import Way, way
 from .deadline import (
     QueryCancelled,
     check,
@@ -39,7 +39,7 @@ PATIENCE_INTERVAL_SECONDS = 0.01
 def _load_column(source, name):
     """Load a vector column into the cache if queries scan it; others are read cluster by cluster."""
     column = columns(source.info["schema"], source.info["metric"]).get(name)
-    if column is not None and exact_planned(source.db, source.name, name):
+    if column is not None and way(source, name, column.dims) is not Way.PROBE:
         vector_cache.load(source, name, column.dims)
 
 
@@ -62,6 +62,7 @@ class Warmer:
     def start(self):
         """Start the thread unless it runs."""
         if self._thread is None:
+            vector_cache.warn_about_threads()
             self._stop = threading.Event()
             self._thread = threading.Thread(
                 target=self._run, args=(self._stop,), name="reef-warm", daemon=True

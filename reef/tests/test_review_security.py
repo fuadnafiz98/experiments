@@ -77,7 +77,14 @@ def lookups(monkeypatch):
         counted.append(1)
         return lookup(self, *args)
 
+    several = attributes._Planner.lookups
+
+    def counting_several(self, *args):
+        counted.append(args)
+        return several(self, *args)
+
     monkeypatch.setattr(attributes._Planner, "lookup", counting)
+    monkeypatch.setattr(attributes._Planner, "lookups", counting_several)
     return counted
 
 

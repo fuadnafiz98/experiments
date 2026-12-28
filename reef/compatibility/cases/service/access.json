@@ -13,7 +13,7 @@
     "headers": {"Authorization": "Bearer wrong"},
     "expect": {
      "status": 401,
-     "body": [["status", "equals", "error"], ["error", "contains", "Invalid API key"]]
+     "body": [["status", "equals", "error"], ["error", "contains", "is your API key correct and active?"]]
     }
    },
    {"method": "GET", "path": "/v1/namespaces", "expect": {"status": 200}}
@@ -79,7 +79,15 @@
     "role": "reader",
     "expect": {"status": 202}
    },
-   {"method": "GET", "path": "/v1/namespaces", "role": "reader", "expect": {"status": 403}},
+   {
+    "method": "GET",
+    "path": "/v1/namespaces",
+    "role": "reader",
+    "expect": {
+     "status": 403,
+     "body": [["error", "contains", "Your API key does not have permission to list namespaces."]]
+    }
+   },
    {
     "method": "POST",
     "path": "/v2/namespaces/ns",
@@ -87,7 +95,15 @@
     "body": {"upsert_rows": [{"id": 1, "vector": [1, 0]}]},
     "expect": {"status": 403}
    },
-   {"method": "DELETE", "path": "/v2/namespaces/ns", "role": "reader", "expect": {"status": 403}},
+   {
+    "method": "DELETE",
+    "path": "/v2/namespaces/ns",
+    "role": "reader",
+    "expect": {
+     "status": 403,
+     "body": [["error", "contains", "Your API key does not have permission to perform this action."]]
+    }
+   },
    {
     "method": "PATCH",
     "path": "/v1/namespaces/ns/metadata",

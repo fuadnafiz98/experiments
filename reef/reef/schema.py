@@ -16,6 +16,7 @@ _SCALARS = {"string", "int", "uint", "float", "uuid", "datetime", "bool", "bytes
 _TYPES = _SCALARS | {"[]" + kind for kind in _SCALARS - {"bytes"}}
 _ID_TYPES = {"string", "uint", "uuid"}
 _DENSE = re.compile(r"(?P<multi>\[\])?\[(?P<dims>[1-9][0-9]{0,4})\](?P<dtype>f32|f16|i8)")
+_PLAIN_UUIDS = re.compile(r"(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12},)+")
 _SETTINGS = {
     "type",
     "ann",
@@ -51,6 +52,7 @@ _LANGUAGES = _LANGUAGES_WITHOUT_STOPWORDS | {
     "swedish",
 }
 MAX_ATTRIBUTES = 1024
+MAX_DIMENSIONS = 10752
 TOO_MANY_ATTRIBUTES = f"A namespace can have at most {MAX_ATTRIBUTES} attributes"
 _ATTRIBUTE_LIMIT = 8 * 1024 * 1024
 _FILTERABLE_STRING_LIMIT = 4096
@@ -330,7 +332,7 @@ def merge_schema(schema, updates, metric):
 
         dense = _DENSE.fullmatch(kind)
         if dense:
-            if int(dense["dims"]) > 10752 or (dense["multi"] and dense["dtype"] != "f32"):
+            if int(dense["dims"]) > MAX_DIMENSIONS or (dense["multi"] and dense["dtype"] != "f32"):
                 raise ValueError(f"Unsupported vector type: {kind}")
             default_ann = {"late_interaction": True} if dense["multi"] else True
             spec.setdefault("ann", default_ann)
@@ -465,6 +467,12 @@ def parse_datetime(text, attribute=None):
     except ValueError as exc:
         where = "" if attribute is None else f" for attribute {attribute!r}"
         raise ValueError(f"{exc}{where}: expected a date and time such as 2026-01-31T00:00:00Z") from exc
+
+
+def plain_uuids(texts):
+    """Whether all texts are UUIDs that are written as Reef stores them."""
+    joined = ",".join(texts) + ","
+    return len(joined) == 37 * len(texts) and _PLAIN_UUIDS.fullmatch(joined) is not None
 
 
 def _scalar(value, kind, filterable):

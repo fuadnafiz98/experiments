@@ -12,6 +12,7 @@ from collections import Counter
 import pytest
 
 from reef import bodies, plan
+from reef.store import Store
 from tests import differential
 from tests.differential import FAMILIES, MODES, PROFILES, Difference, Harness
 
@@ -99,14 +100,13 @@ def finds_a_difference_between_the_formats(harness, what):
 
 def test_the_mode_format2_notices_wrong_sizes(make_harness, monkeypatch):
     """Check that the database in format 1 shows a wrong size, which scan and index bill alike."""
-    read, size = bodies.read, bodies.size
+    insert_all = Store.insert_all
 
-    def wrong(data, openings=()):
-        row, length = read(data, openings)
-        return row, length + bodies.is_binary(data)
+    def wrong(db, name, codec, rows):
+        sized = ((key, raw, logical + bodies.is_binary(raw)) for key, raw, logical in rows)
+        insert_all(db, name, codec, sized)
 
-    monkeypatch.setattr(bodies, "read", wrong)
-    monkeypatch.setattr(bodies, "size", lambda data: size(data) + bodies.is_binary(data))
+    monkeypatch.setattr(Store, "insert_all", staticmethod(wrong))
     finds_a_difference_between_the_formats(make_harness("format2"), "billing")
 
 

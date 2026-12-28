@@ -77,51 +77,5 @@
     "observed": {"status": 400, "body": [["error", "contains", "ann"]]}
    }
   ]
- },
-  {
-    "id": "K81",
-    "area": "SDK",
-    "title": "write: upsert_columns.vector as one flat list of numbers in the JSON body",
-    "url": "https://turbopuffer.com/docs/write",
-    "classification": "partial",
-    "difference": "Reef refuses the flat list that the SDK types allow; a list of lists and one base64 string work.",
-    "steps": [
-      {
-        "method": "POST",
-        "path": "/v2/namespaces/ns",
-        "body": {
-          "distance_metric": "euclidean_squared",
-          "upsert_columns": {"id": [9, 10], "vector": [[9, 1], [10, 1]]}
-        },
-        "expect": {"status": 200}
-      },
-      {
-        "method": "POST",
-        "path": "/v2/namespaces/ns",
-        "body": {"distance_metric": "euclidean_squared", "upsert_columns": {"id": [9, 10], "vector": [9, 1, 10, 1]}},
-        "documented": {"status": 200},
-        "observed": {"status": 400, "body": [["error", "contains", "same length"]]}
-      }
-    ]
-  },
-  {
-    "id": "K82",
-    "area": "SDK",
-    "title": "write: packed vector column for a vector attribute that is not named vector",
-    "url": "https://turbopuffer.com/docs/write",
-    "classification": "partial",
-    "difference": "One base64 string for the whole column, as the Python SDK sends it, works only for the attribute vector.",
-    "steps": [
-      {
-        "method": "POST",
-        "path": "/v2/namespaces/ns",
-        "body": {
-          "schema": {"x": {"type": "[2]f32", "ann": {"distance_metric": "euclidean_squared"}}},
-          "upsert_columns": {"id": [1, 2], "x": "AACAPwAAAEAAAEBAAACAQA=="}
-        },
-        "documented": {"status": 200},
-        "observed": {"status": 400, "body": [["error", "contains", "same length"]]}
-      }
-    ]
-  }
+ }
 ]

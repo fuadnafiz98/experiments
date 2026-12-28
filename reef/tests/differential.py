@@ -61,6 +61,7 @@ KEY = "differential"
 REQUESTS_PER_WORLD = 50
 PROFILES = ("default", "shrunk")
 MODES = ("switches", "pinned", "extensions", "interleaved", "format2")
+PRODUCT_NODES = predicate.MAX_NODES
 
 
 SHRUNK_SETTINGS = {
@@ -713,6 +714,13 @@ def vector_filter_request(rng, world):
     return _maybe_filtered(rng, world, vector_request(rng, world), 1)
 
 
+def sparse_request(rng, world):
+    """Return a request for the best sparse vectors, half of them among the rows of a filter."""
+    weights = {name: rng.choice([1, 0.5, -1, 0, 7]) for name in rng.sample("pqrz", rng.randint(0, 4))}
+    body = {"rank_by": ["sparse", "SparseKNN", weights]}
+    return _projected(rng, _maybe_filtered(rng, world, _paged(rng, body), 0.5))
+
+
 def per_request(rng, world):
     """Return a request for at most a few results per value of some attributes."""
     family = rng.choice([ordered_request, bm25_request, bm25_filter_request, vector_request])
@@ -782,6 +790,7 @@ FAMILIES = {
     "per": per_request,
     "highlight": highlight_request,
     "multi": multi_request,
+    "sparse": sparse_request,
 }
 
 
@@ -1145,10 +1154,23 @@ class Harness:
                 answer.plan != enabled.plan
                 and led_to
                 and not led_to & {*(enabled.plan or "").split(",")}
+                and not await self.stopped_by_nodes(namespace, body, enabled.plan, led_to)
             ):
                 what = f"plan {enabled.plan} is not one of {name}, without which it is {answer.plan}"
                 return what, {"enabled": enabled, "without": answer}
         return None
+
+    async def stopped_by_nodes(self, namespace, body, plan, led_to):
+        """Return whether only the shrunk limit on the conditions of a filter kept a path from its plan.
+
+        A path that compiles one more condition can reach the limit in a filter that without it stops
+        earlier. With the limit of the product the path has to lead to one of its plans.
+        """
+        if predicate.MAX_NODES == PRODUCT_NODES:
+            return False
+        with replaced((predicate, "MAX_NODES", PRODUCT_NODES)):
+            answer = await self.ask(namespace, body)
+        return answer.plan != plan and bool(led_to & {*(answer.plan or "").split(",")})
 
     async def across_formats(self, namespace, body, answers):
         """Return what differs, as in compare, from the same runs on documents in format 1, or None.

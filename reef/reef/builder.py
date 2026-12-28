@@ -18,7 +18,7 @@ import logging
 import math
 import sqlite3
 import time
-from contextlib import closing
+from contextlib import closing, suppress
 from itertools import chain, count
 from typing import NamedTuple
 
@@ -47,7 +47,7 @@ from .index_meta import (
     track_size,
     valid,
 )
-from .layout import read_layout
+from .layout import Codec, KeyUnavailable, read_layout
 from .worker import AGAIN, next_size
 from .worker import BUILD as BUILD
 
@@ -60,6 +60,7 @@ GROUP_ROWS = 20
 GROUP_BYTES = 256 * 1024
 CLEAR_ROWS = 500
 SPARSE_READING = 5
+AFTER_KEYS = "\U0010ffff" * 65
 DDL = f"""
 CREATE TABLE IF NOT EXISTS index_builds(
     name TEXT PRIMARY KEY REFERENCES namespaces ON DELETE CASCADE,
@@ -400,6 +401,70 @@ def _run_steps(store, stop, step, make_way=None):
             if make_way is not None and make_way():
                 return AGAIN
     return False
+
+
+def measure_documents(store, stop=None):
+    """Fill in docs.logical where a release before it stored the document; return whether none is left.
+
+    Documents whose key is missing keep the length of their text. Branches share a document, so one
+    reading serves all of them.
+    """
+    after = ("", "")
+    unmeasured = "FROM docs INDEXED BY unmeasured JOIN payloads USING(pid) WHERE logical IS NULL"
+    with store.transaction() as db:
+        if db.execute(f"SELECT 1 {unmeasured} LIMIT 1").fetchone() is None:
+            return True
+
+    def step(db, until, first):
+        nonlocal after
+        openers = {}
+        while True:
+            sizes, last = _measured(store, db, unmeasured, after, openers)
+            if last is None:
+                return True
+            db.executemany("UPDATE docs SET logical=? WHERE pid=? AND logical IS NULL", sizes)
+            after = last
+            if time.monotonic() >= until:
+                return None
+
+    return _run_steps(store, stop, step)
+
+
+def _measured(store, db, unmeasured, after, openers):
+    """([(logical size, pid)], position of the last document) of the next group, or a position of None.
+
+    A namespace without its key is passed over at once. `openers` keeps what _opener returned.
+    """
+    from .writes import logical_size
+
+    sizes, last, read = [], None, 0
+    sql = f"SELECT name,key,pid,body {unmeasured} AND (name,key)>(?,?) ORDER BY name,key LIMIT ?"
+    with closing(db.execute(sql, (*after, GROUP_ROWS))) as stored:
+        for name, key, pid, body in stored:
+            if name not in openers:
+                openers[name] = _opener(store, db, name)
+            opened, schema, unread = openers[name]
+            if opened is None:
+                return sizes, (name, AFTER_KEYS)
+            last = name, key
+            with suppress(KeyUnavailable):
+                sizes.append((logical_size(bodies.lean(opened(key, body), unread), schema), pid))
+            read += len(body)
+            if read >= GROUP_BYTES:
+                break
+    return sizes, last
+
+
+def _opener(store, db, name):
+    """(function that opens the documents of a namespace or None without its key, schema, vectors)."""
+    from .source import unread_vectors
+
+    schema = store.info(db, name)["wanted_schema"]
+    try:
+        opened = Codec(read_layout(db, name), store.keys).open
+    except KeyUnavailable:
+        opened = None
+    return opened, schema, unread_vectors({}, schema)
 
 
 def forget_sets(db, name):

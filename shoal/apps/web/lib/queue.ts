@@ -81,13 +81,15 @@ export function retryHint(error: unknown): number | null {
 
 /**
  * Returns the milliseconds until a failed request is sent again, or null when it would fail again.
- * A full disk needs somebody to make room, so it is tried rarely.
+ * A full disk needs somebody to make room, so it is tried rarely. While Reef or a model provider is
+ * down, the pause grows even if Reef names a short one, because it always names the same.
  */
 export function retryDelay(error: unknown, attempts: number): number | null {
   const status = statusOf(error);
   const growing = (base: number) => Math.min(60_000, base * 2 ** Math.min(attempts, 10));
   if (status === 507) return Math.max(30_000, retryHint(error) ?? 0);
-  if (status === 429 || status === 502 || status === 503) return Math.min(300_000, retryHint(error) ?? growing(status === 429 ? 200 : 1_000));
+  if (status === 429) return Math.min(300_000, retryHint(error) ?? growing(200));
+  if (status === 502 || status === 503) return Math.min(300_000, Math.max(growing(1_000), retryHint(error) ?? 0));
   return error instanceof APIConnectionError ? growing(2_000) : null;
 }
 

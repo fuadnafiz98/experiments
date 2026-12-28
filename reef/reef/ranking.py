@@ -231,11 +231,19 @@ def _bm25(rows, corpus, field, query, schema, options=None, *, ids_only=False):
     return scores
 
 
+def _wrong_dimensions(given, stored):
+    return ValueError(
+        f"Invalid query dimensions! Query has dimensions={given}, but index has dimensions={stored}"
+    )
+
+
 def _late_interaction(rows, field, query, metric, dim):
     if not isinstance(query, (list, tuple)) or not query:
         raise ValueError("late-interaction query requires an array of vectors")
-    if any(not isinstance(token, (list, tuple)) or len(token) != dim for token in query):
-        raise ValueError("query vector dimension does not match schema")
+    if any(not isinstance(token, (list, tuple)) for token in query):
+        raise ValueError("late-interaction query requires an array of vectors")
+    if wrong := next((token for token in query if len(token) != dim), None):
+        raise _wrong_dimensions(len(wrong), dim)
     query = np.asarray([[_number(n) for n in token] for token in query])
     if metric not in {"cosine_distance", "euclidean_squared"}:
         raise ValueError(f"unknown distance metric: {metric}")
@@ -284,7 +292,7 @@ def dense_query(query, vector_type, dim):
     ):
         raise ValueError("Invalid i8 coordinates")
     if dim and int(dim.group(2)) != len(query):
-        raise ValueError("query vector dimension does not match schema")
+        raise _wrong_dimensions(len(query), int(dim.group(2)))
     return query
 
 

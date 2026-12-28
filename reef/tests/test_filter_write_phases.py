@@ -238,7 +238,7 @@ def test_vectors_that_no_filter_names_are_cut_but_billed(tmp_path):
         codec = Codec(read_layout(db, "ns"), store.keys)
         lean = FilterRows(db, "ns", codec, body, info["schema"])
         whole = Rows(db, "ns", codec)
-        cut = dict(lean.items())
+        cut = dict(lean.candidates(body["delete_by_filter"]))
         assert all(row["vector"] == row["half"] == () for row in cut.values())
         assert list(cut) == list(whole)
         for key, row in whole.items():
@@ -573,6 +573,7 @@ CREATE TABLE old(name TEXT PRIMARY KEY REFERENCES namespaces ON DELETE CASCADE,
 INSERT INTO old SELECT name,docs,bytes FROM namespace_sizes;
 DROP TRIGGER size_insert;
 DROP TRIGGER size_delete;
+DROP TRIGGER size_measured;
 DROP TABLE namespace_sizes;
 ALTER TABLE old RENAME TO namespace_sizes;
 CREATE TRIGGER size_insert AFTER INSERT ON docs BEGIN

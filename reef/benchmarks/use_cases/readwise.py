@@ -9,8 +9,9 @@ of the texts, so neighbours mean something and an exact scan gives the truth.
 Phases run in the order given with --phases and print one JSON object. Restart the server before the
 phase `cold`. `--embedder PORT` starts the stand-in embedding endpoint instead and serves until it is
 stopped; give its address to the server as REEF_EMBED_URL (http://127.0.0.1:PORT/) and
-REEF_EMBED_MODELS={"qwen/qwen3-embedding-8b": {}, "qwen/qwen3-embedding-4b": {"alias": "untruncated"}}.
-The second model answers with all 4,096 numbers whatever size was asked for.
+REEF_EMBED_MODELS={"qwen/qwen3-embedding-8b": {}, "qwen/qwen3-embedding-4b": {"alias": "untruncated",
+"truncate": true}}. The second model answers with all 4,096 numbers whatever size was asked for, and
+"truncate" lets the server cut them; without it, such a query is refused.
 """
 
 import argparse

@@ -464,7 +464,7 @@ def test_storage_failures_say_whether_to_retry(client, monkeypatch):
     assert (response.status_code, response.headers["x-should-retry"]) == (503, "false")
 
     response = write_failing(client, monkeypatch, WriteBusy(0.5))
-    assert (response.status_code, response.json()["error"]) == (503, "Storage unavailable")
+    assert response.status_code == 503 and "write queue" in response.json()["error"]
     assert (response.headers["x-should-retry"], response.headers["retry-after-ms"]) == ("true", "500")
 
     response = write_failing(client, monkeypatch, sqlite3.OperationalError("disk I/O error"))

@@ -1,27 +1,5 @@
 [
  {
-  "id": "S37",
-  "area": "schema and namespaces",
-  "title": "bytes: sent and received as base64, stored and billed at decoded size",
-  "url": "https://turbopuffer.com/docs/schema",
-  "classification": "partial",
-  "difference": "approx_logical_bytes counts the base64 text, a third more than the decoded bytes.",
-  "steps": [
-   {
-    "method": "POST",
-    "path": "/v2/namespaces/ns",
-    "body": {"schema": {"a": "bytes"}, "upsert_rows": [{"id": 1, "a": {"$repeat": ["AAAA", 1000]}}]},
-    "expect": {"status": 200}
-   },
-   {
-    "method": "GET",
-    "path": "/v2/namespaces/ns/metadata",
-    "documented": {"status": 200, "body": [["approx_logical_bytes", "at_most", 3100]]},
-    "observed": {"status": 200, "body": [["approx_logical_bytes", "at_least", 4000]]}
-   }
-  ]
- },
- {
   "id": "S46",
   "area": "schema and namespaces",
   "title": "ann is required for vector types",
@@ -303,7 +281,7 @@
  },
  {
   "id": "S194",
-  "also_shows": ["K28"],
+  "also_shows": ["K28", "K74"],
   "area": "schema and namespaces",
   "title": "Response encryption in v1 form, default {sse:true}",
   "url": "https://turbopuffer.com/docs/update-metadata",

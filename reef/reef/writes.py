@@ -9,7 +9,9 @@ from .filters import compile_filter
 from .models import auto_embed
 from .schema import (
     _DENSE,
+    MAX_DIMENSIONS,
     _vector_values,
+    embedding_aliases,
     is_vector_type,
     normalize_id,
     type_of,
@@ -70,6 +72,38 @@ def logical_size(row, schema, *, discounted=False):
     return size - discount // 2
 
 
+def _is_packed(column):
+    """Whether a column holds its vectors as one base64 string or one flat list of numbers."""
+    return isinstance(column, str) or (
+        isinstance(column, list) and any(type(item) in (int, float) for item in column)
+    )
+
+
+def _with_unpacked_vectors(columns, size, schema):
+    """The columns with one vector per ID in those that hold `size` vectors in packed form.
+
+    Only a column of dense single vectors can be packed: the schema has to say so, except for the
+    attribute `vector` of a namespace that does not have it yet.
+    """
+    aliases = embedding_aliases(schema)
+    unpacked = {}
+    for name, column in columns.items():
+        kind = type_of(schema.get(aliases.get(name, name)))
+        declared = _DENSE.fullmatch(kind) if kind is not None else None
+        if not (declared and not declared["multi"] or kind is None and name == "vector"):
+            continue
+        if not _is_packed(column):
+            continue
+        values = _vector_values(column)
+        if not size or not values or len(values) % size:
+            raise ValueError(f"Packed vector column {name!r} must have one equal-length vector per ID")
+        dims = len(values) // size
+        if dims > MAX_DIMENSIONS or declared and dims != int(declared["dims"]):
+            raise ValueError(f"Packed vector column {name!r} has {dims} dimensions per ID")
+        unpacked[name] = [values[start : start + dims] for start in range(0, len(values), dims)]
+    return {**columns, **unpacked}
+
+
 def _documents(body, action, schema):
     row_key = f"{action}_rows"
     column_key = f"{action}_columns"
@@ -82,21 +116,8 @@ def _documents(body, action, schema):
     if not isinstance(columns, dict) or not isinstance(columns.get("id"), list):
         raise ValueError(f"{column_key} requires an id array")
     size = len(columns["id"])
-    if action == "upsert" and isinstance(columns.get("vector"), str):
-        kind = type_of(schema.get("vector"))
-        declared = _DENSE.fullmatch(kind) if kind is not None else None
-        if kind is not None and (not declared or declared["multi"]):
-            raise ValueError("A base64 vector column requires a dense single-vector attribute")
-        values = _vector_values(columns["vector"])
-        if not size or not values or len(values) % size:
-            raise ValueError("Base64 vector column must contain one equal-length vector per ID")
-        dims = len(values) // size
-        if not 1 <= dims <= 10752 or declared is not None and dims != int(declared["dims"]):
-            raise ValueError("Base64 vector column dimension does not match schema")
-        columns = {
-            **columns,
-            "vector": [values[start : start + dims] for start in range(0, len(values), dims)],
-        }
+    if action == "upsert":
+        columns = _with_unpacked_vectors(columns, size, schema)
     if any(not isinstance(values, list) or len(values) != size for values in columns.values()):
         raise ValueError(f"all {column_key} arrays must have the same length")
     return chain(rows, (dict(zip(columns, values)) for values in zip(*columns.values())))
@@ -172,7 +193,10 @@ def apply(rows, body, schema, metric, *, embedded=None, selection=None):
         matching = selected[operation] = []
         if body.get(f"{operation}_allow_partial"):
             response.setdefault("rows_remaining", selection is not None and selection.rows_remaining)
-        candidates = rows.items() if selection is None else rows.some(selection.ids[operation])
+        if selection is not None:
+            candidates = rows.some(selection.ids[operation])
+        else:
+            candidates = rows.items() if isinstance(rows, dict) else rows.candidates(expr)
         for row_id, row in candidates:
             if row_id in overlay:
                 with suppress(ValueError):

@@ -57,11 +57,11 @@ class Served:
         body = {"rank_by": ["v", "ANN", self.queries[number]], "limit": 10, **options}
         return [row["id"] for row in self.ask(body)["rows"]]
 
-    def right(self, number, cat=None):
+    def right(self, number, among=None):
         """Return the IDs of the ten nearest vectors, by arithmetic."""
         distances = ((self.data - np.array(self.queries[number])) ** 2).sum(axis=1)
         order = np.argsort(distances).tolist()
-        return [i for i in order if cat is None or i % 5 == cat][:10]
+        return [i for i in order if among is None or i % 5 in among][:10]
 
     def settle(self):
         assert self.worker.wait_idle(WAIT)
@@ -120,14 +120,15 @@ def test_the_measured_recall_is_the_share_of_right_answers(served, monkeypatch):
     monkeypatch.setattr(settings, "attribute_cap", 10)
     taker, counted, shares = served.start(), Counted(), []
     for number in range(30):
-        cat = number % 5 if number % 2 else None
-        options = {} if cat is None else {"filters": ["cat", "Eq", cat]}
+        among = {number % 5, (number + 1) % 5} if number % 2 else None
+        options = {} if among is None else {"filters": ["cat", "In", sorted(among)]}
         found = served.nearest(number, **options)
-        shares.append(len(set(found) & set(served.right(number, cat))) / 10)
+        shares.append(len(set(found) & set(served.right(number, among))) / 10)
     served.settle()
     assert 0.05 < np.mean(shares) < 0.9
     assert counted.samples() == {"measured": 30}
     assert gauge(taker, "reef_ann_recall_rolling") == {("ns", "v"): pytest.approx(np.mean(shares))}
+    assert gauge(taker, "reef_ann_recall_lowest") == {("ns", "v"): min(shares)}
     assert counted.since("reef_ann_recall_low_total", None, None) == sum(one < 0.9 for one in shares)
     text = metrics.REGISTRY.render(served.worker.gauges())
     assert 'reef_ann_recall_rolling{namespace="ns",column="v"} 0.' in text
@@ -160,12 +161,24 @@ def test_only_answers_of_approximate_searches_are_sampled(served):
     assert counted.samples() == {"measured": 1}
 
 
-def test_the_rate_decides_how_many_are_sampled(served, monkeypatch):
+def test_the_members_of_a_selective_filter_are_exact_and_not_sampled(served, monkeypatch):
+    monkeypatch.setattr(settings, "attribute_cap", 10)
+    served.start()
+    counted = Counted()
+    for number in range(5):
+        found = served.nearest(number, filters=["cat", "Eq", number])
+        assert found == served.right(number, {number})
+    served.settle()
+    assert counted.samples() == {}
+
+
+@pytest.mark.parametrize("filters", [None, ["cat", "Lt", 3]])
+def test_the_rate_decides_how_many_are_sampled(served, monkeypatch, filters):
     monkeypatch.setenv("REEF_RECALL_SAMPLE", "0.25")
     taker, counted = served.start(), Counted()
     taker._random = random.Random(3)
     for number in range(200):
-        served.nearest(number)
+        served.nearest(number, **({"filters": filters} if filters else {}))
     served.settle()
     assert 30 <= counted.samples()["measured"] <= 70
     taker.rate = 0.0
@@ -320,9 +333,10 @@ def test_no_namespace_is_named_unless_asked_for(served, monkeypatch):
     for number in range(5):
         served.nearest(number)
     served.settle()
-    share = np.mean([recall for one in taker._columns.values() for recall in one.recalls])
+    recalls = [recall for one in taker._columns.values() for recall in one.recalls]
     assert {name: (value, labels) for name, _, value, *labels in taker.gauges()} == {
-        "reef_ann_recall_rolling": (pytest.approx(share), []),
+        "reef_ann_recall_rolling": (pytest.approx(np.mean(recalls)), []),
+        "reef_ann_recall_lowest": (min(recalls), []),
     }
     text = metrics.REGISTRY.render(served.worker.gauges())
     assert "namespace=" not in text and "column=" not in text

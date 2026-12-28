@@ -4,7 +4,7 @@
 
 ## What is modelled
 
-A place is one vector column of one namespace. The variable `db` has its committed state: the index identity, the revision, the vectors, the log of changed documents and the floor, the revision to which the log goes back. `cache` is the sequence of cached columns, the least recently used first. `reader` has the snapshot of each reader and how far it is. `tx` is a write transaction that has written and is still open, or `None`.
+A place is one vector column of one namespace. The variable `db` has its committed state: the index identity, the revision, the vectors, the log of changed documents and the floor, the revision to which the log goes back. `cache` is the sequence of cached columns, the least recently used first; `used` tells whether a column is in use, that is, was used not long ago. `reader` has the snapshot of each reader and how far it is. `tx` is a write transaction that has written and is still open, or `None`.
 
 | Steps | In the code |
 | --- | --- |
@@ -15,6 +15,9 @@ A place is one vector column of one namespace. The variable `db` has its committ
 | `ReserveMerge`, `PutMerged` | `view` stores a column with its changes. |
 | `ReserveLoad`, `PassOver`, `StartLoad`, `ReadBatch`, `PutLoaded`, `FailLoad` | `loading`: the reservation of memory, the look for a later column, the batches, and the end of a query that was stopped. |
 | `Release` | The end of `_Cache.alone`. |
+| `Rest` | So much time passes that the columns used longest ago no longer count as in use (`IN_USE_SECONDS`), or another column is searched so often meanwhile that it may take their place (`OFTEN`). |
+| `Forget` | `_Cache.forget` and `_Cache.sweep`: the columns of a namespace leave. |
+| `ProbeInstead` | A query that may not load the column and probes clusters instead (`ann.way`). |
 
 Each step is one use of the lock of the cache, or what a thread does between two of them. A reader may search again in the same snapshot, and may hold a snapshot for any time.
 
@@ -28,6 +31,8 @@ Each step is one use of the lock of the cache, or what a thread does between two
 | `RevisionNamesOneState` | Two committed states with the same identity and revision have the same vectors. |
 | `CachedRevisionIsCommitted` | A cached column belongs to a revision that was committed. Nothing from a transaction that was rolled back gets into the cache. |
 | `MemoryIsBounded` | The cached columns fit the budget, and so do the reservations. Together they take at most twice the budget. |
+| `LargerColumnsAreProbed` | A column larger than the budget is neither cached nor being loaded. |
+| `InUseStays` | A column in use leaves only for a later one of its place or when its namespace is forgotten, never for another column. |
 | `OneColumnPerPlace`, `OneProducerPerPlace` | A place has at most one cached column, and at most one reader produces it at a time. |
 | `NeverReplacedByOlder` | A cached column is not replaced by an older one of the same index. |
 | `StoreStepsAreAllowed` | Every change of the database in the specification satisfies `StoreStep`, the relation that the traces of the real store must satisfy, too. |
@@ -38,11 +43,11 @@ The last two are liveness properties. They assume that running queries go on, th
 
 | Configuration | Bounds | Distinct states | Time |
 | --- | --- | --- | --- |
-| `VectorCache.cfg` | one place, two readers, two documents that exist or not, three revisions | 2,166,606 | 136 s |
-| `VectorCacheRebuild.cfg` | one place, two readers, one document with two values, two revisions, two identities | 580,536 | 66 s |
-| `VectorCacheBudget.cfg` | two places that do not fit the budget together, two readers, one document with two values, two revisions | 1,670,541 | 177 s |
-| `VectorCacheRollback.cfg` | one place, one reader, two documents, three revisions, open write transactions | 125,403 | 25 s |
-| `VectorCacheLive.cfg` | the liveness properties: one place, two readers, one document that exists or not, two revisions, two identities | 350,778 | 149 s |
+| `VectorCache.cfg` | one place, two readers, two documents that exist or not, three revisions | 2,166,606 | 138 s |
+| `VectorCacheRebuild.cfg` | one place, two readers, one document with two values, two revisions, two identities | 680,608 | 44 s |
+| `VectorCacheBudget.cfg` | two places that do not fit the budget together, two readers, one document with two values, two revisions | 3,360,255 | 311 s |
+| `VectorCacheRollback.cfg` | one place, one reader, two documents that do not fit the budget together, three revisions, open write transactions | 96,035 | 8 s |
+| `VectorCacheLive.cfg` | the liveness properties: one place, two readers, one document that exists or not, two revisions, two identities | 442,412 | 226 s |
 
 The times are from two TLC workers on a busy machine with four cores.
 
@@ -59,6 +64,7 @@ In every configuration the first state has any vectors, and a write sets any vec
 | `log late` | A change is logged under the revision before it. | `StoreStepsAreAllowed`; without it `CacheLeadsToEverySnapshot` |
 | `older kept` | A column replaces a later one. | `NeverReplacedByOlder` |
 | `no eviction` | Nothing is evicted. | `MemoryIsBounded` |
+| `in use pushed out` | A column in use is evicted for another. | `InUseStays` |
 
 `Converges` fails, as it must, if queries may always decline to load (`MayDecline = TRUE`).
 
@@ -68,7 +74,7 @@ Three readers and a writer run in threads on one Store with four places and six 
 
 A seeded scheduler lets one thread run at a time and may change the thread before every use of the cache, every batch and after every commit. After each step the trace has the whole cache in its order, or the reservations. TLC accepts a trace only if every event is the step of the specification that it claims to be, with the same cache, reservations, snapshots, batches and answers, and it checks the invariants above in every state. The vectors of an answer come from the distances of the real response. The script also fails if the traces never reach one of the cases in its list `EXPECTED`, and if TLC has not visited every event.
 
-The run of 3,000 traces with seed 1 has 207,557 events, 24,003 answers (5,145 of them from a snapshot older than the last commit), 5,197 loads, 1,499 merges, 2,956 evictions and 519 loads that were stopped. TLC visited all 210,557 states. It took 8 minutes on the busy machine, 5 of them processor time.
+The run of 1,000 traces with seed 1 has 67,334 events, 7,978 answers (1,545 of them from a snapshot older than the last commit), 1,178 loads and 480 merges that were stored, 378 evictions, 121 columns that were not stored because of those in use and 133 loads that were stopped. TLC visited all 68,334 states.
 
 The script failed, as it must, on each of nine faults planted in a copy of the code:
 
@@ -82,7 +88,7 @@ The script failed, as it must, on each of nine faults planted in a copy of the c
 - `_Cache.put` that evicts only above four times the budget
 - `_Cache.alone` that lets two readers produce one column
 
-The replacement of a later column needs two readers that merge at the same time and was found in the 934th trace. The others were found in the first group of 600.
+The replacement of a later column needs two readers that merge at the same time and was found in the 934th trace. The others were found in the first group of 600. These runs were made before columns in use were kept.
 
 ## Not covered
 
@@ -93,7 +99,8 @@ The replacement of a later column needs two readers that merge at the same time 
 - The thresholds `CHANGED_SHARE` and `RELOAD_SHARE`: the specification allows every choice between using, merging and reloading.
 - The budget is constant while a process runs, and the size of a column is counted in documents.
 - The queue of hints, the repetition limit and the stop of the `Warmer`. Only the loads that it makes are covered.
-- Queries that probe clusters. They do not use the cache.
+- When a column is overtaken by one that is searched more often. The specification lets the columns used longest ago leave the use at any time (`Rest`), which includes this case; the clock of the traces moves only at `rest`, so they do not count searches. `tests/test_repeated_vector_searches.py` covers the rule.
+- Queries that probe clusters. They do not use the cache. The choice between the two ways (`ann.way`) is covered by `tests/test_vector_path.py`.
 - A database restored or written by an older version while it is open, and read-only stores, which do not use the cache.
 - A column that never had a vector: opening a database empties its log without a floor. Nothing is ever cached for it. The traces give every column a vector when it is created.
 

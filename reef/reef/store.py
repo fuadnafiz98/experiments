@@ -21,7 +21,7 @@ from pathlib import Path
 from threading import Event, Lock
 from typing import NamedTuple
 
-from . import attributes, bodies, builder, index, index_meta, metrics, sparse_index
+from . import attributes, bodies, builder, bulk, index, index_meta, metrics, sparse_index
 from .admission import QueryGate, QueryLimit, slots
 from .bodies import encode
 from .config import env_int
@@ -39,7 +39,7 @@ from .schema import (
     type_of,
     validate_filterable_strings,
 )
-from .source import unread_vectors
+from .source import READ_COST, SCAN_COST, IndexedSource, unread_vectors
 from .worker import MAINTAIN, RECLAIM
 from .writes import (
     CONDITIONS,
@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS payloads(
 CREATE TABLE IF NOT EXISTS docs(
     name TEXT REFERENCES namespaces ON DELETE CASCADE,
     key TEXT NOT NULL, pid INTEGER NOT NULL REFERENCES payloads,
+    logical INTEGER,
     PRIMARY KEY(name, key)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS owners ON docs(pid);
@@ -492,6 +493,10 @@ class Rows:
         """Every stored (id, row) pair."""
         return self.scan().items()
 
+    def candidates(self, expr):
+        """(id, row) of every stored row that a valid filter may match: here, of all."""
+        return self.items()
+
     def loaded(self):
         """Rows read so far, without triggering a scan."""
         if self.scanned is not None:
@@ -506,65 +511,67 @@ class Rows:
 class FilterRows(Rows):
     """Stored rows for the filters of a write, decoded one at a time and not kept.
 
-    `items` and `some` leave out the vectors that no filter names: such a vector is an empty tuple,
-    which logical_size counts with its declared width like any other. `get` returns whole rows.
+    `candidates` and `some` leave out the vectors that no filter names: such a vector is an empty
+    tuple, which logical_size counts with its declared width like any other. `get` returns whole rows.
+    With an IndexedSource of the same snapshot, `candidates` reads only documents that its index
+    cannot rule out.
     """
 
-    def __init__(self, db, name, codec, body, schema):
+    def __init__(self, db, name, codec, body, schema, source=None):
         super().__init__(db, name, codec)
-        self.schema = schema
         filters = {key: body[key] for key in (*FILTER_FIELDS, *CONDITIONS) if key in body}
         self.unread = unread_vectors(filters, schema)
-        self._scans = []
-        self._bytes = 0
+        self.source = source
+        self._reads = []
 
     def get(self, row_id, default=None):
         """The whole stored row with this id, or `default`."""
         row = self._fetch(row_id)
         return default if row is None else row
 
-    def items(self):
-        """Every stored (id, row) pair; the first scan also adds up the rows' logical bytes."""
-        self._scans.append(self._scan() if self._scans else self._measured_scan())
-        return self._scans[-1]
+    def candidates(self, expr):
+        """(id, row) of every stored row that a valid filter may match, in the order of a scan."""
+        keys = self._possible_keys(expr)
+        rows = self._scan() if keys is None else self._read(keys)
+        self._reads.append(rows)
+        return ((row["id"], row) for row in rows)
 
     def some(self, ids):
         """(id, row) of those ids that are stored."""
-        sql = "SELECT body FROM docs JOIN payloads USING(pid) WHERE name=? AND key=?"
         for row_id in ids:
-            key = str(row_id)
-            found = self.db.execute(sql, (self.name, key)).fetchone()
-            row = found and self._lean(self.codec.open(key, found[0]))
-            if row and row["id"] == row_id:
-                yield row_id, row
+            for row in self._read([str(row_id)]):
+                if row["id"] == row_id:
+                    yield row_id, row
 
     def queried(self, schema):
-        """Logical bytes of every stored row, also when the first scan stopped at a limit."""
-        for _ in self._scans[0] if self._scans else ():
-            pass
-        return self._bytes
+        """Logical bytes of the namespace, as if every document was read."""
+        return index_meta.logical_totals(self.db, self.name)[1]
 
     def close(self):
-        """End the scans, in the thread that began them."""
-        for scan in self._scans:
-            scan.close()
+        """End the reads, in the thread that began them."""
+        for rows in self._reads:
+            rows.close()
 
-    def _measured_scan(self):
-        for row_id, row in self._scan():
-            self._bytes += logical_size(row, self.schema)
-            yield row_id, row
+    def _possible_keys(self, expr):
+        """The keys of the documents that a filter may match, or None if a scan is less work."""
+        if self.source is None or not self.source.covered:
+            return None
+        if (found := self.source._predicate(expr, self.source.info["schema"])) is None:
+            return None
+        rows, params = found.members()
+        keys = set(bulk.keys(self.db, f"({rows}) AS matching WHERE 1", params))
+        return sorted(keys) if len(keys) * READ_COST <= self.source.count * SCAN_COST else None
+
+    def _read(self, keys):
+        sql = "SELECT body FROM docs JOIN payloads USING(pid) WHERE name=? AND key=?"
+        for key in keys:
+            if found := self.db.execute(sql, (self.name, key)).fetchone():
+                yield bodies.lean(self.codec.open(key, found[0]), self.unread)
 
     def _scan(self):
         sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?"
         for key, body in self.db.execute(sql, (self.name,)):
-            row = self._lean(self.codec.open(key, body))
-            yield row["id"], row
-
-    def _lean(self, data):
-        left_out = [name for name, opening in self.unread.items() if bodies.holds(data, opening)]
-        row = bodies.decode(data, tuple(self.unread.values()))
-        row.update(dict.fromkeys(left_out, ()))
-        return row
+            yield bodies.lean(self.codec.open(key, body), self.unread)
 
 
 class Store:
@@ -624,7 +631,7 @@ class Store:
                         WHERE EXISTS (SELECT 1 FROM docs WHERE name=namespaces.name)"""
                     )
                 index_meta.add_column(db, "pending", "lifetimes", "BLOB")
-                index_meta.install_revision(db)
+                index_meta.install_sizes(db)
                 sparse_index.install(db)
                 db.execute("INSERT OR IGNORE INTO namespace_lifetimes SELECT name,1 FROM namespaces")
 
@@ -711,6 +718,7 @@ class Store:
             bodies.check_format(db)
             if not bodies.has_sizes(db):
                 bodies.add_sizes(db)
+            index_meta.view_sizes(db)
         except BaseException:
             db.close()
             raise
@@ -771,7 +779,7 @@ class Store:
         if record is None:
             if optional:
                 return None
-            raise Missing(f"Namespace {name} not found")
+            raise Missing(f"namespace '{name}' was not found")
         info = dict(record)
         info["schema"] = info["wanted_schema"] = json.loads(info.pop("schema_json"))
         if index_meta.enabled() and (sets := index_meta.field_sets(db, name)):
@@ -780,51 +788,62 @@ class Store:
             info["schema"] = QuerySchema(info["schema"], untyped)
         return info
 
-    def scan(self, db, name, partition=None):
-        """(row, payload length) for every document, or for one shard partition."""
+    def scan(self, db, name, partition=None, spend=None):
+        """(row, logical bytes) for every document, or for one shard partition.
+
+        `spend` is called with the length of the JSON text of each.
+        """
         codec = Codec(read_layout(db, name), self.keys)
-        sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?"
+        sql = "SELECT key,body,logical FROM docs JOIN payloads USING(pid) WHERE name=?"
         args = (name,)
         if partition is not None:
             sql += " AND shard=?"
             args += (partition,)
-        for key, body in checked(db.execute(sql, args)):
-            data = codec.open(key, body)
-            yield bodies.read(data)
+        for key, body, logical in checked(db.execute(sql, args)):
+            row, length = bodies.read(codec.open(key, body))
+            if spend is not None:
+                spend(length)
+            yield row, length if logical is None else logical
 
     def documents(self, db, name):
         """Every decoded document of the namespace."""
         return (row for row, _ in self.scan(db, name))
 
     @staticmethod
-    def insert(db, name, codec, key, raw):
-        """Store one sealed payload and its document entry; `raw` is what bodies.py encoded."""
+    def insert(db, name, codec, key, raw, logical=None):
+        """Store one sealed payload and its document entry; `raw` is what bodies.py encoded.
+
+        `logical` is the logical_size of the document; without it, the document is measured later.
+        """
         size, body = stored_form(codec, key, raw)
         pid = db.execute("INSERT INTO payloads(size,body) VALUES(?,?)", (size, body)).lastrowid
         if size is not None:
             bodies.mark(db)
         db.execute(
-            "INSERT INTO docs(name,key,pid,shard) VALUES(?,?,?,?)",
-            (name, str(key), pid, shard(key, codec.count)),
+            "INSERT INTO docs(name,key,pid,shard,logical) VALUES(?,?,?,?,?)",
+            (name, str(key), pid, shard(key, codec.count), logical),
         )
 
     @staticmethod
     def insert_all(db, name, codec, rows):
-        """Store (id, encoded document) pairs like insert, many in one statement."""
+        """Store (id, encoded document, logical size) rows like insert, many in one statement."""
         pid = db.execute("SELECT coalesce(max(pid),0)+1 FROM payloads").fetchone()[0]
         binary = False
         for group in batched(rows, attributes.WRITE_BATCH):
-            stored = [(pid + position, key, raw) for position, (key, raw) in enumerate(group)]
-            binary = binary or any(bodies.is_binary(raw) for _, raw in group)
+            stored = [(pid + position, *row) for position, row in enumerate(group)]
+            binary = binary or any(bodies.is_binary(raw) for _, raw, _ in group)
             attributes.insert_rows(
                 db,
                 "payloads(pid,size,body)",
-                ((pid, *stored_form(codec, key, raw)) for pid, key, raw in stored),
+                ((pid, *stored_form(codec, key, raw)) for pid, key, raw, _ in stored),
             )
             attributes.insert_rows(
                 db,
-                "docs(name,key,pid,shard)",
-                ((name, str(key), pid, shard(key, codec.count)) for pid, key, _ in stored),
+                "docs(name,key,pid,shard,logical)",
+                (
+                    (name, str(key), pid, shard(key, codec.count), logical)
+                    for pid, key, _, logical in stored
+                ),
             )
             pid += len(group)
         if binary:
@@ -929,14 +948,15 @@ class Store:
         if branching:
             if origin.shards == destination.shards:
                 db.execute(
-                    "INSERT INTO docs(name,key,pid,shard) SELECT ?,key,pid,shard FROM docs WHERE name=?",
+                    """INSERT INTO docs(name,key,pid,shard,logical)
+                    SELECT ?,key,pid,shard,logical FROM docs WHERE name=?""",
                     (name, source),
                 )
             else:
                 db.create_function("reef_shard", 2, shard, deterministic=True)
                 db.execute(
-                    """INSERT INTO docs(name,key,pid,shard)
-                    SELECT ?,key,pid,reef_shard(key,?) FROM docs WHERE name=?""",
+                    """INSERT INTO docs(name,key,pid,shard,logical)
+                    SELECT ?,key,pid,reef_shard(key,?),logical FROM docs WHERE name=?""",
                     (name, destination.shards, source),
                 )
             db.execute(
@@ -960,7 +980,9 @@ class Store:
         for key, body in checked(db.execute(sql, (source,))):
             data = opened(key, body)
             row = bodies.decode(data)
-            self.insert(db, name, codec, row["id"], encoders[bodies.is_binary(data)](row))
+            raw = encoders[bodies.is_binary(data)](row)
+            logical = logical_size(row, info["wanted_schema"])
+            self.insert(db, name, codec, row["id"], raw, logical)
             keys.append(key)
             size += logical_size(row, info["wanted_schema"], discounted=True)
         index.clone(self, db, source, name)
@@ -1095,7 +1117,9 @@ class Store:
             if self._discarded(db, name, merged, body):
                 return None
             codec = Codec(read_layout(db, name), self.keys)
-            with closing(FilterRows(db, name, codec, body, merged.schema)) as rows:
+            unchanged = info and merged.schema == info["wanted_schema"]
+            source = IndexedSource(self, db, info) if unchanged else None
+            with closing(FilterRows(db, name, codec, body, merged.schema, source)) as rows:
                 plan, selected = self._plan(db, name, info, merged, rows, body, prepared)
         queried = plan.response["billing"]["query"]["billable_logical_bytes_queried"]
         selection = Selection(selected, plan.response.get("rows_remaining", False), queried)
@@ -1130,6 +1154,11 @@ class Store:
             for field in named
             if field not in merged.schema or not holds_arrays(merged.schema[field])
         }
+
+    @staticmethod
+    def _holders(rows, fields):
+        """The ids of the stored rows with a value of at least one of these attributes."""
+        return {key for key, row in rows.items() if any(row.get(field) is not None for field in fields)}
 
     @staticmethod
     def _without_dropped(rows, dropped):
@@ -1296,6 +1325,7 @@ class Store:
         if prepared and prepared.signature not in (None, embed_signature(schema)):
             raise Stale
         dropped = self._discarded(db, name, merged, body)
+        lost = self._holders(rows, old.keys() - schema.keys()) if dropped and info else set()
         changed = self._without_dropped(rows, dropped) if dropped and info else {}
         embedded = prepared.stats if prepared else None
         upserts, deletes, response, schema, selected = apply(
@@ -1308,7 +1338,7 @@ class Store:
                 if "id" not in schema:
                     raise ValueError("Empty namespace requires an id type")
             else:
-                raise Missing(f"Namespace {name} not found")
+                raise Missing(f"namespace '{name}' was not found")
         if not metric and any(
             s.get("ann") and not (isinstance(s["ann"], dict) and s["ann"].get("distance_metric"))
             for s in schema.values()
@@ -1329,6 +1359,7 @@ class Store:
             raise ValueError(TOO_MANY_ATTRIBUTES)
         for key in deletes:
             changed.pop(key, None)
+        response["rows_affected"] += len(lost.difference(deletes, (row["id"] for row in upserts)))
         before = (old, previous) if info else None
         data_changed = bool(upserts or deletes)
         patched = None if dropped or retyped else patched_attributes(body, schema)
@@ -1357,7 +1388,10 @@ class Store:
         kept = self._kept_binary(db, name, plan)
         removed = attributes.delete_keys(db, "docs WHERE name=?", (name,), keys)
         encoders = [self._encoder(plan.schema, binary) for binary in (False, True)]
-        rows = ((key, encoders[str(key) in kept](row)) for key, row in plan.changed.items())
+        rows = (
+            (key, encoders[str(key) in kept](row), logical_size(row, plan.schema))
+            for key, row in plan.changed.items()
+        )
         self.insert_all(db, name, codec, rows)
         encrypted = codec.cipher is not None
         write = index.IndexedWrite(

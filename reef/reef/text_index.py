@@ -812,16 +812,14 @@ def _stubs(source, keys, schema):
 
     Ranking such rows gives the same page, as BM25 leaves read only a row's ID and the corpus. The
     engine completes the rows of the page (IndexedSource.complete), so documents that an offset
-    skips are never parsed. Encrypted namespaces are never indexed, so bodies.SIZE is the length of
-    the document.
+    skips are never parsed.
     """
     sizes = {}
     for batch in checked(batched(keys, KEY_BATCH), interval=1):
         placeholders = ",".join("?" for _ in batch)
         sizes.update(
             source.db.execute(
-                f"""SELECT key,{bodies.SIZE} FROM docs JOIN payloads USING(pid)
-                WHERE name=? AND key IN ({placeholders})""",
+                f"SELECT key,{bodies.LOGICAL} FROM docs WHERE name=? AND key IN ({placeholders})",
                 (source.name, *batch),
             )
         )

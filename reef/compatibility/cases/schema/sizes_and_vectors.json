@@ -381,5 +381,25 @@
     "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
    }
   ]
+ },
+ {
+  "id": "S37",
+  "area": "schema and namespaces",
+  "title": "bytes: sent and received as base64, stored and billed at decoded size",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"a": "bytes"}, "upsert_rows": [{"id": 1, "a": {"$repeat": ["AAAA", 1000]}}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["approx_logical_bytes", "at_most", 3100]]}
+   }
+  ]
  }
 ]

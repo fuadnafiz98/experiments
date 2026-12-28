@@ -26,7 +26,7 @@ The runner gives each case its own Reef in the same process, on an empty tempora
 | `environment` | Extra server variables |
 | `roles` | Key roles by key name. A step picks one with `role`; without it the admin key is used |
 | `encryption_key_names` | Names for which the runner makes random encryption keys |
-| `model_endpoint` | Starts a local stand-in for an embedding and reranking service, with an optional fixed status, headers and delay in `seconds` |
+| `model_endpoint` | Starts a local stand-in for an embedding and reranking service, with an optional fixed status, headers, delay in `seconds` and `length` of its vectors |
 | `steps` | The requests, in order |
 
 A step has `method`, `path`, `headers` and `body`. A body that is a string is sent as it is. `{"$repeat": [part, count]}` repeats a text or list. `{"$rows": [count, row]}` makes numbered rows, with `"$n"` for the number. `{"$fields": [prefix, count, value]}` makes an object with numbered names. `save` keeps a value of the answer for later use as `${name}`. `wait` repeats the request until `expect` holds. `repeat` sends it so many times, with `${n}` for the number in its path.
@@ -51,9 +51,9 @@ These rows of the API map have no case. Every other row that can apply to Reef h
 
 | Rows | Reason |
 | --- | --- |
-| K65, K66, K67, K68, K69, K70, K71, K72, K73, K74, K75, K76, K77, K78, K79, K80 | The TypeScript SDK needs Node; the runner calls the Python SDK, whose cases K1 to K64 send the same requests |
+| K65, K66, K67, K68, K69, K70, K71, K72, K73, K75, K76, K77, K78, K79, K80 | The TypeScript SDK needs Node; the runner calls the Python SDK, whose cases K1 to K64 send the same requests |
 | W63, W64, W132, A105, A106 | Needs more than 5,000,000 documents; the smaller limit of `patch_by_filter` has a case |
-| W10, A132, A78, A79, A150, A376 | Needs a restart, a crash, or storage or keys that fail; see `tests/test_durability.py`, `tests/test_crash.py` and `tests/test_operability.py` |
+| W10, A132, A79, A150, A376 | Needs a restart, a crash, or storage or keys that fail; see `tests/test_durability.py`, `tests/test_crash.py` and `tests/test_operability.py` |
 | W169, W170, S189, A29, A32, A33, A35 | Seen only while an operation runs; the runner gets its answer after the work of a request has ended. See `tests/test_warm_hint.py` |
 | W174, A34 | Needs an hour to pass |
 | Q192 | A property of the network connection; the runner calls the server in its own process |
@@ -69,7 +69,7 @@ These rows of the API map have no case. Every other row that can apply to Reef h
 | Q95, A69, A71, A72, A73, A74, A112, Q150, V76, S249, A67, A136, A138, A139, A147, A148, A149, Q269 | Needs many requests at the same moment, so the answer depends on timing |
 | S140, S141, S226, Q187, W183 | Depends on the moment at which an index, a cache or a bill is ready, which a request cannot fix |
 | A19 | Compressed request bodies, which a readable case cannot hold |
-| A75 | No request is known that causes an unexpected error |
+| A75, A78 | Needs an unexpected error, or a writer that holds the write lock; see `tests/test_error_answers.py` |
 | Q163, Q164, Q165, Q166, Q167, A2, A38, A230, A259, A360, A353 | Part of the dashboard, the connector or a separate download, without a documented request |
 | D5, A163, A183, A184, A192, A52, A195, A270, V71, A373, A375 | Storage, placement in shards, encryption at rest or network settings, not visible in an answer |
 | A199, A200, A201, A207, A208, A211, A212, A213, A214, A215, A218, A282 | Audit logs, without a documented request |

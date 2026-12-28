@@ -368,10 +368,11 @@ class Run:
             }
             took, names = clock(lambda: list(self.client.namespaces(page_size=1000)))
             result["list_all"] = {"ms": round(took * 1000, 1), "names": len(names)}
-            pages = [
-                clock(self.client.namespaces, prefix="telus-t19-", page_size=20)[0] for _ in range(30)
-            ]
-            result["list_first_page_of_last_company"] = summary(pages)
+            for place, prefix in (("first", "telus-t00-"), ("last", "telus-t19-")):
+                pages = [
+                    clock(self.client.namespaces, prefix=prefix, page_size=20)[0] for _ in range(30)
+                ]
+                result[f"list_first_page_of_{place}_company"] = summary(pages)
             result["metrics"] = summary([clock(self.space)[0] for _ in range(10)])
             result["delete"] = summary(
                 [clock(self.client.namespace(name).delete_all)[0] for name in doomed]

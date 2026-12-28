@@ -115,7 +115,7 @@ def install(db):
         if "identity" not in fields:
             db.execute("ALTER TABLE index_meta ADD COLUMN identity BLOB")
             db.execute("UPDATE index_meta SET identity=randomblob(16)")
-        index_meta.install_revision(db)
+        index_meta.install_sizes(db)
         builder.request_grams(db)
         ivf.restart_logs(db)
 
@@ -374,6 +374,12 @@ def clone(store, db, source, name):
 
 
 def backfill(store, stop=None):
+    """Index every namespace that lacks an index, then measure documents of older releases."""
+    _backfill_indexes(store, stop)
+    _until_free(stop, "measuring documents", lambda: builder.measure_documents(store, stop))
+
+
+def _backfill_indexes(store, stop):
     """Index every unindexed, unencrypted namespace in short write transactions.
 
     `stop` is an optional threading.Event checked between namespaces and between the steps of a
@@ -467,17 +473,23 @@ def _backfill_one(store, name, position, total, stop=None):
 
 
 def _build(store, name, stop):
-    """Run a build to its end; return whether it got there.
+    """Run a build to its end; return whether it got there."""
+    what = f"index build of namespace {name}"
+    return _until_free(stop, what, lambda: builder.run(store, name, stop))
 
-    When other writers keep the write lock for too long, it goes on after a pause.
+
+def _until_free(stop, what, work):
+    """work(), called again after a pause when other writers keep the write lock for too long.
+
+    `what` names it in the log. Without `stop`, a threading.Event, the error is raised.
     """
     while True:
         try:
-            return builder.run(store, name, stop)
+            return work()
         except sqlite3.OperationalError as error:
             if stop is None or not is_busy(error):
                 raise
-            logger.info("index build of namespace %s found the database busy; will retry", name)
+            logger.info("%s found the database busy; will retry", what)
             stop.wait(RETRY_SECONDS)
 
 
@@ -607,11 +619,14 @@ def verify_ordered(db, name, expected):
 
 def verify_sizes(db, name, expected):
     """Problems with the tracked document count and bytes compared with the stored documents."""
-    row = db.execute("SELECT docs,bytes FROM namespace_sizes WHERE name=?", (name,)).fetchone()
-    tracked, measured = row and tuple(row), tuple(measured_totals(db, name))
-    if tracked == measured:
+    row = db.execute("SELECT docs,bytes,logical FROM namespace_sizes WHERE name=?", (name,)).fetchone()
+    logical = db.execute(
+        f"SELECT coalesce(sum({bodies.LOGICAL}),0) FROM docs WHERE name=?", (name,)
+    ).fetchone()
+    tracked, measured = row and tuple(row), (*measured_totals(db, name), *logical)
+    if tracked == measured or tracked == (*measured[:2], None):
         return []
-    return [f"{name}: namespace_sizes is {tracked}, documents and bytes are {measured}"]
+    return [f"{name}: namespace_sizes is {tracked}, documents, bytes and logical bytes are {measured}"]
 
 
 def verify_text(db, name, expected):

@@ -10,7 +10,7 @@ method = replay("method")
 
 
 def reduce(value):
-    # Timings, counters updated during a build and randomly selected recall queries vary.
+    """A response without what varies: timings, counters of a build, random recall queries."""
     if isinstance(value, dict):
         omit = {
             "start_time",

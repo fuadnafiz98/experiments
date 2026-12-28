@@ -520,7 +520,7 @@
     "method": "POST",
     "path": "/v2/namespaces/ns/query",
     "body": {"rank_by": ["vector", "ANN", [1, 0, 0]], "limit": 10},
-    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "dimension"]]}
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "Invalid query dimensions! Query has dimensions="]]}
    }
   ]
  }

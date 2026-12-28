@@ -117,6 +117,12 @@ def active():
     return _deadline.get() is not None or _cancelled.get() is not None
 
 
+def remaining():
+    """Return how many seconds the current context's query may still run; infinity without a limit."""
+    deadline = _deadline.get()
+    return math.inf if deadline is None else deadline - monotonic()
+
+
 def check():
     """Raise QueryCancelled or QueryTimeout if the current context's query must stop."""
     cancelled = _cancelled.get()
@@ -227,9 +233,7 @@ def watch(db):
     if not active():
         yield
         return
-    deadline = _deadline.get()
-    seconds = math.inf if deadline is None else deadline - monotonic()
-    token = _watchdog.add(db, seconds, _cancelled.get())
+    token = _watchdog.add(db, remaining(), _cancelled.get())
     try:
         yield
     except (sqlite3.OperationalError, QueryTimeout, QueryCancelled) as exc:

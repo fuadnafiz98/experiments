@@ -25,7 +25,7 @@ from unittest import mock
 
 from reef import writes
 from reef.config import env_int
-from reef.store import FILTER_WRITES_LOCKED, FILTER_WRITES_SNAPSHOT, Store, WriteBusy
+from reef.store import FILTER_WRITES_LOCKED, FILTER_WRITES_SNAPSHOT, FilterRows, Store, WriteBusy
 
 SPECIFICATION = Path(__file__).resolve().parent.parent / "tla"
 MODULES = ("FilterWrites.tla", "FilterWritesTrace.tla")
@@ -46,6 +46,7 @@ INVARIANTS = (
 ).split()
 EXPECTED = (
     "read phase",
+    "candidates from the index",
     "plan stored unchanged",
     "applied again",
     "applied again to fewer documents",
@@ -546,6 +547,19 @@ def explain(traces, output):
     )
 
 
+def counted_candidates(counts):
+    """Patch FilterRows so that `counts` tells how often the index named the documents to read."""
+    possible_keys, lock = FilterRows._possible_keys, threading.Lock()
+
+    def counted(self, expr):
+        keys = possible_keys(self, expr)
+        with lock:
+            counts["candidates from the index"] += keys is not None
+        return keys
+
+    return mock.patch.object(FilterRows, "_possible_keys", counted)
+
+
 def tally(traces, counts):
     """Count what the traces exercise."""
     kinds = {
@@ -591,6 +605,7 @@ def main():
             tempfile.TemporaryDirectory() as work,
             mock.patch.dict(os.environ, {"REEF_FILTER_WRITES": mode}),
             mock.patch.object(writes, "FILTER_LIMITS", dict.fromkeys(writes.FILTER_LIMITS, limit)),
+            counted_candidates(counts),
         ):
             recorder = Recorder(Store(Path(work) / "traces.db"))
             traces = [

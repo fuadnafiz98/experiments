@@ -26,7 +26,7 @@ The replay scripts are in `reef/benchmarks/use_cases/<story>.py`. The engineers'
 - Failing test first, smallest fix, then only the tests of the touched files. The whole suite runs once, at the end of the round (`scripts/verify.sh`: tests, model checks, SDK comparison, locked answers, compatibility suite).
 - Every answer must stay equal to the exhaustive scan. `REEF_INDEX=0` is the reference; the differential tests compare each read path with it. A path that cannot be made equal is not merged.
 - A Lean or TLA+ model that covers changed behaviour is brought in step in the same lane; see `reef/VERIFICATION.md` for which model covers which module.
-- Python, one process, one SQLite file, single instance. Compatibility with the turbopuffer API must not get worse: the SDK comparison (121 of 121), the 207 locked answers and the 489 compatibility cases stay green, and a status code or body changes only towards the documented one.
+- Python, one process, one SQLite file, single instance. Compatibility with the turbopuffer API must not get worse: the SDK comparison (121 of 121), the 207 locked answers (171 of them recorded again in U1: 48 for the documented 401 sentence, 12 for the documented 404 sentence, 111 for logical bytes in bills and metadata) and the compatibility cases (489 at the start) stay green, and a status code or body changes only towards the documented one.
 - Not to be changed: a query without `rank_by` stays refused, base64 vectors stay little-endian float32, a write-only key stays refused for conditional and filter writes.
 - Each item ends with a measurement. Run the story script named in the item before and after the change on the same machine, under the timing lock, and write both numbers into the log. A target that is missed is reported with the reason, not adjusted. Several figures came from one-off scripts that were not kept (noisy neighbours in Notion, writes during a delete, key files, 300,001 namespaces, forced probing); the story's log says which. The lane first adds such a probe as a phase of the story script, and that is part of the item. The scripts take `--scale`; use the scale of the table below.
 
@@ -291,6 +291,73 @@ Rows the audit marks "documentation conflict" (W6, S100, W117, W152, S175, S226,
 - One measurement pass: `benchmarks/concurrency_limit.py` and the concurrency phases of `telus.py` (`mixed`), `fal.py` (`mix`), `linear.py` (`load_test`) and `mem0.py` (`mixed`) with `REEF_MAX_CONCURRENT_QUERIES` at 1, 2, 4 and 8. Lane C sets the default from the result (L1). The stories disagree today: a cap of 1 or 2 gave 2 to 4 times the throughput in three stories and a worse p99 in one. The second look agrees with both: for small tenants with 8 clients a cap of 1 gave 146/s and a p99 of 231 ms, the default 83/s and 122 ms. After U1-A1 a scan holds the interpreter lock for less time, so the best value may be different. If no value is clearly better, the default stays 8 and the README gets the table.
 - One profile of small tenants at 1 and 8 clients (`telus.py`). Their queries do almost no arithmetic, so no item of U1 or U2 except the cap speeds them up; write into the log where the time goes.
 
+##### Result of the gate
+
+Checks: ruff check and format clean; whole suite 4,565 passed, 2 skipped; `check_refinement` passed; `check_models` 53 of 53; SDK comparison 121 of 121, retry 4 of 4, models 7 of 7; locked answers 207 of 207 with a valid load run; compatibility runner 496 cases, 0 not as recorded; differential test 62 of 62 and all five differential modes 12 of 12 with 300 requests for each family and profile. The modes had failed twice, on the state before this round too, and both times the harness was the cause: it took a plan cut off by its own shrunk limit on conditions for a fault, and no family sent a ranking by a sparse vector, so the switch `sparse-index` was never tried. The harness now asks again with the limit of the product, and has a family `sparse`.
+
+Measured before (21c5358) and after this round on the same machine with 4 cores, default settings, one BLAS thread. p50 in ms unless stated.
+
+100,001 normalized Gaussian vectors of 64 dimensions, seed 108, 60 queries, two runs, recall@10 against exact dot products:
+
+| Documents that pass the filter | Recall before | Recall after | p50 before | p50 after | p50 after, column larger than the cache |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 % | 0.50 | 1.00 | 37, 38 | 10, 10 | 128, 139 (before 35, 37) |
+| 50 % | 0.52 | 1.00 | 44, 47 | 17, 18 | 147, 156 (before 44, 45) |
+| 10 % | 0.44 | 1.00 | 49, 50 | 23, 23 | 66, 63 (before 50, 51) |
+| 1 % | 1.00 | 1.00 | 19, 19 | 22, 24 | 19, 18 (before 19, 19) |
+
+Recall is the same with a cache of 20 MB, which does not hold the column. There the right answer costs 3 to 4 times the time of the wrong one.
+
+Story scripts, one run each, scales 0.2, 0.2, 0.25 and 0.2:
+
+| Story | Request | Before | After |
+| --- | --- | ---: | ---: |
+| Kepler, 35,139 chunks | Vector search, shared namespace | 19.5 | 6.7 |
+| | Hybrid, shared namespace | 118.5 | 122.6 |
+| | Replace, patch a filing by filter | 436, 377 | 82, 21 |
+| | 4 analysts: searches per second | 15.8 | 16.6 |
+| | Peak memory, MB | 474 | 568 |
+| Notion, 12,138 chunks | Vector with permissions, largest workspace | 11.4 | 9.0 |
+| | Q&A hybrid with permissions, largest workspace | 28.0 | 26.3 |
+| | `patch_by_filter`, `delete_by_filter` | 75, 76 | 10.6, 12.4 |
+| | 4 readers: answers per second | 45.4 | 42.0 |
+| fal, 9,950 assets of 768 dimensions | Image search, largest account | 14.9 | 7.9 |
+| | Hybrid with no list, 1,000 and 2,000 ids | 44, 86, 76 | 37, 57, 54 |
+| | 1, 4, 8 clients: answers per second | 36.6, 14.0, 10.2 | 39.7, 22.9, 17.2 |
+| | 4 and 8 clients: p99 | 2,106, 5,775 | 641, 1,700 |
+| Mem0, 24,000 memories of the large customer | Vector, hybrid without a filter | 34, 40 | 10, 15 |
+| | Hybrid with a project filter, with a user filter | 73, 11.9 | 48, 14.2 |
+| | Forget a user | 385 | 28 |
+| | 1, 8, 32 clients: searches per second | 31.7, 21.7, 18.5 | 36.2, 25.9, 26.1 |
+
+Recall@10 in the four stories is 1.0 before and after, and no row outside a filter was returned: at these scales no column is probed. Slower in this single run, not looked into: the search of one analyst in Kepler (143 to 163), a user filter with text in Mem0 (11.9 to 14.2), fal with 4 clients (106 to 127, while throughput rose).
+
+Vector searches on 400 small tenants (20 to 199 documents of 256 dimensions), three rounds, medians, closed loop, a refused client waits 10 ms. Each cell is answers per second / p99 in ms. The state before the round gives the same picture (247 against 120 per second at 8 clients).
+
+| Clients | Cap 1 | Cap 2 | Cap 4 | Cap 8 (default) |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 264 / 6 | 239 / 8 | 240 / 7 | 250 / 7 |
+| 4 | 268 / 37 | 217 / 41 | 147 / 39 | 149 / 37 |
+| 8 | 256 / 92 | 205 / 121 | 137 / 126 | 114 / 89 |
+| 32 | 51 / 757 | 44 / 831 | 39 / 900 | 56 / 877 |
+
+At 32 clients 24 places are not enough: 3,221, 2,828, 2,376 and 1,682 answers 429 in 6 s.
+
+The mixes of four stories after the round, one run each:
+
+| Mix | Cap 1 | Cap 2 | Cap 4 | Cap 8 (default) |
+| --- | ---: | ---: | ---: | ---: |
+| TELUS, 8 clients and uploads | 155 / 182 | 129 / 193 | 102 / 166 | 88 / 132 |
+| fal, 8 clients | 41 / 604 | 37 / 752 | 21 / 1,405 | 17 / 2,658 |
+| Linear, 8 users, with the repeats of the SDK | 18.8 / 2,298 | 17.2 / 2,586 | 10.7 / 2,530 | 8.8 / 3,111 |
+| Mem0, 8 clients | 43 / 633 | 41 / 660 | 34 / 715 | 35 / 1,310 |
+
+The rule of question 5 asks for 1.5 times the throughput in three of four mixes without a worse p99. A cap of 1 has 1.8, 2.4, 2.1 and 1.2 times the throughput, but in the TELUS mix a worse p99 (182 against 132), so only two mixes meet both. A cap of 2 has 1.46, 2.2, 1.95 and 1.2 times and the same worse p99. Refusals rise as well: four Linear users without repeats got 182 answers 429 with a cap of 1 and none with 8. **The rule is not met and the default stays 8.** The gain is large enough to measure again after U2-B1, with more waiting places.
+
+Where the time of small tenants goes (samples of the thread that holds the interpreter lock, 1 and 8 clients alike): 45 % in the event loop, that is HTTP parsing, FastAPI, middleware and JSON; 34 to 36 % in the evaluation of the query, of it 8 to 11 % in the distances; the rest in admission, the transaction and handing work to threads. No single function has more than 7 %. With 8 clients throughput falls although the work is the same, so the loss is the change between threads.
+
+Not done at the gate: `delphi.py`, `readwise.py`, `atlassian.py` and the single searches of `linear.py`, the phase with two columns in a story script, the targets at full scale, and `benchmarks/concurrency_limit.py`.
+
 ### Round U2: tenants do not disturb each other
 
 | Lane | Log | Files the lane owns in this round |
@@ -503,18 +570,22 @@ If lane C builds the keyed index, it also needs `reef/layout.py` and a part of `
 
 | Round | Lane | Item | State |
 | --- | --- | --- | --- |
-| U1 | A vectors | U1-A1 float32 first pass | open |
-| U1 | A | U1-A2 path by cache fit | open |
-| U1 | A | U1-A3 exact ranking of filter members and id lists | open |
-| U1 | A | U1-A4 recall figures and plan label | open |
-| U1 | B writes | U1-B1 packed vector columns (K81, K82) | open |
-| U1 | B | U1-B2 logical bytes in the metadata | open |
-| U1 | B | U1-B3 filter writes through the index | open |
-| U1 | C access and errors | U1-C1 grants by exact name | open |
-| U1 | C | U1-C2 error forms | open |
-| U1 | C | U1-C3 embeddings cut to the column | open |
-| U1 | C | U1-C4 list by prefix; README notes | open |
-| U1 | gate | Full test pass; concurrency default decided from the measurement | open, default needs answer 5 |
+| U1 | A vectors | U1-A1 float32 first pass | partly, code complete; left: the target for 105,000 x 1,024: 76 ms on a shared machine instead of 60 (15,000 x 1,024: 15.3 of 15). To do at the gate: `delphi.py` |
+| U1 | A | U1-A2 path by cache fit | partly, code complete; left: two columns in turn: 1.6 times one alone instead of 1.5. A column in use now gives way to one that was searched 8 times since. To do at the gate: `readwise.py`, `atlassian.py`; the phase with two columns is not in a story script yet |
+| U1 | A | U1-A3 exact ranking of filter members and id lists | partly, code complete; left: the times: 10,000 ids cost 15 ms more than no filter instead of 10 (before the check of long lists became faster by about 2 ms for integers and 13 ms for UUIDs), 9 of 40 teams 6 ms instead of 5. `fal.py` ran at the gate at scale 0.25: hybrid with 1,000 ids 20 ms above no list instead of 43. Not run: `linear.py` for single searches |
+| U1 | A | U1-A4 recall figures and plan label | done |
+| U1 | B writes | U1-B1 packed vector columns (K81, K82) | done |
+| U1 | B | U1-B2 logical bytes in the metadata | done |
+| U1 | B | U1-B3 filter writes through the index | partly, code complete; left: the target for 105 of 105,000 documents: 101 and 115 ms instead of 100, with a separate driver. To do at the gate: `delphi.py` |
+| U1 | C access and errors | U1-C1 grants by exact name | done |
+| U1 | C | U1-C2 error forms | partly: done with the audit rows; left: A43: a query over its time limit is not repeated by SDKs unless `REEF_REFERENCE_STATUS=1` |
+| U1 | C | U1-C3 embeddings cut to the column | done |
+| U1 | C | U1-C4 list by prefix; README notes | partly, code complete; left: the last prefix at 300,001 namespaces takes 3.8 ms, as the first (3.9), instead of 3 |
+| U1 | audit | Recall on vectors without clusters | done: 1.0 on 100,001 x 64, unfiltered and with filters of 1, 10 and 50 %, with and without memory for the column |
+| U1 | audit | S137, W160 | done: a schema drop counts the documents that lost a value; the asynchronous copy route takes only `copy_from_namespace` |
+| U1 | audit | K74 | left as it is: the answer says `sse: false`, because Reef does not encrypt by default. The row is partial, as S194 |
+| U1 | audit | A42, A45, A51, A54, A55, A56, A58, A76 | done; A43 see U1-C2 |
+| U1 | gate | Full test pass; concurrency default decided from the measurement | partly: all checks pass and the rule for the default is not met, so it stays 8; left: `delphi.py`, `readwise.py`, `atlassian.py`, single searches of `linear.py`, two columns in a story script |
 | U2 | A lifecycle | U2-A1 delete in steps | open |
 | U2 | A | U2-A2 group commit | open |
 | U2 | A | U2-A3 startup in one read; reclaim retry | open |

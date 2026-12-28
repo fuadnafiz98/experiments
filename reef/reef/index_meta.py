@@ -8,6 +8,11 @@ Format 9 keeps in `attrs` only what the ordered index lacks (see attributes.post
 The size triggers fire for every build that writes the database, so a row is exact for as long as it
 exists, and its `rev` never goes back meanwhile. TABLES omits namespace_sizes, which describes the
 documents and not the index.
+
+`docs.logical` is the logical_size of a document. It is null where an older release stored the
+document, until builder.measure_documents fills it in; bodies.LOGICAL then takes the length of the
+JSON text. `namespace_sizes.logical` is the sum of bodies.LOGICAL. `bytes` is that of bodies.SIZE,
+for older releases.
 """
 
 import json
@@ -17,6 +22,7 @@ import sqlite3
 from typing import NamedTuple
 
 from . import attributes, bodies, grams, text_index
+from .layout import read_layout
 from .schema import type_of
 
 FORMAT = 9
@@ -25,6 +31,7 @@ NUMERIC_FORMAT = 6
 DOUBLED_FORMAT = 8
 UPGRADABLE = (UPGRADABLE_FORMAT, NUMERIC_FORMAT, DOUBLED_FORMAT)
 BUILDING = -1
+SEAL_BYTES = 28
 DDL = """
 CREATE TABLE IF NOT EXISTS index_meta(
     name TEXT PRIMARY KEY REFERENCES namespaces ON DELETE CASCADE,
@@ -50,21 +57,32 @@ CREATE TRIGGER IF NOT EXISTS index_delete AFTER DELETE ON docs BEGIN
     UPDATE index_meta SET changes=changes+1 WHERE name=old.name;
 END;
 """
+_NEW, _OLD = bodies.LOGICAL.replace("docs.", "new."), bodies.LOGICAL.replace("docs.", "old.")
 SIZE_TRIGGERS = f"""
 CREATE TRIGGER IF NOT EXISTS size_insert AFTER INSERT ON docs BEGIN
     UPDATE namespace_sizes SET rev=rev+1,docs=docs+1,bytes=bytes+
-        coalesce((SELECT {bodies.SIZE} FROM payloads WHERE pid=new.pid),0) WHERE name=new.name;
+        coalesce((SELECT {bodies.SIZE} FROM payloads WHERE pid=new.pid),0),
+        logical=logical+{_NEW} WHERE name=new.name;
 END;
 CREATE TRIGGER IF NOT EXISTS size_delete BEFORE DELETE ON docs BEGIN
     UPDATE namespace_sizes SET rev=rev+1,docs=docs-1,bytes=bytes-
-        coalesce((SELECT {bodies.SIZE} FROM payloads WHERE pid=old.pid),0) WHERE name=old.name;
+        coalesce((SELECT {bodies.SIZE} FROM payloads WHERE pid=old.pid),0),
+        logical=logical-{_OLD} WHERE name=old.name;
+END;
+CREATE TRIGGER IF NOT EXISTS size_measured AFTER UPDATE OF logical ON docs BEGIN
+    UPDATE namespace_sizes SET logical=logical+{_NEW}-{_OLD} WHERE name=new.name;
+END;
+CREATE TRIGGER IF NOT EXISTS size_begun AFTER INSERT ON namespace_sizes WHEN new.logical IS NULL BEGIN
+    UPDATE namespace_sizes SET logical=
+        (SELECT coalesce(sum({bodies.LOGICAL}),0) FROM docs WHERE name=new.name) WHERE name=new.name;
 END;
 """
+SIZE_TRIGGER_NAMES = re.findall(r"IF NOT EXISTS (\w+)", SIZE_TRIGGERS)
 SIZES_DDL = (
     """
 CREATE TABLE IF NOT EXISTS namespace_sizes(
     name TEXT PRIMARY KEY REFERENCES namespaces ON DELETE CASCADE,
-    docs INTEGER NOT NULL, bytes INTEGER NOT NULL, rev INTEGER NOT NULL DEFAULT 0
+    docs INTEGER NOT NULL, bytes INTEGER NOT NULL, rev INTEGER NOT NULL DEFAULT 0, logical INTEGER
 );
 """
     + SIZE_TRIGGERS
@@ -223,6 +241,23 @@ def measured_totals(db, name):
     ).fetchone()
 
 
+def logical_totals(db, name):
+    """(documents, their logical bytes) of a namespace, without transferring payloads into Python.
+
+    An indexed namespace has a row that triggers keep exact; others are measured. What sealing adds
+    to a document is part of bodies.LOGICAL only where docs.logical is null.
+    """
+    tracked = db.execute("SELECT docs,logical FROM namespace_sizes WHERE name=?", (name,)).fetchone()
+    if tracked and tracked[1] is not None:
+        return tuple(tracked)
+    count, size, unmeasured = db.execute(
+        f"""SELECT count(*),coalesce(sum({bodies.LOGICAL}),0),count(*)-count(logical) FROM docs
+        WHERE name=?""",
+        (name,),
+    ).fetchone()
+    return count, size - (SEAL_BYTES * unmeasured if read_layout(db, name).encrypted else 0)
+
+
 def track_size(db, name, totals=None):
     """Measure the namespace once, unless its `totals` are known; the triggers then keep its row exact."""
     db.execute(
@@ -240,13 +275,33 @@ def add_column(db, table, column, declaration):
     return True
 
 
-def install_revision(db):
-    """Add the column namespace_sizes.rev and the triggers that count it, if they are missing."""
-    if add_column(db, "namespace_sizes", "rev", "INTEGER NOT NULL DEFAULT 0"):
-        db.execute("DROP TRIGGER size_insert")
-        db.execute("DROP TRIGGER size_delete")
+def install_sizes(db):
+    """Add the columns of namespace_sizes and docs.logical, and the triggers that keep them.
+
+    A database without them has the text length of every document in `bytes`, which is what
+    bodies.LOGICAL is until a document is measured.
+    """
+    revised = add_column(db, "namespace_sizes", "rev", "INTEGER NOT NULL DEFAULT 0")
+    unmeasured = add_column(db, "docs", "logical", "INTEGER")
+    if tracked := add_column(db, "namespace_sizes", "logical", "INTEGER"):
+        summed = f"(SELECT coalesce(sum({bodies.LOGICAL}),0) FROM docs WHERE name=namespace_sizes.name)"
+        db.execute(f"UPDATE namespace_sizes SET logical={'bytes' if unmeasured else summed}")
+    if revised or unmeasured or tracked:
+        for name in SIZE_TRIGGER_NAMES:
+            db.execute(f"DROP TRIGGER IF EXISTS {name}")
         for statement in SIZE_TRIGGERS.split("END;")[:-1]:
             db.execute(statement + "END")
+    db.execute("CREATE INDEX IF NOT EXISTS unmeasured ON docs(name,key) WHERE logical IS NULL")
+
+
+def view_sizes(db):
+    """Let statements name the logical sizes on a read-only connection to a database that lacks them."""
+    for table in ("docs", "namespace_sizes"):
+        found = [row[1] for row in db.execute(f"PRAGMA table_info({table})")]
+        if found and "logical" not in found:
+            db.execute(
+                f"CREATE TEMP VIEW {table} AS SELECT {','.join(found)},NULL AS logical FROM main.{table}"
+            )
 
 
 def state_stamp(db, name):

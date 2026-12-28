@@ -28,7 +28,7 @@ from .bodies import without_members
 from .config import env_int, index_settings
 from .deadline import QueryTimeout, check, checked, scanning
 from .filters import compile_filter
-from .index_meta import NUMERIC_FORMAT, measured_totals, read_meta
+from .index_meta import NUMERIC_FORMAT, logical_totals, read_meta
 from .layout import Codec, read_layout
 from .schema import _DENSE, is_vector_type, type_of, untyped_attributes
 
@@ -36,12 +36,8 @@ PROJECTIONS = {"include_attributes", "exclude_attributes"}
 
 
 def payload_totals(db, name):
-    """Count documents and stored bytes without transferring payloads into Python.
-
-    An indexed namespace has a row that triggers keep exact; others are measured.
-    """
-    tracked = db.execute("SELECT docs,bytes FROM namespace_sizes WHERE name=?", (name,)).fetchone()
-    return tracked or measured_totals(db, name)
+    """(documents, their logical bytes) of a namespace."""
+    return logical_totals(db, name)
 
 
 AFTER_STRING = (",", ":", "]", "}")
@@ -206,6 +202,7 @@ class IndexedSource:
         self.accounted = False
         self.plans = []
         self.declined_reason = None
+        self.exact_search = False
         self.memory = env_int(MEMORY_VARIABLE, 0) or None
 
     def _planned(self, path):
@@ -236,11 +233,15 @@ class IndexedSource:
         return self.examined
 
     def _body(self, key):
-        """The encoded document stored under `key`, or None."""
+        """(encoded document stored under `key`, its logical bytes), or None."""
         found = self.db.execute(
-            "SELECT body FROM docs JOIN payloads USING(pid) WHERE name=? AND key=?", (self.name, key)
+            "SELECT body,logical FROM docs JOIN payloads USING(pid) WHERE name=? AND key=?",
+            (self.name, key),
         ).fetchone()
-        return self.codec.open(key, found[0]) if found else None
+        if not found:
+            return None
+        data, logical = self.codec.open(key, found[0]), found[1]
+        return data, bodies.size(data) if logical is None else logical
 
     def _spend(self, size):
         """Count `size` bytes of documents about to be decoded, and stop a query beyond its limit."""
@@ -260,10 +261,7 @@ class IndexedSource:
         return json.loads(data)
 
     def bill_stored(self, keys):
-        """Account for reading the documents stored under `keys`, without reading them.
-
-        Namespaces with an index are not encrypted, so bodies.SIZE is the length of the document.
-        """
+        """Account for reading the documents stored under `keys`, without reading them."""
         if self.accounted:
             return
         fresh = [key for key in dict.fromkeys(keys) if key not in self.billed]
@@ -271,7 +269,7 @@ class IndexedSource:
         for batch in batched(fresh, SIZE_BATCH):
             check()
             count, size = self.db.execute(
-                f"""SELECT count(*),coalesce(sum({bodies.SIZE}),0) FROM docs JOIN payloads USING(pid)
+                f"""SELECT count(*),coalesce(sum({bodies.LOGICAL}),0) FROM docs
                 WHERE name=? AND key IN ({",".join("?" * len(batch))})""",
                 (self.name, *batch),
             ).fetchone()
@@ -299,9 +297,9 @@ class IndexedSource:
         for key in checked(keys):
             if key not in rows:
                 row = self.fetched.get(key)
-                if row is None and (data := self._body(key)) is not None:
-                    row = self._decode(data, openings)
-                    self.bill(key, bodies.size(data))
+                if row is None and (found := self._body(key)) is not None:
+                    row = self._decode(found[0], openings)
+                    self.bill(key, found[1])
                 rows[key] = row
         return {key: rows[key] for key in keys if rows[key] is not None}
 
@@ -320,9 +318,7 @@ class IndexedSource:
         """What select() returns, from the index, or None when only a scan can tell."""
         if (keys := self._few_candidates(part, schema)) is not None:
             self._planned("candidates")
-            rows = ann.rank_few(self, part, schema, metric, sorted(keys))
-            if rows is None:
-                rows = list(self.fetch(sorted(keys)).values())
+            rows = self._ranked_few(part, schema, metric, sorted(keys))
             return rows, rows
         many = self._many_operands(part)
         if (
@@ -346,10 +342,13 @@ class IndexedSource:
         except ann.Fallback as declined:
             self.declined_reason = declined.reason or self.declined_reason
             return None
-        field, operator, _ = part["rank_by"]
-        exact = operator == "kNN" or ann.exact_planned(self.db, self.name, field)
-        self._planned("vector-exact" if exact else "vector-probe")
+        self._planned("vector-exact" if self.exact_search else "vector-probe")
         return rows, rows
+
+    def _ranked_few(self, part, schema, metric, keys):
+        """The documents under a few keys, or those of them on the page of a vector search."""
+        rows = ann.rank_few(self, part, schema, metric, keys)
+        return list(self.fetch(keys).values()) if rows is None else rows
 
     def _many_operands(self, part):
         """Whether a scan is less work than planning with the long lists in the filter of a part."""
@@ -357,7 +356,10 @@ class IndexedSource:
         return expr is not None and attributes.many_operands(expr, self.count)
 
     def _nearest(self, part, schema, metric):
-        """The rows that contain the page of a vector search, or ann.Fallback."""
+        """The rows that contain the page of a vector search, or ann.Fallback.
+
+        `exact_search` tells whether every vector was compared that can be on the page.
+        """
         return ann.select(self, part, schema, metric)
 
     def _once(self, what, expr, compute):
@@ -603,10 +605,7 @@ class IndexedSource:
 
     @property
     def covered(self):
-        """Whether the index can stand in for documents: it exists, and stored bytes are billed bytes.
-
-        Encrypted namespaces are not indexed, but their stored size would be the wrong one.
-        """
+        """Whether the index can stand in for documents: it exists, and is up to date."""
         return self.current and self.codec.cipher is None
 
     @cached_property
@@ -635,8 +634,8 @@ class IndexedSource:
         openings = tuple(unread.values())
         rows = []
         for key in checked(keys):
-            if (row := self.fetched.get(key)) is None and (data := self._body(key)) is not None:
-                row = self._decode(data, openings)
+            if (row := self.fetched.get(key)) is None and (found := self._body(key)) is not None:
+                row = self._decode(found[0], openings)
             if row is not None:
                 rows.append(row)
         return rows
@@ -893,7 +892,7 @@ class IndexedSource:
     def _read_missing(self, name, keys):
         """{key: value} of an attribute, from the documents."""
         openings = tuple(unread_vectors({}, self.info["schema"]).values())
-        return {key: self._decode(self._body(key), openings).get(name) for key in checked(keys)}
+        return {key: self._decode(self._body(key)[0], openings).get(name) for key in checked(keys)}
 
     def _scan_partial(self, unread):
         """Read every document, decoding all but the `unread` vectors.
@@ -903,10 +902,10 @@ class IndexedSource:
         openings = tuple(unread.values())
         rows = []
         size = 0
-        sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?"
-        for key, body in checked(self.db.execute(sql, (self.name,))):
+        sql = "SELECT key,body,logical FROM docs JOIN payloads USING(pid) WHERE name=?"
+        for key, body, logical in checked(self.db.execute(sql, (self.name,))):
             data = self.codec.open(key, body)
-            size += bodies.size(data)
+            size += bodies.size(data) if logical is None else logical
             rows.append(self._decode(data, openings))
         self.partial = frozenset(unread), rows
         self.omitted |= unread.keys()
@@ -948,11 +947,10 @@ class IndexedSource:
             self.partial = None
             self.accounted = True
             self.examined = self.size = 0
-            for row, length in self.store.scan(self.db, self.name):
-                self._spend(length)
+            for row, size in self.store.scan(self.db, self.name, None, self._spend):
                 self.scanned.append(row)
                 self.examined += 1
-                self.size += length
+                self.size += size
             self.by_key = {str(row["id"]): row for row in self.scanned}
         return self.scanned
 
@@ -994,8 +992,12 @@ class PlannedSource(IndexedSource):
         """No documents."""
         return {}
 
+    def _ranked_few(self, part, schema, metric, keys):
+        return []
+
     def _nearest(self, part, schema, metric):
-        ann.prepare(part, schema, metric)
+        planned, _ = ann.prepare(part, schema, metric)
+        self.exact_search = ann.answered_exactly(self, part, schema, planned)
         return []
 
     def _read_scanned(self, keys, unread):

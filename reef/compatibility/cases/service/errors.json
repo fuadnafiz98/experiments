@@ -1,5 +1,69 @@
 [
  {
+  "id": "A21",
+  "area": "service",
+  "title": "All endpoints return {status:error, error} on failure",
+  "url": "https://turbopuffer.com/docs/api-overview",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "GET",
+    "path": "/v1/unknown",
+    "expect": {"status": 404, "body": [["status", "equals", "error"], ["error", "absent", false]]}
+   },
+   {
+    "method": "PUT",
+    "path": "/v1/namespaces",
+    "expect": {"status": 405, "body": [["status", "equals", "error"], ["error", "absent", false]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/team/docs/metadata",
+    "expect": {"status": 404, "body": [["status", "equals", "error"], ["error", "contains", "namespace name"]]}
+   }
+  ]
+ },
+ {
+  "id": "A63",
+  "area": "service",
+  "title": "413 Content Too Large",
+  "url": "https://turbopuffer.com/docs/errors",
+  "classification": "done",
+  "environment": {"REEF_MAX_WRITE_BODY_BYTES": "2000"},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": {"$repeat": ["x", 3000]}}]},
+    "expect": {
+     "status": 413,
+     "body": [["status", "equals", "error"], ["error", "contains", "exceeds 2000 bytes"]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "A77",
+  "area": "service",
+  "title": "502 provider error includes Retry-After",
+  "url": "https://turbopuffer.com/docs/errors",
+  "classification": "done",
+  "environment": {"REEF_EMBED_MODELS": "{\"voyage/voyage-4\": {}, \"baai/bge-m3\": {}}", "REEF_MODEL_RETRIES": "0"},
+  "model_endpoint": {"status": 500},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"text": {"type": "string", "embed": "baai/bge-m3"}},
+     "upsert_rows": [{"id": 1, "text": "a refused text"}]
+    },
+    "expect": {"status": 502, "headers": [["retry-after", "absent", false]]}
+   }
+  ]
+ },
+ {
   "id": "A44",
   "also_shows": ["A39", "A56", "A18"],
   "area": "service",

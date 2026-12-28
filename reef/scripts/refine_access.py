@@ -54,20 +54,38 @@ class Generator:
     def __init__(self, seed):
         self.rng = random.Random(seed)
 
+    def scope(self):
+        """Return the scope fields of an entry: one prefix, several, names, or prefixes and names."""
+        rng = self.rng
+        scope = {}
+        form = rng.randrange(6)
+        if form < 3:
+            scope["prefix"] = rng.choice(PREFIXES)
+        if form in (2, 3, 5):
+            scope["names"] = rng.sample((*NAMESPACES, "missing"), rng.randrange(1, 4))
+        if form > 3:
+            scope["prefixes"] = rng.sample(PREFIXES[1:], rng.randrange(1, 4))
+        return scope
+
     def entry(self, valid):
         rng = self.rng
         permissions = rng.choices(ALL_PERMISSIONS, k=rng.choice((1, 1, 2, 3)))
-        entry = {
-            "key": rng.choice(KEYS),
-            "prefix": rng.choice(PREFIXES),
-            "permissions": permissions,
-        }
+        entry = {"key": rng.choice(KEYS), **self.scope(), "permissions": permissions}
         if not valid:
             fault = rng.randrange(4)
             if fault == 0:
                 entry["key"] = rng.choice(BAD_KEYS)
             elif fault == 1:
-                entry["prefix"] = rng.choice(BAD_PREFIXES)
+                bad = rng.choice(BAD_PREFIXES)
+                entry |= rng.choice(
+                    (
+                        {"prefix": bad},
+                        {"prefixes": rng.choice(([], ["t", bad]))},
+                        {"names": rng.choice(([], ["team-a", bad], [""]))},
+                    )
+                )
+                if rng.random() < 0.2:
+                    entry = {field: entry[field] for field in ("key", "permissions")}
             elif fault == 2:
                 entry["permissions"] = rng.choice(([], ["Read"], [*permissions, "delete"], [""]))
         return entry
@@ -443,7 +461,7 @@ def main():
     seed = int(os.environ.get("REEF_ACCESS_SEED", "1"))
     configurations = int(os.environ.get("REEF_ACCESS_CONFIGURATIONS", "400"))
     servers = int(os.environ.get("REEF_ACCESS_SERVERS", "12"))
-    logging.disable(logging.INFO)
+    logging.disable(logging.WARNING)
     generator = Generator(seed)
     cases = []
 

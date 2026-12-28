@@ -162,7 +162,6 @@ def api_examples():
             type=r.headers.get("content-type"),
             excerpt=r.text[:100],
         )
-    # Measure bulk branching without using the database's internal schema.
     from pathlib import Path
 
     def size():

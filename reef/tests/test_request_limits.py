@@ -377,12 +377,12 @@ def test_query_route_rejects_amplified_gzip_bodies_before_parsing(tmp_path, monk
         assert response.status_code == 400 and "arrays and objects" in response.json()["error"]
         huge = b'{"top_k":1,"rank_by":["id","asc"],"pad":"' + b"a" * (5 * 1024**2) + b'"}'
         response = client.post("/v2/namespaces/g/query", content=gzip.compress(huge), headers=gz)
-        assert response.status_code == 400 and "exceeds" in response.json()["error"]
+        assert response.status_code == 413 and "exceeds" in response.json()["error"]
         response = client.post(RECALL.replace("/r/", "/g/"), content=gzip.compress(nested), headers=gz)
         assert response.status_code == 400
         assert not [size for size in parsed if size > 100_000], "amplified body reached json.loads"
         monkeypatch.setenv("REEF_MAX_QUERY_BODY_BYTES", "64")
-        assert client.post("/v2/namespaces/g/query", json=QUERY | {"x": "y" * 100}).status_code == 400
+        assert client.post("/v2/namespaces/g/query", json=QUERY | {"x": "y" * 100}).status_code == 413
         monkeypatch.delenv("REEF_MAX_QUERY_BODY_BYTES")
         assert client.post("/v2/namespaces/g/query", json=QUERY).status_code == 200
         assert api.body_limits(api.V2) == (api.DEFAULT_MAX_WRITE_BODY, None)
