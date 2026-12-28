@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, rmSync, statfsSync } from "node:fs";
 import { dirname } from "node:path";
 import { type DuckDBConnection, DuckDBInstance, DuckDBTypeId, StatementType } from "@duckdb/node-api";
 import { clickhouseToDuckdb, MACROS } from "./dialect.ts";
@@ -43,13 +43,20 @@ export const FAST_PATH_DOUBLES: Record<string, string> = {
 };
 const POINT_TABLES = ["loglane_ai_spans", "loglane_receptor_metrics"] as const;
 export type PointTable = (typeof POINT_TABLES)[number];
+/** What the archive keeps, with the column that holds when a row was received. */
+const RECEIVED = { events: { name: "loglane.events", time: "__ingest_ts" }, loglane_ai_spans: { name: "loglane_ai_spans", time: `"timestamp"` } } as const;
+export type ArchivedTable = keyof typeof RECEIVED;
+export const ARCHIVED_TABLES = Object.keys(RECEIVED) as ArchivedTable[];
+export type RestoredTable = { table: ArchivedTable; rows: number; columns: string[]; files: AsyncIterable<string> };
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const DISK_CHECK_MS = 2_000;
 const POINT_WIDTH = 20;
 const MAX_PENDING_BYTES = 64 * 1024 * 1024;
 const FLUSH_BYTES = 8 * 1024 * 1024;
 
 export type Row = Record<string, unknown>;
 export type QueryResult = { columns: Array<{ name: string; type: string }>; rows: Row[] };
-export type StoreOptions = { path: string; memoryLimit: string; checkpointThreshold: string; threads: number; readers: number; queryTimeoutMs: number };
+export type StoreOptions = { path: string; memoryLimit: string; checkpointThreshold: string; threads: number; readers: number; queryTimeoutMs: number; stagingDir?: string; minFreeBytes?: number };
 export type Point = { indexes?: string[]; blobs?: Array<string | null>; doubles?: number[]; count?: number };
 
 export class QueryError extends Error {
@@ -120,12 +127,18 @@ export class Store {
   private readonly waiting: Record<"lake" | "points", Array<(connection: DuckDBConnection) => void>> = { lake: [], points: [] };
   private readonly instance: DuckDBInstance;
   private readonly writer: DuckDBConnection;
+  private readonly health: DuckDBConnection;
+  private readonly maintenance: DuckDBConnection;
+  private diskCheckedAt = 0;
+  private diskFull = false;
   private readonly options: StoreOptions;
 
-  private constructor(instance: DuckDBInstance, writer: DuckDBConnection, readers: { lake: DuckDBConnection[]; points: DuckDBConnection[] }, options: StoreOptions) {
+  private constructor(instance: DuckDBInstance, writer: DuckDBConnection, others: { lake: DuckDBConnection[]; points: DuckDBConnection[]; health: DuckDBConnection; maintenance: DuckDBConnection }, options: StoreOptions) {
     this.instance = instance;
     this.writer = writer;
-    this.idle = readers;
+    this.idle = { lake: others.lake, points: others.points };
+    this.health = others.health;
+    this.maintenance = others.maintenance;
     this.options = options;
   }
 
@@ -151,12 +164,18 @@ export class Store {
       readers.lake.push(await connect(["SET integer_division = true"]));
       readers.points.push(await connect([]));
     }
+    const others = { ...readers, health: await connect([]), maintenance: await connect([]) };
+    if (options.stagingDir) {
+      rmSync(options.stagingDir, { recursive: true, force: true });
+      await writer.run(`SET allowed_directories = ['${options.stagingDir.replaceAll("'", "''")}/']`);
+    }
     for (const statement of ["SET autoinstall_known_extensions = false", "SET autoload_known_extensions = false", "SET enable_external_access = false", "SET lock_configuration = true"])
       await writer.run(statement);
-    return new Store(instance, writer, readers, options);
+    return new Store(instance, writer, others, options);
   }
 
   insertEvents(json: string): Promise<void> {
+    if (this.outOfSpace()) return Promise.reject(new StoreBusyError("The disk is almost full, so new events are refused"));
     return this.enqueue("events", json);
   }
 
@@ -215,13 +234,13 @@ export class Store {
     return result;
   }
 
-  private async transaction(work: () => Promise<void>): Promise<void> {
-    await this.writer.run("BEGIN");
+  private async transaction(work: () => Promise<void>, connection = this.writer): Promise<void> {
+    await connection.run("BEGIN");
     try {
       await work();
-      await this.writer.run("COMMIT");
+      await connection.run("COMMIT");
     } catch (error) {
-      await this.writer.run("ROLLBACK").catch(() => undefined);
+      await connection.run("ROLLBACK").catch(() => undefined);
       throw error;
     }
   }
@@ -266,26 +285,119 @@ export class Store {
     }
   }
 
-  /** Deletes everything ingested before `before`, a UTC date, and returns how many events went. */
-  async expire(before: string): Promise<number> {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(before)) throw new Error("before must be a date");
+  private freeBytes(): number {
+    if (this.options.path === ":memory:") return Number.POSITIVE_INFINITY;
+    const { bavail, bsize } = statfsSync(dirname(this.options.path));
+    return bavail * bsize;
+  }
+
+  private outOfSpace(): boolean {
+    const now = Date.now();
+    if (now - this.diskCheckedAt >= DISK_CHECK_MS) {
+      const full = this.freeBytes() < (this.options.minFreeBytes ?? 0);
+      if (full !== this.diskFull) console.error(full ? "The disk is almost full. New events are refused until there is space." : "The disk has space again");
+      this.diskFull = full;
+      this.diskCheckedAt = now;
+    }
+    return this.diskFull;
+  }
+
+  /** Fails unless `bytes` more fit on the disk with the reserve left over. */
+  requireSpace(bytes: number): void {
+    if (this.freeBytes() - bytes < (this.options.minFreeBytes ?? 0)) throw new Error("There is not enough disk space");
+  }
+
+  /** How many rows there are of each UTC day that something was received on. */
+  async days(): Promise<Map<string, Record<ArchivedTable, number>>> {
+    const found = new Map<string, Record<ArchivedTable, number>>();
+    for (const table of ARCHIVED_TABLES) {
+      const { name, time } = RECEIVED[table];
+      const { rows } = await this.background(`SELECT CAST(received AS VARCHAR) AS day, n FROM (SELECT CAST(${time} AS DATE) AS received, count(*) AS n FROM ${name} GROUP BY received)`);
+      for (const row of rows) {
+        const counts = found.get(row.day as string) ?? { events: 0, loglane_ai_spans: 0 };
+        counts[table] = row.n as number;
+        found.set(row.day as string, counts);
+      }
+    }
+    return new Map([...found].sort(([a], [b]) => (a < b ? -1 : 1)));
+  }
+
+  /** Writes a day's rows to Parquet files in `dir`, reads them back to compare every row, and returns the columns. */
+  async exportDay(table: ArchivedTable, day: string, rows: number, dir: string): Promise<string[]> {
+    this.requireSpace(rows * 100);
+    mkdirSync(dirname(dir), { recursive: true });
+    const { name } = RECEIVED[table];
+    const columns = await this.columns(table);
+    const list = columns.map(quoteName).join(", ");
+    const source = `SELECT ${list} FROM ${name} WHERE ${this.onDay(table, day)}`;
+    const files = `'${dir}'`;
+    await this.maintenance.run(`COPY (${source}) TO ${files} (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 100000, ROW_GROUP_SIZE_BYTES '16MB', FILE_SIZE_BYTES '16MB')`);
+    const digest = async (from: string) => JSON.stringify((await this.background(`SELECT count(*) AS n, CAST(sum(CAST(hash(e) AS HUGEINT)) AS VARCHAR) AS h FROM (${from}) AS e`)).rows[0]);
+    const written = await digest(`SELECT ${list} FROM read_parquet('${dir}/*.parquet')`);
+    if (written !== (await digest(source)) || JSON.parse(written).n !== rows) throw new Error("the files do not hold the same rows as the table");
+    return columns;
+  }
+
+  /** Adds a day's rows from files, all or nothing. Columns that this version does not have are left out. */
+  async restoreDay(tables: RestoredTable[]): Promise<void> {
+    await this.transaction(async () => {
+      for (const { table, rows, columns, files } of tables) {
+        const known = await this.columns(table);
+        const list = columns.filter((column) => known.includes(column)).map(quoteName).join(", ");
+        let restored = 0;
+        for await (const file of files) restored += Number((await this.maintenance.run(`INSERT INTO ${RECEIVED[table].name} BY NAME SELECT ${list} FROM read_parquet('${file}')`)).rowsChanged);
+        if (restored !== rows) throw new Error(`${table} has ${restored} rows in the archive's files and ${rows} in its manifest`);
+      }
+    }, this.maintenance);
+  }
+
+  /** Deletes a day if it still has the given numbers of rows, and returns how many events went. */
+  deleteDay(day: string, rows: Record<ArchivedTable, number>): Promise<number> {
     return this.write(async () => {
-      const events = await this.writer.run("DELETE FROM loglane.events WHERE __ingest_ts < CAST($1 AS TIMESTAMP)", [before]);
-      for (const table of POINT_TABLES) await this.writer.run(`DELETE FROM ${table} WHERE "timestamp" < CAST($1 AS TIMESTAMP)`, [before]);
-      await this.writer.run("CHECKPOINT");
-      return Number(events.rowsChanged);
+      await this.transaction(async () => {
+        for (const table of ARCHIVED_TABLES) {
+          const { rowsChanged } = await this.writer.run(`DELETE FROM ${RECEIVED[table].name} WHERE ${this.onDay(table, day)}`);
+          if (Number(rowsChanged) !== rows[table]) throw new Error("its rows changed in the meantime");
+        }
+      });
+      return rows.events;
     });
   }
 
+  /** Deletes the old request counts, which are not archived, and gives the freed space back to the file. */
+  async finishExpiry(before: string): Promise<void> {
+    if (!DAY.test(before)) throw new Error("before must be a date");
+    await this.write(() => this.writer.run(`DELETE FROM loglane_receptor_metrics WHERE "timestamp" < TIMESTAMP '${before}'`));
+    await this.health.run("CHECKPOINT").catch((error) => console.log("The event store will be tidied later:", error instanceof Error ? error.message : error));
+  }
+
+  private onDay(table: ArchivedTable, day: string): string {
+    if (!DAY.test(day)) throw new Error("day must be a date");
+    const { time } = RECEIVED[table];
+    return `${time} >= TIMESTAMP '${day}' AND ${time} < TIMESTAMP '${day}' + INTERVAL 1 DAY`;
+  }
+
+  private async columns(table: ArchivedTable): Promise<string[]> {
+    return (await this.maintenance.runAndReadAll(`SELECT * FROM ${RECEIVED[table].name} LIMIT 0`)).columnNames();
+  }
+
+  private async background(sql: string): Promise<{ rows: Row[] }> {
+    const reader = await this.maintenance.runAndReadAll(sql);
+    const types = reader.columnTypes();
+    const names = reader.columnNames();
+    return { rows: reader.getRows().map((values) => Object.fromEntries(names.map((name, i) => [name, toJson(values[i], types[i]?.typeId ?? DuckDBTypeId.ANY)]))) };
+  }
+
+  /** Has a connection of its own, so slow queries cannot make a healthy server look down. */
   async check(): Promise<void> {
-    await this.query("lake", "SELECT 1 AS ok");
+    await this.health.run("SELECT 1");
   }
 
   async close(): Promise<void> {
     while (this.flushing) await this.flushing;
     await this.writes;
     await this.writer.run("CHECKPOINT").catch(() => undefined);
-    for (const connection of [...this.idle.lake, ...this.idle.points, this.writer]) connection.closeSync();
+    for (const connection of [...this.idle.lake, ...this.idle.points, this.health, this.maintenance, this.writer]) connection.closeSync();
     this.instance.closeSync();
   }
 }

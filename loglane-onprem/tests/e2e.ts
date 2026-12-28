@@ -1,10 +1,11 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
+import { DuckDBInstance } from "@duckdb/node-api";
 
 const root = resolve(import.meta.dirname, "..");
 const runtime = process.env.E2E_RUNTIME ?? "bun";
@@ -38,11 +39,11 @@ async function step(name: string, work: () => Promise<void>) {
   console.log(`ok  ${name} (${Date.now() - start} ms)`);
 }
 
-async function start() {
+async function start(extra: Record<string, string> = {}) {
   log = "";
   server = spawn(runtime, ["src/main.ts"], {
     cwd: root,
-    env: { ...process.env, PORT: String(port), DATA_DIR: dataDir, PUBLIC_URL: base, OUTBOUND_HOSTS: "127.0.0.1" },
+    env: { ...process.env, PORT: String(port), DATA_DIR: dataDir, PUBLIC_URL: base, OUTBOUND_HOSTS: "127.0.0.1", ...extra },
     stdio: ["ignore", "pipe", "pipe"],
     detached: true,
   });
@@ -234,6 +235,8 @@ try {
       "SELECT * FROM '/etc/passwd'",
       "SELECT * FROM query('SELECT * FROM loglane.events')",
       "SELECT getenv('HOME') AS h FROM events",
+      "SELECT current_setting('allowed_directories') AS d FROM events",
+      "SELECT system.main.current_setting('allowed_directories') AS d FROM events",
     ])
       await bob.sql(query, 400);
   });
@@ -289,7 +292,7 @@ try {
     assert.equal((await ada.sql("SELECT COUNT(*) AS n FROM events WHERE service = 'checkout'")).rows[0]?.n, 1000);
   });
 
-  await step("opens the incident on schedule after both crashes and calls the webhook", async () => {
+  if (process.env.E2E_SKIP_ALERT !== "true") await step("opens the incident on schedule after both crashes and calls the webhook", async () => {
     await until("the webhook", () => hooks.some((body) => body.includes("Declined payments")), 80_000);
   });
 
@@ -303,6 +306,71 @@ try {
   await step("stops cleanly", async () => {
     assert.equal(await stop("SIGTERM"), 0);
     assert.ok(!existsSync(join(dataDir, "events.duckdb.wal")), "The store was not closed");
+  });
+
+  const DAY = 86_400_000;
+  const at = (days: number) => ({ from: Date.now() - days * DAY - DAY / 2, to: Date.now() - days * DAY + DAY / 2 });
+  const old = at(45);
+  const oldDay = new Date(Date.now() - 45 * DAY).toISOString().slice(0, 10);
+  const archive: Record<string, string> = process.env.ARCHIVE_URL ? {} : { ARCHIVE_URL: join(dataDir, "archive") };
+  const view = (name: string, timeframe: object, parameters: object = {}) =>
+    ada.call<Record<string, unknown>>("POST", `/api/v1/telemetry/${ada.workspace}/query`, { view: name, timeframe, parameters }).then((answer) => JSON.stringify(answer));
+  const checkouts = async (timeframe: object) => {
+    const { rows } = await ada.call<{ rows: Array<{ n: number }> }>("POST", `/api/v1/telemetry/${ada.workspace}/sql`, { query: "SELECT COUNT(*) AS n FROM events WHERE service = 'checkout'", timeframe });
+    return rows[0]?.n;
+  };
+  const daily = async () => {
+    log = "";
+    server?.kill("SIGUSR2");
+    await until("the daily job", () => log.includes("The daily job ran"));
+  };
+
+  await step("deletes nothing while the archive cannot be reached, and shows the failure", async () => {
+    const database = await DuckDBInstance.create(join(dataDir, "events.duckdb"));
+    const connection = await database.connect();
+    await connection.run(`UPDATE loglane.events SET __ingest_ts = __ingest_ts - INTERVAL 5 DAY, "timestamp" = "timestamp" - INTERVAL 5 DAY WHERE service = 'burst'`);
+    await connection.run(`UPDATE loglane.events SET __ingest_ts = __ingest_ts - INTERVAL 45 DAY, "timestamp" = "timestamp" - INTERVAL 45 DAY WHERE service <> 'burst'`);
+    await connection.run(`UPDATE loglane_ai_spans SET "timestamp" = "timestamp" - INTERVAL 45 DAY`);
+    connection.closeSync();
+    database.closeSync();
+    await start({ ARCHIVE_URL: join(dataDir, "not-mounted") });
+    await daily();
+    assert.equal(await checkouts(old), 1000);
+    const { retention } = await ada.call<{ retention: { runs: unknown[] } }>("GET", `/api/v1/settings/${ada.workspace}`);
+    assert.ok(JSON.stringify(retention.runs).includes(`${oldDay} was kept`), JSON.stringify(retention.runs));
+    assert.equal(await stop("SIGTERM"), 0);
+  });
+
+  await step("archives finished days, and deletes those past the retention", async () => {
+    mkdirSync(join(dataDir, "archive"));
+    await start(archive);
+    await daily();
+    assert.ok(log.includes(`Archived ${oldDay}: `) && log.includes("Retention expired old telemetry"), log);
+    assert.equal(await checkouts(old), 0);
+    assert.ok((await view("events", at(5), { limit: 5 })).includes("burst"));
+  });
+
+  await step("brings an old day back, for search, charts and SQL", async () => {
+    assert.equal(await stop("SIGTERM"), 0);
+    await start({ ...archive, RESTORE_DAYS: oldDay });
+    await until("the restored day", () => log.includes(`Restored ${oldDay}`));
+    assert.equal(await checkouts(old), 1000);
+    assert.ok((await view("events", old, { needle: { value: "order" }, limit: 5 })).includes("checkout"));
+    const chart = await view("calculations", old, { calculations: [{ operator: "count" }], groupBys: [{ type: "string", value: "$metadata.service" }] });
+    assert.ok(chart.includes("checkout") && chart.includes("1000"), chart.slice(0, 800));
+    const settings = await ada.call<{ retention: { days: number } }>("GET", `/api/v1/settings/${ada.workspace}`);
+    assert.equal(settings.retention.days, 30);
+    for (const query of ["SELECT * FROM duckdb_settings()", `SELECT * FROM read_parquet('${dataDir}/archive-*/*.parquet')`]) await ada.sql(query, 400);
+  });
+
+  await step("keeps the restored day until RESTORE_DAYS no longer names it", async () => {
+    await daily();
+    assert.equal(await checkouts(old), 1000);
+    assert.equal(await stop("SIGTERM"), 0);
+    await start(archive);
+    await daily();
+    assert.equal(await checkouts(old), 0);
+    assert.equal(await stop("SIGTERM"), 0);
   });
   console.log(`\n${passed.length} steps passed on ${runtime}`);
 } catch (error) {

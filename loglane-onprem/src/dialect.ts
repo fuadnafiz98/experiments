@@ -14,6 +14,7 @@ export const MACROS = [
   "startsWith(s, p) AS starts_with(s, p)",
   "endsWith(s, p) AS ends_with(s, p)",
   "countIf(c) AS count(*) FILTER (WHERE c)",
+  "current_setting(name) AS error('Settings cannot be read')",
   "sumIf(x, c) AS coalesce(sum(x) FILTER (WHERE c), 0)",
 ];
 

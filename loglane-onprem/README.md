@@ -61,6 +61,12 @@ Copy `.env.example` to `.env`.
 | `PUBLIC_URL` | `http://localhost:8080` | The address people open. Must match exactly |
 | `TRUST_PROXY` | `false` | Set to `true` only behind a proxy that sets `X-Forwarded-For`. The last entry is used for rate limits. Without it, all clients share one limit |
 | `RETENTION_DAYS` | `30` | Events older than this are deleted daily at 04:17 UTC |
+| `ARCHIVE_URL` | none | Where finished days are copied: a bucket such as `s3://logs/loglane`, or a folder such as `/archive` that is mounted into the container. See [Archive](#archive) |
+| `ARCHIVE_S3_ENDPOINT` | AWS | The address of another S3-type server, such as `https://minio.example.com` |
+| `ARCHIVE_S3_REGION` | `us-east-1` | The bucket's region |
+| `ARCHIVE_ACCESS_KEY_ID`, `ARCHIVE_SECRET_ACCESS_KEY` | none | Needed for a bucket. The key must be able to read, write and list the bucket |
+| `RESTORE_DAYS` | none | Archived days to bring back, for example `2026-10-01..2026-10-03, 2026-11-05` |
+| `MIN_FREE_DISK` | `1GB` | With less free space than this, new events are refused with status 503 so that senders can retry, and the rest keeps working |
 | `LOGLANE_SESSION_SECRET` | none | Encrypts stored webhook addresses and share tokens. If unset, Loglane keeps a key in `/data`. Choose before first use and do not change it |
 | `SMTP_URL`, `EMAIL_FROM` | none | Set both to send email, for example `smtp://user:password@mail.example.com:587` |
 | `OUTBOUND_HOSTS` | not set | Comma-separated hosts that webhooks and sign-in providers may reach. An empty value allows none. If not set, any host is allowed except this machine and link-local addresses |
@@ -84,7 +90,7 @@ Measured in the container with 2 CPUs and 1 million events already stored, for 2
 
 Nothing was killed and no request failed. These are short runs, so start with a 384 MB request and a 1 GB limit, and measure with your own data before lowering them. The image is 136 MB to download. It has no shell; use `docker exec <container> bun -e '...'` to look inside.
 
-A million small events take about 95 MB of disk, an eighth of their JSON. Sorting them or using stronger compression did not make them smaller, so `RETENTION_DAYS` is what decides the disk size.
+A million small events take about 95 MB of disk, an eighth of their JSON. Sorting them or using stronger compression did not make them smaller, so `RETENTION_DAYS` is what decides the disk size. The same events take about 22 MB in the archive.
 
 ### Speed
 
@@ -102,6 +108,33 @@ Measured without Docker, with the server pinned to 2 cores and 1 million events 
 | Chart | 0.2 s | 0.17 s | 0.17 s |
 
 These settings were also tried and are not worth changing: Bun's `--smol`, a bundled launcher, fewer malloc arenas, more DuckDB threads than cores, DuckDB's allocator options, and a 128 MB `DUCKDB_MEMORY_LIMIT`, which saves about 20 to 60 MB and makes heavy queries fail or wait. Larger requests cost less per event. OpenTelemetry sends logs every second by default; `OTEL_BLRP_SCHEDULE_DELAY=5000` in a service makes that every five seconds.
+
+## Archive
+
+With `ARCHIVE_URL` set, the daily job copies every finished day (in UTC, by the time events were received) to a bucket or folder as compressed Parquet files. So the archive is also a copy of your events outside this server, at most about a day behind.
+
+- **Copy.** The files are read back and compared with the stored rows before they are uploaded. A `manifest.json` with the size and SHA-256 of each file is written last, so a day without one does not count as archived.
+- **Delete.** After `RETENTION_DAYS`, a day is deleted here only if its manifest and all its files are in the archive with the same number of rows. If the archive cannot be reached, nothing is deleted, the log says why, and the retention run in Settings shows as failed. The disk then keeps growing until the archive is back.
+- **Bring back.** Set `RESTORE_DAYS` and restart. The days load in the background while Loglane works, and the log says `Restored 2026-10-01`. They appear in search, charts and SQL at their original dates and are not deleted while `RESTORE_DAYS` names them. Remove the setting and restart to let the next daily job delete them again.
+
+To archive now instead of at 04:17 UTC, send the server `SIGUSR2`: `docker compose kill -s SIGUSR2 loglane`. This also deletes what is past the retention.
+
+For a folder, mount it and let user 10001 write to it:
+
+```yaml
+services:
+  loglane:
+    environment:
+      ARCHIVE_URL: /archive
+    volumes:
+      - /mnt/backup/loglane:/archive
+```
+
+Nothing is ever deleted from the archive. Use the bucket's own lifecycle rules for that. The files are not encrypted by Loglane, so restrict who can read them. Any tool that reads Parquet can open them.
+
+Loglane shows at most 90 days at once, but can look at any 90 days. The text of AI prompts and replies is stored apart from events and is not archived, so restored AI traces come back without it. Accounts, dashboards and alerts are not in the archive either; see [Back up](#back-up).
+
+On 2 CPUs with the default memory limit, a day of 4 million small events became 107 MB, took 10 seconds to archive and 11 seconds to bring back, and new events kept arriving. Bucket and server were on the same machine.
 
 ## How it works
 
@@ -123,7 +156,7 @@ flowchart LR
 | Rate limits | Counters in the worker's memory |
 | Web worker and its assets | One saved page and compressed files, sent by the launcher |
 | Email Service | SMTP |
-| Retention jobs | A daily job in the launcher |
+| Retention jobs | A daily job in the launcher, which also archives |
 
 Event writes are acknowledged after DuckDB commits them. Request counts for the ingestion statistics are written once a second, so a crash can lose the last second of them.
 
@@ -131,7 +164,7 @@ Loglane renders every page in the browser, so its web server sends the same page
 
 ## Back up
 
-Stop the container and copy the whole `/data` volume. `events.duckdb` holds events and `state/` holds accounts, dashboards and alerts.
+Stop the container and copy the whole `/data` volume. `events.duckdb` holds events and `state/` holds accounts, dashboards, alerts and AI prompt text. The archive holds events only.
 
 ## Update Loglane
 
@@ -142,13 +175,14 @@ bun run build && bun run typecheck && bun run test && bun run test:e2e
 E2E_RUNTIME=node bun run test:e2e
 ```
 
-The end-to-end test signs up, sends logs and traces, queries them, checks that workspaces are separate, kills the server during ingest, crashes `workerd`, and waits for an alert to arrive.
+The end-to-end test signs up, sends logs and traces, queries them, checks that workspaces are separate, kills the server during ingest, crashes `workerd`, waits for an alert to arrive, and archives, deletes and restores a day. It archives to a folder unless the `ARCHIVE_` settings name a bucket. The unit tests also kill the process at every read and write of the archive and check that no event is lost.
 
 ## Limits
 
 - **One replica.** There is no failover. Never run two containers on one volume.
 - **Miniflare is a development tool, and this version is a beta.** Keep the server on an internal network.
 - **Open sign-up.** Anyone who can reach the server can create an account.
+- **Text search reads every event in the period.** Searching a million small events takes about 0.4 seconds, and a query is stopped after 25 seconds. We estimate that searching 30 days at once works up to about 1 GB of logs a day. With more, search shorter periods.
 - **Queues are in memory.** A crash can lose a queued alert check or audit event. Alert schedules survive and the next check runs on time.
 - **No OTLP over gRPC.** Use HTTP, or an OpenTelemetry Collector to convert.
 - **Percentiles of sampled events are not weighted in quick charts.** Counts are. If your clients sample and send the rate, percentiles can differ from Cloudflare's.

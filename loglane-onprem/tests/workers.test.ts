@@ -38,6 +38,28 @@ test("starts a new group once one is large, and after one has gone", async () =>
   expect(calls.map(({ lines }) => lines.length)).toEqual([1, 1, 1]);
 });
 
+test("does not wait for a request that ended before it sent its group", async () => {
+  const { calls, store } = recorder(() => ({ failed: [] }));
+  const realTimeout = globalThis.setTimeout;
+  const realNow = Date.now;
+  const send = eventSender();
+  const write = pointWriter("numbers", { delayMs: 5, merge: true });
+  try {
+    globalThis.setTimeout = (() => 0) as unknown as typeof setTimeout;
+    void send(store, context, ["lost"]);
+    write(store, context, { doubles: [1] });
+    globalThis.setTimeout = realTimeout;
+    Date.now = () => realNow() + 3_000;
+    await send(store, context, ["next"]);
+    write(store, context, { doubles: [1] });
+    await Bun.sleep(30);
+  } finally {
+    globalThis.setTimeout = realTimeout;
+    Date.now = realNow;
+  }
+  expect(calls).toEqual([{ path: "/events", lines: ['["next"]'] }, { path: "/points/numbers", lines: ['[{"doubles":[1],"count":2}]'] }]);
+});
+
 test("merges equal points when asked to, and never otherwise", async () => {
   for (const merge of [true, false]) {
     const { calls, store } = recorder(() => ({}));

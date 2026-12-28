@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Store } from "../src/store.ts";
 
 let store: Store;
@@ -54,11 +57,21 @@ test("stops a query that takes too long, and the connection still works", async 
   await Promise.all([1, 2, 3, 4].map(async () => expect((await store.queryLake("SELECT 1 AS n")).rows).toEqual([{ n: 1 }])));
 });
 
-test("deletes what was ingested before a date", async () => {
-  await insert(event(), event());
-  expect(await store.expire("2020-01-01")).toBe(0);
-  expect(await store.expire("2999-01-01")).toBe(2);
-  expect(store.expire("'; DROP TABLE x")).rejects.toThrow("must be a date");
+test("answers the health check while slow queries hold every reader", async () => {
+  const slow = [1, 2].map(() => store.queryLake("SELECT count(*) FROM range(100000000) a, range(100000) b WHERE a.range * b.range % 7 = 1").catch(() => "stopped"));
+  const start = Date.now();
+  await store.check();
+  expect(Date.now() - start).toBeLessThan(500);
+  expect(await Promise.all(slow)).toEqual(["stopped", "stopped"]);
+});
+
+test("refuses events when the disk is almost full, and still answers queries", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "loglane-full-"));
+  const full = await Store.open({ ...options, path: join(dir, "events.duckdb"), minFreeBytes: Number.MAX_SAFE_INTEGER });
+  expect(full.insertEvents(JSON.stringify([event()]))).rejects.toThrow("almost full");
+  expect((await full.queryLake("SELECT count(*) AS n FROM loglane.events")).rows).toEqual([{ n: 0 }]);
+  await full.close();
+  rmSync(dir, { recursive: true });
 });
 
 test("writes an event sent the moment the last one was acknowledged", async () => {

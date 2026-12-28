@@ -1,4 +1,5 @@
 import { type Request, Response } from "miniflare";
+import type { Archive } from "./archive.ts";
 import { type Point, type Store, StoreBusyError } from "./store.ts";
 
 export type Email = { from: string | { email: string; name?: string }; to: string | string[]; subject: string; text?: string; html?: string };
@@ -7,7 +8,7 @@ export type SendEmail = (message: Email) => Promise<void>;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 /** What the STORE binding of the wrapped workers calls: writes, retention, email and the health check. Events come as one JSON array per line, and the answer names the lines that failed. */
-export function storeService(store: Store, sendEmail: SendEmail | null) {
+export function storeService(store: Store, archive: Archive, sendEmail: SendEmail | null) {
   return async (request: Request): Promise<Response> => {
     const { pathname } = new URL(request.url);
     try {
@@ -25,7 +26,8 @@ export function storeService(store: Store, sendEmail: SendEmail | null) {
       }
       if (pathname === "/expire") {
         const { before } = (await request.json()) as { before: string };
-        return json({ tables: [{ key: "telemetry", ok: true, deletedRows: await store.expire(before) }] });
+        const { deleted, errors } = await archive.expire(before);
+        return json({ tables: [{ key: "telemetry", ok: !errors.length, deletedRows: deleted, ...(errors.length ? { error: `Deleted ${deleted} rows. ${errors.slice(0, 5).join(". ")}` } : {}) }] });
       }
       if (pathname === "/email" && sendEmail) {
         await sendEmail((await request.json()) as Email);

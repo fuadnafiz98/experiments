@@ -37,3 +37,13 @@ test("waits for the next 04:17 UTC", () => {
   expect(untilDaily(new Date("2026-12-28T04:16:00Z"))).toBe(60_000);
   expect(untilDaily(new Date("2026-12-28T04:17:00Z"))).toBe(24 * 60 * 60 * 1000);
 });
+
+test("takes a folder or a bucket for the archive, and refuses half a setup", () => {
+  const keys = { ARCHIVE_ACCESS_KEY_ID: "a", ARCHIVE_SECRET_ACCESS_KEY: "b" };
+  expect(loadConfig({}).archive).toBeNull();
+  expect(loadConfig({ ARCHIVE_URL: "/archive", RESTORE_DAYS: "2026-01-01" }).restoreDays).toEqual(["2026-01-01"]);
+  expect(loadConfig({ ARCHIVE_URL: "s3://logs/loglane/", ...keys, ARCHIVE_S3_ENDPOINT: "http://minio:9000" }).archive).not.toBeNull();
+  for (const env of [{ ARCHIVE_URL: "s3://logs" }, { ARCHIVE_URL: "archive" }, { ARCHIVE_URL: "https://x.test", ...keys }, { ARCHIVE_URL: "s3://logs", ...keys, ARCHIVE_S3_ENDPOINT: "minio:9000" }, { RESTORE_DAYS: "2026-01-01" }, { MIN_FREE_DISK: "1" }])
+    expect(() => loadConfig(env)).toThrow();
+  expect(loadConfig({ MIN_FREE_DISK: "512MiB" }).store.minFreeBytes).toBe(536_870_912);
+});

@@ -37,6 +37,9 @@ spec:
             - { name: PUBLIC_URL, value: "https://loglane.example.com" }
             - { name: TRUST_PROXY, value: "true" }
             - { name: RETENTION_DAYS, value: "30" }
+            - { name: ARCHIVE_URL, value: "" }
+            - { name: ARCHIVE_S3_ENDPOINT, value: "" }
+            - { name: RESTORE_DAYS, value: "" }
           envFrom:
             - secretRef: { name: loglane, optional: true }
           ports:
