@@ -1,0 +1,23 @@
+name: loglane
+services:
+  loglane:
+    build: .
+    image: loglane-onprem
+    restart: unless-stopped
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:8080:8080"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - data:/data
+    tmpfs:
+      - /tmp
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1536m
+    cpus: 2
+    stop_grace_period: 30s
+volumes:
+  data:
