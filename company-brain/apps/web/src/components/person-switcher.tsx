@@ -15,7 +15,6 @@ import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@wo
 import { count, initials, setActingPerson, useActingPerson } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
 
-/* The NavUser composition from the design system, used to choose who the brain answers for. */
 export function PersonSwitcher() {
   const { people, me } = useBrain()
   const person = useActingPerson()

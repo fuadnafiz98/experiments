@@ -1,12 +1,3 @@
-# People profiles for "Ask the experts".
-#
-# Each person gets a mind: their own small LanceDB table with their notes and every
-# passage from the corpus that names them. Three company-wide indexes (content and
-# themes, people and bios, work history) are searched first to pick whose minds to read.
-#
-# - department: the dataset a person's own notes belong to. Notes follow the same read
-#   permissions as that department's documents.
-# - Profiles and work history are company-wide, like an internal staff directory.
 people:
   - slug: sofia-marchetti
     name: Sofia Marchetti

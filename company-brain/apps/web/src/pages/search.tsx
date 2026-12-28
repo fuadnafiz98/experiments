@@ -194,7 +194,6 @@ export function SearchPage() {
                   )}
                 </CardContent>
               </Card>
-              {/* Departments that found something first; empty ones collapse to one line each. */}
               {[...blocks.filter((b) => !isEmpty(b)), ...blocks.filter(isEmpty)].map((block, i) => (
                 <ResultBlock key={`${block.dataset_name ?? ""}-${i}`} block={block} index={i} />
               ))}

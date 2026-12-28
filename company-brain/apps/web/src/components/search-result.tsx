@@ -18,12 +18,6 @@ import { CitedText, DeptDot } from "@/components/brain-ui"
 import { count, datasetTitle } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
 
-/*
-  cognee returns a different shape for every search type: an answer string, a prompt with its
-  context, chunk records, Cypher rows or a Markdown report. This turns each into something a
-  person can read, and keeps the raw output one click away.
-*/
-
 export type Block = {
   dataset_name?: string
   dataset_id?: string
@@ -44,9 +38,6 @@ type Readable =
   | { kind: "rows"; columns: string[]; rows: string[][] }
   | { kind: "raw" }
 
-/* ------------------------------------------------------------------ parsing */
-
-// A node name in a triplet: a passage title ("# Title... [words]"), a word list ("[a, b]") or one token.
 const NAME = String.raw`(#[^\n]*?\]|\[[^\]\n]*\]|[^\s()]+)`
 const TRIPLET = new RegExp(
   String.raw`${NAME}\s+--\[([^\]\n]+)\]-->\s+${NAME}(?:[ \t]+\(((?:[^()\n]|\([^()\n]*\))*)\))?`,
@@ -76,7 +67,6 @@ function factsIn(text: string): { facts: Fact[]; rest: string } {
   const rest = text.replace(TRIPLET, (_m, s: string, r: string, o: string, note?: string) => {
     const fact = { subject: readableName(s), relation: r.replace(/_/g, " "), object: readableName(o), note: "" }
     const cleaned = (note ?? "").replace(/^Document chunk mentions [^:]+:\s*/, "").trim()
-    // "nv-7a is a alloy." only restates the row above it.
     const restates = words(cleaned) === words(`${s} ${r} ${o}`) || words(cleaned) === words(fact.subject)
     fact.note = restates ? "" : cleaned
     const key = `${fact.subject}|${fact.relation}|${fact.object}`
@@ -89,7 +79,6 @@ function factsIn(text: string): { facts: Fact[]; rest: string } {
   return { facts, rest }
 }
 
-/* Drop repeated "ANSWER:" labels and sentences the model said twice. */
 function cleanProse(text: string) {
   const lines = text
     .replace(/^\s*(?:answer\s*:\s*)+/gim, "")
@@ -116,7 +105,6 @@ function cleanProse(text: string) {
   return out.join("\n").trim()
 }
 
-/* A passage's own heading becomes its title, so it is not shown twice. */
 function splitHeading(text: string, fallback: string) {
   const body = text.trim()
   const heading = body.match(/^#{1,3}\s+(.+)$/m)
@@ -124,7 +112,6 @@ function splitHeading(text: string, fallback: string) {
   return { title: fallback, text: body }
 }
 
-/* Plain lines ("person: marco_ruiz") stay on their own lines instead of running into one paragraph. */
 function keepLines(text: string) {
   if (/\n\s*\n/.test(text)) return text
   return text.replace(/\n(?!\s*(?:[-*+]|\d+[.)])\s)/g, "\n\n")
@@ -150,7 +137,6 @@ function parseString(raw: string): Readable {
   }
 
   if (question) {
-    // RAG and temporal context: the passages sit in backticks after the word "context".
     const body = text.match(/context[^`]*?:\s*`([\s\S]*)`\s*$/i)?.[1] ?? text.split("\n").slice(1).join("\n")
     const passages = body
       .replace(/^##\s+Relevant passages\s*$/gm, "")
@@ -204,8 +190,6 @@ function parse(inner: unknown): Readable {
   return { kind: "raw" }
 }
 
-/* ------------------------------------------------------------------ views */
-
 function FactRow({ fact }: { fact: Fact }) {
   return (
     <li className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0">
@@ -244,7 +228,6 @@ function Facts({ facts }: { facts: Fact[] }) {
   )
 }
 
-/* Long passages show their first lines and fade out; the rest opens in place. */
 function Clamped({ text }: { text: string }) {
   const ref = React.useRef<HTMLDivElement>(null)
   const [open, setOpen] = React.useState(false)
@@ -464,10 +447,6 @@ export function ResultBlock({ block, index }: { block: Block; index: number }) {
   )
 }
 
-/*
-  What an agent step got back from its tool: numbered passages ("[3] (quality/ncr-0457)" and the
-  text), timeline facts, and graph facts. Shown as cards and fact rows instead of the raw prompt text.
-*/
 export function ToolPreview({ text }: { text: string }) {
   const { datasets } = useBrain()
   const [passagesText, ...graphParts] = text.split(/\n?Graph facts from [^:\n]+:\n/)

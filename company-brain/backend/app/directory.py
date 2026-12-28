@@ -105,7 +105,6 @@ class Directory:
         self._lock = asyncio.Lock()
         self._users: dict[str, User] = {}
 
-    # ------------------------------------------------------------ persistence
 
     @property
     def path(self):
@@ -138,7 +137,6 @@ class Directory:
     def access_map(self) -> dict[str, Any]:
         return yaml.safe_load((settings.corpus_dir / "access.yaml").read_text())
 
-    # -------------------------------------------------------------- bootstrap
 
     async def bootstrap(self, log=print) -> None:
         """Create the admin, tenant, roles and people in cognee from access.yaml."""
@@ -178,7 +176,6 @@ class Directory:
             self._users.clear()
             self.save()
 
-    # ------------------------------------------------------------------ users
 
     async def user(self, person_id: str) -> User:
         """The cognee user for a person id, or the administrator for 'admin'."""
@@ -198,7 +195,6 @@ class Directory:
     async def admin(self) -> User:
         return await self.user(ADMIN_ID)
 
-    # ------------------------------------------------------------ permissions
 
     async def readable(self, person_id: str) -> list[Dataset]:
         """Datasets cognee lets this person read, through roles or direct grants."""

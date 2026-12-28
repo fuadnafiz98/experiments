@@ -143,7 +143,6 @@ def test_experts_find_people_and_respect_access(client):
     jonas = client.post("/api/minds/search", headers={"x-person": "jonas.brandt"}, json={"question": question}).json()
     readable = set(jonas["readable"])
     assert len(jonas["legs"]) == 3 and jonas["fanout"]
-    # Every passage Jonas gets is from a department he can read; the rest are only counted.
     assert all(p["dataset"] in readable for f in jonas["fanout"] for p in f["passages"])
     assert all(p["dataset"] in readable for p in jonas["passages"])
     assert all(w["dataset"] not in readable for f in jonas["fanout"] for w in f["withheld"])
@@ -160,13 +159,11 @@ def test_deleting_a_mind_needs_the_person_or_an_executive(client):
     assert r["index_rows_removed"] > 0
     stats = client.get("/api/minds").json()
     assert "marco-ruiz" not in [m["slug"] for m in stats["minds"]]
-    # His own note must be gone from disk too, including older table versions.
     note = b"Pores on the fracture surface point to the melt"
     store = Path(os.environ["BRAIN_DATA_DIR"]) / "minds"
     assert not [p for p in store.rglob("*") if p.is_file() and note in p.read_bytes()]
     assert client.delete("/api/minds/marco-ruiz", headers={"x-person": "sofia.marchetti"}).status_code == 404
 
-    # A rebuild leaves him out until an executive restores him.
     assert wait(client, client.post("/api/minds/build").json())["status"] == "done"
     stats = client.get("/api/minds", headers={"x-person": "sofia.marchetti"}).json()
     assert "marco-ruiz" not in [m["slug"] for m in stats["minds"]]
@@ -195,7 +192,6 @@ def test_expert_search_finds_the_expected_people(client):
         return r.json()
 
     report = mind_eval.evaluate(ask, mind_eval.load_questions())
-    # Floors recorded with the offline stand-in; a real embedding model should do better.
     assert report["found_top4"] >= 0.9, report["misses"]
     assert report["found_first"] >= 0.75
     assert report["declined"].split(" of ")[0] == report["declined"].split(" of ")[1]
@@ -226,7 +222,6 @@ def test_expert_search_never_shows_unreadable_departments(client):
         for person in people:
             r = client.post("/api/minds/search", headers={"x-person": person}, json={"question": question}).json()
             dump = json.dumps(r)
-            # Withheld totals name unreadable departments on purpose; everything else must not.
             shown = {**r, "fanout": [{**f, "withheld": []} for f in r["fanout"]]}
             for key, value in _strings(shown):
                 if key == "dataset":

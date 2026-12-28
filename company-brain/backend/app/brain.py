@@ -94,7 +94,6 @@ class Brain:
         await setup()
         directory.load()
 
-    # ------------------------------------------------------------- ingestion
 
     async def _add_and_cognify(self, job: Job, dataset: str, sources: list[str | Path], *, step_add: str, step_graph: str) -> None:
         admin = await directory.admin()
@@ -172,7 +171,6 @@ class Brain:
         else:
             job.done("timeline", "Skipped", status="skipped")
 
-    # ------------------------------------------------------------- documents
 
     async def documents(self, dataset: str) -> list[dict]:
         if dataset in self._doc_cache:
@@ -225,7 +223,6 @@ class Brain:
             return [d for d in await cognee.datasets.list_datasets(user=admin)]
         return await directory.readable(person)
 
-    # --------------------------------------------------------------- search
 
     async def search(self, person: str, query: str, search_type: str, datasets: list[str] | None = None,
                      top_k: int = 10, only_context: bool = False, session_id: str | None = None) -> dict:
@@ -249,7 +246,7 @@ class Brain:
                     only_context=only_context,
                     session_id=session_id or f"lab-{int(time.time() * 1000)}",
                 )
-            except Exception as exc:  # show cognee's own message in the search lab
+            except Exception as exc:
                 error = f"{type(exc).__name__}: {exc}"
         audit.record(person, "search", search_type=search_type, query=query,
                      datasets=[d for d in wanted if d in allowed], denied=denied)
@@ -347,7 +344,6 @@ class Brain:
                 found.append({"dataset": info.name, "title": info.title, "matching_terms": len(hits)})
         return sorted(found, key=lambda f: -f["matching_terms"])
 
-    # ---------------------------------------------------------------- graph
 
     async def graph(self, person: str, datasets: list[str] | None = None, kinds: set[str] | None = None, limit: int = 600) -> dict:
         user = await directory.user(person)
@@ -397,7 +393,6 @@ class Brain:
             "errors": errors,
         }
 
-    # --------------------------------------------------------------- memory
 
     def memory_dataset(self, person: str) -> str:
         return f"memory_{slug(person)}"
@@ -457,7 +452,6 @@ class Brain:
         audit.record(person, "improve", datasets=[name], sessions=session_ids)
         return {"dataset": name, "result": _clean(result)}
 
-    # ---------------------------------------------------------------- status
 
     async def stats(self) -> dict:
         out = {}

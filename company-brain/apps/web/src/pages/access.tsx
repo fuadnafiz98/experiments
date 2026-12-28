@@ -40,16 +40,11 @@ const actions: Record<string, string> = {
   remember: "Saved to memory",
 }
 
-/*
-  Department column header. The dot sits on the first text line so every dot shares one row however
-  many lines the name takes; names wrap between words only, so a column grows to its longest word.
-*/
 function DeptHead({ name, title }: { name: string; title: string }) {
   return (
     <TableHead className="h-auto w-24 min-w-20 px-2 py-2 align-top text-xs leading-snug whitespace-normal">
       <span className="flex items-start gap-1.5" title={title}>
         <DeptDot name={name} className="mt-[0.3em]" />
-        {/* Break inside a word only for one too long for a column, like a German compound. */}
         <span className={`line-clamp-3 ${title.split(/\s+/).some((w) => w.length > 16) ? "max-w-32 [overflow-wrap:anywhere]" : ""}`}>
           {title}
         </span>

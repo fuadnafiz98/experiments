@@ -53,8 +53,6 @@ class Settings:
     agent_max_steps: int = int(os.environ.get("AGENT_MAX_STEPS", "4"))
     web_dist: Path = ROOT / "apps" / "web" / "dist"
     root: Path = ROOT
-    # Ask the experts: one LanceDB table per person. A folder by default; an s3:// URI
-    # (S3, MinIO, R2) keeps the minds on object storage instead.
     minds_uri_env: str = os.environ.get("MINDS_URI", "")
     minds_cache_size: int = int(os.environ.get("MINDS_CACHE_SIZE", "64"))
     minds_embedding_model: str = os.environ.get("MINDS_EMBEDDING_MODEL", os.environ.get("EMBEDDING_MODEL", "nomic-embed-text:latest"))
@@ -78,34 +76,25 @@ def apply_environment() -> None:
     s = settings
     s.data_dir.mkdir(parents=True, exist_ok=True)
     env = {
-        # Chat model through litellm's native Ollama chat provider.
         "LLM_PROVIDER": "ollama",
         "LLM_MODEL": f"ollama_chat/{s.chat_model}",
         "LLM_ENDPOINT": s.ollama_url,
         "LLM_API_KEY": "ollama",
         "LLM_MAX_COMPLETION_TOKENS": "4096",
-        # Embeddings through Ollama's embed endpoint.
         "EMBEDDING_PROVIDER": "ollama",
         "EMBEDDING_MODEL": s.embedding_model,
         "EMBEDDING_ENDPOINT": f"{s.ollama_url}/api/embed",
         "EMBEDDING_DIMENSIONS": str(s.embedding_dimensions),
         "HUGGINGFACE_TOKENIZER": s.embedding_tokenizer,
-        # Local stores. LanceDB and Ladybug are cognee's defaults; stated here so the
-        # choice is visible. With access control on, every dataset gets its own
-        # LanceDB and Ladybug database files.
         "VECTOR_DB_PROVIDER": "lancedb",
         "GRAPH_DATABASE_PROVIDER": "ladybug",
-        # One process owns each Ladybug file. In cognee's subprocess mode an idle worker can keep a
-        # dataset's file lock, and Cypher search then fails with "Could not set lock on file".
         "GRAPH_DATABASE_SUBPROCESS_ENABLED": "false",
         "DB_PROVIDER": "sqlite",
         "DATA_ROOT_DIRECTORY": str(s.data_dir / "cognee-data"),
         "SYSTEM_ROOT_DIRECTORY": str(s.data_dir / "cognee-system"),
-        # Permissions: one tenant, roles, per-dataset read grants.
         "ENABLE_BACKEND_ACCESS_CONTROL": "true",
         "REQUIRE_AUTHENTICATION": "false",
         "ALLOW_CYPHER_QUERY": "true" if s.allow_cypher else "false",
-        # Keep everything on this machine.
         "TELEMETRY_DISABLED": "1",
         "GRAPHITI_TELEMETRY_ENABLED": "false",
         "POSTHOG_DISABLED": "1",
@@ -115,7 +104,6 @@ def apply_environment() -> None:
     }
     for key, value in env.items():
         os.environ.setdefault(key, value)
-    # Leftover cloud credentials make cognee read inputs through S3.
     if not _bool("BRAIN_USE_S3", False):
         os.environ.pop("AWS_ACCESS_KEY_ID", None)
         os.environ.pop("AWS_SECRET_ACCESS_KEY", None)

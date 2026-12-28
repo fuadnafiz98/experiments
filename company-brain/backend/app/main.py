@@ -42,7 +42,7 @@ async def lifespan(_: FastAPI):
     await brain.start()
     try:
         await minds.warm_meta()
-    except Exception as error:  # the expert index can be rebuilt from the interface
+    except Exception as error:
         print(f"Could not warm the expert indexes: {error}")
     yield
 
@@ -57,9 +57,6 @@ def acting(person: str | None) -> str:
     if person != ADMIN_ID and person not in directory.state.people:
         raise HTTPException(404, f"Unknown person {person}")
     return person
-
-
-# ------------------------------------------------------------------ status
 
 
 async def ollama_status() -> dict:
@@ -111,9 +108,6 @@ async def status():
         "show_withheld_sources": settings.show_withheld_sources,
         "sample_questions": directory.state.sample_questions,
     }
-
-
-# ------------------------------------------------------------------- setup
 
 
 class SetupRequest(BaseModel):
@@ -174,9 +168,6 @@ async def get_job(job_id: str):
     return jobs.jobs[job_id].to_dict()
 
 
-# ---------------------------------------------------------- people, access
-
-
 @app.get("/api/people")
 async def people():
     if not directory.ready:
@@ -229,9 +220,6 @@ async def audit_log(person: str | None = None):
     return audit.list(person)
 
 
-# --------------------------------------------------------------- datasets
-
-
 @app.get("/api/datasets")
 async def datasets(x_person: str | None = Header(default=None)):
     person = acting(x_person)
@@ -265,9 +253,6 @@ async def document(dataset: str, name: str, x_person: str | None = Header(defaul
         raise HTTPException(403, f"You cannot read {dataset}")
     except KeyError:
         raise HTTPException(404, "No such document")
-
-
-# -------------------------------------------------------------- ingestion
 
 
 def _dataset_name(raw: str) -> str:
@@ -353,9 +338,6 @@ async def ingest_path(req: PathRequest):
     return job.to_dict()
 
 
-# ------------------------------------------------------------------- agent
-
-
 class AskRequest(BaseModel):
     question: str
     history: list[dict] = []
@@ -408,9 +390,6 @@ async def improve(req: ImproveRequest, x_person: str | None = Header(default=Non
         raise HTTPException(400, f"{type(error).__name__}: {error}")
 
 
-# ------------------------------------------------------------------ search
-
-
 @app.get("/api/search/types")
 async def search_types():
     return [t for t in SEARCH_TYPES if t["id"] not in {"CYPHER", "NATURAL_LANGUAGE"} or settings.allow_cypher]
@@ -430,9 +409,6 @@ async def search(req: SearchRequest, x_person: str | None = Header(default=None)
     if req.search_type not in {t["id"] for t in SEARCH_TYPES}:
         raise HTTPException(400, "Unknown search type")
     return await brain.search(person, req.query, req.search_type, req.datasets, req.top_k, req.only_context)
-
-
-# ------------------------------------------------------- graph, ontology, time
 
 
 @app.get("/api/graph")
@@ -464,8 +440,6 @@ async def get_timeline(query: str = "", x_person: str | None = Header(default=No
     hidden = [d for d, info in directory.state.datasets.items() if d not in groups and not info.memory_of]
     return {"datasets": groups, "not_readable": hidden, "facts": facts, "episodes": episodes}
 
-
-# ------------------------------------------------------------- experts
 
 MIND_STEPS = [
     ("profiles", "Read people profiles"),
@@ -614,8 +588,6 @@ async def minds_restore(slug: str, x_person: str | None = Header(default=None)):
     job = jobs.submit("minds", f"Restore {entry['name']}", MIND_STEPS, lambda j: minds.build(j, brain))
     return job.to_dict()
 
-
-# --------------------------------------------------------- built interface
 
 if settings.web_dist.exists():
     app.mount("/assets", StaticFiles(directory=settings.web_dist / "assets"), name="assets")

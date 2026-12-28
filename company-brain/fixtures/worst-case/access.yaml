@@ -1,8 +1,3 @@
-# Worst-case fixture for UI stress tests (break-ui). Every value is something a real
-# company could produce: long and short names, diacritics, CJK and RTL scripts, emoji,
-# unbreakable emails and file names, missing titles, a person who can read nothing,
-# a dataset with one document and many departments. Load it with
-# BRAIN_CORPUS_DIR=fixtures/worst-case (see README, "Stress-test the interface").
 tenant: Northwind Industries Holdings — Advanced Materials & Surface Engineering Division (EMEA)
 
 datasets:

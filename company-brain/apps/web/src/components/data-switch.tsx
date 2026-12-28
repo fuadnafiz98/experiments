@@ -2,7 +2,6 @@ import { ToggleGroup, ToggleGroupItem } from "@workspace/ui/components/toggle-gr
 
 import { dataSet, dataSets, switchDataSet, type DataSet } from "@/lib/data-switch"
 
-/* Development-only switch between the demo, worst-case and empty backends. */
 export function DataSwitch() {
   return (
     <div className="fixed right-3 bottom-3 z-50 rounded-lg bg-background p-1 ring-1 ring-border">

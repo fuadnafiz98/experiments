@@ -1,6 +1,3 @@
-# Access map for the sample corpus. The backend seeds cognee from this file:
-# each folder becomes a cognee dataset, each role gets read permission on its
-# datasets, and each person joins the tenant with their roles.
 tenant: Northvale Materials
 
 datasets:
@@ -37,7 +34,6 @@ people:
   - { name: Henrik Aalto, email: henrik.aalto@northvale.example, title: General Counsel, roles: [legal] }
   - { name: Noah Fischer, email: noah.fischer@auditor.example, title: External auditor (contractor), roles: [contractor] }
 
-# Questions that need several documents, used by the landing page and the tests.
 sample_questions:
   - question: Why did the Kestrel Aerospace NV-7A plate fail, and what did it cost us?
     needs: [quality, research, supply_chain, manufacturing, finance]

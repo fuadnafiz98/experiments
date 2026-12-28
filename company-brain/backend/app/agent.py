@@ -200,7 +200,6 @@ class Agent:
         answer = ""
         started = time.time()
 
-        # Always ground the first step in the knowledge graph.
         first = {"name": "search_knowledge", "arguments": {"query": question}}
         pending: list[dict] = [first]
         messages.append({"role": "assistant", "content": "", "tool_calls": [{"function": first}]})

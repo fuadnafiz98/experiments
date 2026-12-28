@@ -37,7 +37,6 @@ export function TimelinePage() {
     )
   }
 
-  // Graphiti can extract the same fact from several episodes; show it once with a count.
   const seen = new Map<string, { fact: Fact; times: number }>()
   for (const f of data?.facts ?? []) {
     const key = [f.fact, f.dataset, f.valid_at, f.invalid_at].join("|")

@@ -38,17 +38,11 @@ function getSystemTheme(): ResolvedTheme {
   return "light"
 }
 
-/*
-  <meta name="theme-color"> tints the toolbar in Safari 15–18, installed web apps and Chrome on Android.
-  Safari 26 ignores it and reads body's background instead (globals.css sets that to the shell grey).
-  Match it to the canvas behind the app shell so the browser chrome and the page read as one surface.
-*/
 function syncThemeColor() {
   const transparent = (color: string) => color === "transparent" || color === "rgba(0, 0, 0, 0)"
   let color = getComputedStyle(document.documentElement).backgroundColor
   if (transparent(color)) color = getComputedStyle(document.body).backgroundColor
   if (transparent(color)) return
-  // One tag, no media query: the app's own toggle decides, not the system setting.
   document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => meta.remove())
   const meta = document.createElement("meta")
   meta.name = "theme-color"

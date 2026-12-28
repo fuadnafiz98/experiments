@@ -194,8 +194,6 @@ function BuildFirst({ onBuilt }: { onBuilt: () => void }) {
   )
 }
 
-/* ------------------------------------------------------------------ ask */
-
 function AskExperts({ onSearched }: { onSearched: () => void }) {
   const { me } = useBrain()
   const [question, setQuestion] = React.useState(SAMPLES[0])
@@ -218,7 +216,6 @@ function AskExperts({ onSearched }: { onSearched: () => void }) {
       if (id !== request.current) return
       setResult(r)
       onSearched()
-      // On a phone the answer is below the question card; bring it into view.
       if (window.matchMedia("(max-width: 1023px)").matches) {
         requestAnimationFrame(() => answerRef.current?.scrollIntoView({ block: "start" }))
       }
@@ -229,10 +226,8 @@ function AskExperts({ onSearched }: { onSearched: () => void }) {
     }
   }
 
-  // A new acting person sees different departments, so an old result, or one still on its way, would mislead.
   const lastPerson = React.useRef(me?.id)
   React.useEffect(() => {
-    // The first load of the acting person is not a switch.
     if (lastPerson.current === undefined || lastPerson.current === me?.id) {
       lastPerson.current = me?.id
       return
@@ -477,7 +472,6 @@ function PassageCard({ passage }: { passage: ExpertPassage }) {
   )
 }
 
-/* Passages are raw document text: drop Markdown marks, and read table rows as "a · b · c". */
 function plain(text: string) {
   return text
     .replace(/^[ \t]*\|?([ \t]*:?-{3,}:?[ \t]*\|)+[ \t]*:?-*:?[ \t]*$/gm, "")
@@ -691,8 +685,6 @@ function LoadBadge({ cold, pinned }: { cold?: boolean; pinned?: boolean }) {
     </Badge>
   )
 }
-
-/* -------------------------------------------------------------- storage */
 
 function Storage({ stats, reload }: { stats: MindStats; reload: () => void }) {
   const { data: scale } = useApi<ScaleReport | Record<string, never>>("/api/minds/scale")

@@ -6,7 +6,6 @@ import { SidebarTrigger } from "@workspace/ui/components/sidebar"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { useBrain } from "@/lib/brain"
 
-/* The bar above every page: sidebar toggle, page name, model status and the theme switch. */
 export function SiteHeader({ page }: { page: string }) {
   const { status } = useBrain()
   const ollama = status?.ollama
@@ -33,7 +32,6 @@ export function SiteHeader({ page }: { page: string }) {
   )
 }
 
-/* Page frame: header, then a scrolling column with the page title and its content. */
 export function Page({
   title,
   description,

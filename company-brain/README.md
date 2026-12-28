@@ -23,6 +23,8 @@ Demo videos recorded from the running app: [setup](docs/demo/1-setup.mp4), [perm
 
 Use **Acting as** at the bottom of the sidebar to switch between the ten people. Their roles come from [`corpus/access.yaml`](corpus/access.yaml).
 
+For current status, known limits and next steps, see [HANDOFF.md](HANDOFF.md).
+
 ## How it works
 
 - **cognee** stores each department as a dataset. With `ENABLE_BACKEND_ACCESS_CONTROL=true`, cognee gives every dataset its own LanceDB database and its own Ladybug graph file, and checks a user's read permission before opening them. People, roles and grants are real cognee users, tenant roles and ACL entries.

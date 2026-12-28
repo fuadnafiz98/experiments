@@ -15,7 +15,6 @@ import { Page } from "@/components/site-header"
 import { initials, count, type Source } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
 
-
 export function ComparePage() {
   const ready = useReady()
   const { people, status, datasets, me } = useBrain()
@@ -30,7 +29,6 @@ export function ComparePage() {
   const choices = people.map((p) => ({ value: p.id, label: p.title ? `${p.name} · ${p.title}` : p.name }))
   const all = datasets.filter((d) => !d.memory_of).map((d) => d.name)
 
-  // Start with the acting person (or whoever reads least) against whoever reads most, so the difference shows.
   React.useEffect(() => {
     const ids = people.map((p) => p.id)
     if (ids.length < 2 || (ids.includes(left) && ids.includes(right))) return
@@ -50,7 +48,6 @@ export function ComparePage() {
     const sides = { left, right } as const
     const fresh = { left: newTurn(q, left), right: newTurn(q, right) }
     setTurns(fresh)
-    // The local model answers one request at a time, so the two runs go one after the other.
     for (const side of ["left", "right"] as const) {
       await run(
         sides[side],

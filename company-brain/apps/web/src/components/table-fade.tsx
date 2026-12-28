@@ -1,10 +1,5 @@
 import * as React from "react"
 
-/*
-  A wide table scrolls sideways inside its own container, and the design system's scrollbar stays
-  hidden until you scroll. This fades the right edge while more columns are hidden there, so a cut-off
-  column reads as "more this way" instead of as a broken edge.
-*/
 export function TableFade({ children }: { children: React.ReactNode }) {
   const ref = React.useRef<HTMLDivElement>(null)
   const [more, setMore] = React.useState(false)

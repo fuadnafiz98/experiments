@@ -30,7 +30,6 @@ const pages: Record<string, React.ComponentType> = {
   "/access": AccessPage,
 }
 
-/* The shell from the design system's docs app: inset sidebar and a clipped, scrolling page. */
 export function App() {
   const { theme } = useTheme()
   const { pathname } = useLocation()

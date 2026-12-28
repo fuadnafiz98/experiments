@@ -12,7 +12,6 @@ type BrainState = {
 
 const BrainContext = React.createContext<BrainState>({ people: [], datasets: [], refresh: () => {} })
 
-/* Loads what every page needs: system status, the people you can act as, and the datasets. */
 export function BrainProvider({ children }: { children: React.ReactNode }) {
   const person = useActingPerson()
   const [status, setStatus] = React.useState<Status>()
@@ -31,8 +30,6 @@ export function BrainProvider({ children }: { children: React.ReactNode }) {
           const p = await api<Person[]>("/api/people")
           if (!live) return
           setPeople(p)
-          // The stored person may not exist in this brain (after a reset, or another corpus): act as the first
-          // person instead. Changing the person runs this effect again, which then loads the datasets.
           if (p.length && !p.some((x) => x.id === person)) {
             setActingPerson((p.find((x) => x.id !== "admin") ?? p[0]).id)
             return

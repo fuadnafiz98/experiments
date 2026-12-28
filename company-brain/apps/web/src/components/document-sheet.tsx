@@ -9,7 +9,6 @@ import { CitedText } from "@/components/brain-ui"
 import { api, ApiError, datasetTitle } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
 
-/* Opens a document as the acting person. The backend refuses datasets they cannot read. */
 export function DocumentSheet({
   target,
   onClose,
@@ -28,7 +27,6 @@ export function DocumentSheet({
       .then((d) => setText(d.text))
       .catch(setError)
   }, [target])
-  // A Markdown document shows its own heading as the title and renders the rest; other text stays as written.
   const markdown = !!text && /^(#{1,6} |[-*+] |\d+[.)] )/m.test(text)
   const heading = markdown ? text?.match(/^#\s+(.+)$/m) : null
   const body = heading && text ? text.replace(heading[0], "").trim() : text

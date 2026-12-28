@@ -46,7 +46,6 @@ export function AskPage() {
     if (prefill) setDraft(prefill)
   }, [prefill])
 
-  // A new person starts a new conversation: their memory and permissions are different.
   React.useEffect(() => {
     setTurns([])
     setSessionId(null)

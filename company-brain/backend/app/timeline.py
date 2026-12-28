@@ -24,7 +24,6 @@ from .settings import settings
 DATE = re.compile(r"\b(20\d\d-\d\d-\d\d)\b")
 
 
-# Entity types for Graphiti, taken from the top classes of ontology/materials.ttl.
 class Material(BaseModel):
     """An alloy, master alloy, ceramic, coating or raw material, such as NV-7A, TBC-9, Al-2Sc or yttria."""
 
@@ -152,7 +151,7 @@ class Timeline:
         for group in groups:
             try:
                 rows.extend(await self._query(group, cypher, **params))
-            except Exception as error:  # a group with no episodes has no graph yet
+            except Exception as error:
                 if "empty" not in str(error).lower() and "not exist" not in str(error).lower():
                     self.error = str(error)
         return rows
@@ -215,7 +214,7 @@ class Timeline:
             episodes = await self._each(groups, "MATCH (ep:Episodic) RETURN count(ep) AS n")
             facts = await self._each(groups, "MATCH ()-[e:RELATES_TO]->() RETURN count(e) AS n")
             return {"episodes": sum(r["n"] for r in episodes), "facts": sum(r["n"] for r in facts)}
-        except Exception as error:  # the timeline is optional; report instead of failing status
+        except Exception as error:
             self.error = str(error)
             return {"episodes": 0, "facts": 0}
 

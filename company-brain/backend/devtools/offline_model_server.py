@@ -56,8 +56,6 @@ def embed(text: str) -> list[float]:
     return [v / norm for v in vec]
 
 
-# ---------------------------------------------------------------- entity rules
-
 CODE = re.compile(r"\b(?:[A-Z]{2,6}[- ]?\d{1,5}[A-Z]?(?:-[A-Z0-9]+)?|ISO \d{3,5}(?::\d{4})?|ASTM [A-Z]\d{1,4}|EN \d{3,5})\b")
 PROPER = re.compile(r"\b(?:[A-Z][a-z]+(?:[- ](?:[A-Z][a-z]+|[A-Z]{2,}|\d+))+)\b")
 DATE = re.compile(r"\b(20\d\d-\d\d-\d\d)\b")
@@ -130,9 +128,6 @@ def find_relations(text: str, names: list[str]) -> list[tuple[str, str, str, str
             if a != b:
                 out.append((a, b, rel, sent))
     return out[:20]
-
-
-# ----------------------------------------------------------- schema filling
 
 
 def resolve(schema: dict, root: dict) -> dict:
@@ -248,10 +243,8 @@ def cited_answer(question: str, tool_text: str, k: int = 4) -> str | None:
     q = set(tokens(question))
     scored = []
     for n, body in zip(blocks[1::2], blocks[2::2]):
-        # Graph facts follow the last passage; they are not part of it, so they cannot cite it.
         body = re.split(r"\n\s*\nGraph facts from", body)[0]
         text = "\n".join(l for l in body.split("\n")[1:] if not l.lstrip().startswith(("#", "|")))
-        # Passages are raw Markdown: drop emphasis, code marks and list bullets so no sentence keeps half of a pair.
         text = re.sub(r"\*\*|__|`", "", text)
         text = re.sub(r"(?m)^\s*(?:[-*+]|\d+[.)])\s+", "", text)
         for i, sent in enumerate(sentences(text)):
@@ -307,9 +300,6 @@ def extractive_answer(question: str, context: str, k: int = 4) -> str:
     return " ".join(picked)
 
 
-# ----------------------------------------------------------------- endpoints
-
-
 def message_text(m: dict) -> str:
     c = m.get("content")
     if isinstance(c, list):
@@ -359,7 +349,6 @@ def chat_reply(body: dict) -> dict:
         answer = cited_answer(question, tool_text)
         if answer:
             return {"role": "assistant", "content": answer}
-    # Numbered passages in the question itself (Ask the experts): answer with citations too.
     passages = re.match(r"(?s)Passages:\s*(.*)\n\nQuestion:\s*(.*)$", question.strip())
     if passages:
         answer = cited_answer(passages.group(2), passages.group(1))

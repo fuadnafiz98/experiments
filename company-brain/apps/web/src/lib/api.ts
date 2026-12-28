@@ -2,8 +2,6 @@ import * as React from "react"
 
 import { apiUrl, dataSet } from "@/lib/data-switch"
 
-/* ---------- types returned by the FastAPI backend ---------- */
-
 export type Status = {
   ollama: {
     url: string
@@ -114,8 +112,6 @@ export type Ontology = {
   }
 }
 
-/* ---------- who the interface acts as ---------- */
-
 const PERSON_KEY = dataSet === "demo" ? "company-brain.person" : `company-brain.person.${dataSet}`
 const personListeners = new Set<() => void>()
 let actingPerson = localStorage.getItem(PERSON_KEY) ?? "aisha.rahman"
@@ -135,8 +131,6 @@ export function useActingPerson() {
     () => actingPerson
   )
 }
-
-/* ---------- requests ---------- */
 
 export class ApiError extends Error {
   status: number
@@ -161,14 +155,12 @@ export async function api<T>(path: string, init: RequestInit & { person?: string
       const data = await response.json()
       message = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail)
     } catch {
-      /* keep the status text */
     }
     throw new ApiError(response.status, message)
   }
   return response.json() as Promise<T>
 }
 
-/* Stream the agent's events for one question. */
 export async function ask(
   person: string,
   question: string,
@@ -189,7 +181,6 @@ export async function ask(
     try {
       message = JSON.parse(text).detail ?? text
     } catch {
-      /* plain text */
     }
     onEvent({ type: "error", message })
     return
@@ -210,7 +201,6 @@ export async function ask(
   }
 }
 
-/* A small data hook: loads on mount and when its key changes, with a reload function. */
 export function useApi<T>(path: string | null, deps: unknown[] = []) {
   const person = useActingPerson()
   const [state, setState] = React.useState<{ data?: T; error?: ApiError; loading: boolean }>({ loading: !!path })
@@ -231,7 +221,6 @@ export function useApi<T>(path: string | null, deps: unknown[] = []) {
   return { ...state, reload }
 }
 
-/* Poll a job until it finishes. */
 export function useJob(jobId: string | null, onDone?: (job: Job) => void) {
   const [job, setJob] = React.useState<Job | null>(null)
   const done = React.useRef(onDone)
@@ -250,7 +239,6 @@ export function useJob(jobId: string | null, onDone?: (job: Job) => void) {
           return
         }
       } catch {
-        /* keep polling */
       }
       timer = window.setTimeout(poll, 1500)
     }
@@ -267,7 +255,6 @@ export function datasetTitle(datasets: Dataset[] | undefined, name: string) {
   return datasets?.find((d) => d.name === name)?.title ?? name.replace(/_/g, " ")
 }
 
-/* First letters of the first and last word, by grapheme so emoji and accents stay whole; suffixes like III are skipped. */
 const suffixes = new Set(["jr", "jr.", "sr", "sr.", "ii", "iii", "iv"])
 export function initials(name: string) {
   const first = (word: string) => {
@@ -283,12 +270,10 @@ export function initials(name: string) {
   return picked.map(first).join("").toUpperCase()
 }
 
-/* "1 document", "1,284 documents": counts with the right plural and a thousands separator. */
 export function count(n: number, one: string, many = `${one}s`) {
   return `${n.toLocaleString()} ${n === 1 ? one : many}`
 }
 
-/* "quality_assurance_lead" → "Quality assurance lead", "sales_emea" → "Sales EMEA". */
 const acronyms = new Set(["qa", "ip", "hr", "it", "rd", "emea", "apac", "eu", "us", "uk", "ceo", "cfo", "cto", "ehs", "hse", "rnd", "ops"])
 export function roleLabel(role: string) {
   const words = role.split(/[_\-\s]+/).filter(Boolean).map((w) => (acronyms.has(w.toLowerCase()) ? w.toUpperCase() : w))
@@ -296,7 +281,6 @@ export function roleLabel(role: string) {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
-/* Ask the experts: a person's own index ("mind") and the three company-wide indexes that pick whose minds to search. */
 export type LastSearch = { ms: number; cold: boolean; at: number } | null
 export type MindInfo = {
   slug: string
@@ -432,7 +416,6 @@ export type ExpertResult = {
   readable: string[]
 }
 
-/* 1,116,534 → "1.1 MB". */
 export function bytes(n: number) {
   if (n < 1024) return `${n} B`
   const units = ["KB", "MB", "GB", "TB"]
@@ -445,7 +428,6 @@ export function bytes(n: number) {
   return `${v.toLocaleString(undefined, { maximumFractionDigits: v < 10 ? 1 : 0 })} ${units[i]}`
 }
 
-/* 12.345 → "12 ms", 0.42 → "0.4 ms", 1834 → "1.8 s". */
 export function ms(n: number) {
   if (n >= 1000) return `${(n / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} s`
   return `${n.toLocaleString(undefined, { maximumFractionDigits: n < 10 ? 1 : 0 })} ms`

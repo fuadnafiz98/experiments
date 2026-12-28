@@ -75,7 +75,6 @@ export function newTurn(question: string, person: string): Turn {
   }
 }
 
-/* Applies one streamed agent event to a turn. */
 export function reduceTurn(turn: Turn, event: AgentEvent): Turn {
   switch (event.type) {
     case "access":
@@ -105,7 +104,6 @@ export function reduceTurn(turn: Turn, event: AgentEvent): Turn {
   }
 }
 
-/* Runs the agent for one question and keeps the turn up to date. */
 export function useAgent() {
   const run = React.useCallback(
     async (
@@ -138,7 +136,6 @@ const toolIcons: Record<string, React.ReactNode> = {
   read_document: <FileIcon />,
 }
 
-/* A short, scannable summary of a finished step. The query and full detail go in the expanded step. */
 function stepDescription(step: Step) {
   const d = step.detail ?? {}
   const parts: string[] = []
@@ -149,7 +146,6 @@ function stepDescription(step: Step) {
   return parts.join(" · ")
 }
 
-/* What the step looked for and where: the query, the departments, the document it opened. */
 function StepDetail({ step }: { step: Step }) {
   const { datasets } = useBrain()
   const d = step.detail ?? {}
@@ -177,7 +173,6 @@ function StepDetail({ step }: { step: Step }) {
   )
 }
 
-/* Top-aligned so it stays beside the start of a long reply rather than its end. */
 export function AssistantAvatar() {
   return (
     <MessageAvatar className="size-8 self-start text-muted-foreground group-has-data-[slot=message-footer]/message:translate-y-0">
@@ -186,7 +181,6 @@ export function AssistantAvatar() {
   )
 }
 
-/* The agent's reply: access scope, tool steps, the cited answer, sources and feedback. */
 export function AgentReply({
   turn,
   sessionId,
@@ -280,7 +274,6 @@ export function AgentReply({
   )
 }
 
-/* The sources the answer cites, with the rest of what the agent read one click away. */
 function SourceList({ turn, compact, onOpenSource }: { turn: Turn; compact?: boolean; onOpenSource: (s: Source) => void }) {
   const [all, setAll] = React.useState(false)
   const cited = turn.sources.filter((s) => turn.answer.includes(`[${s.n}]`))
@@ -307,7 +300,6 @@ function SourceList({ turn, compact, onOpenSource }: { turn: Turn; compact?: boo
   )
 }
 
-/* 1 to 5 stars, stored as cognee session feedback on this answer. */
 function Rating({ turn, sessionId, onRate }: { turn: Turn; sessionId: string; onRate?: (r: number) => void }) {
   const [hover, setHover] = React.useState(0)
   const rate = async (score: number) => {

@@ -39,7 +39,6 @@ function size(bytes: number) {
   return bytes > 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
 }
 
-/* One dataset: documents for readers, and where cognee keeps its vectors and graph. */
 function DatasetRow({ dataset, onOpen }: { dataset: Dataset; onOpen: (doc: string) => void }) {
   const [open, setOpen] = React.useState(false)
   const { data, error } = useApi<DocumentInfo[]>(open && dataset.readable ? `/api/datasets/${dataset.name}/documents` : null)
@@ -111,7 +110,6 @@ function DatasetRow({ dataset, onOpen }: { dataset: Dataset; onOpen: (doc: strin
   )
 }
 
-/* Dataset name, who may read it, and whether Graphiti should also read it. */
 function TargetFields({
   value,
   onChange,

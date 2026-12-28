@@ -1,9 +1,3 @@
-/*
-  Development only: which backend the interface talks to, for stress-testing the UI.
-  "demo" is the normal backend; "worst" is a backend loaded with fixtures/worst-case;
-  "empty" is a backend with nothing loaded. The choice lives in the ?data= URL parameter,
-  so a reload keeps it. Production builds always use the normal backend.
-*/
 export type DataSet = "demo" | "worst" | "empty"
 
 export const dataSets: { value: DataSet; label: string }[] = [
@@ -20,12 +14,10 @@ function read(): DataSet {
 
 export const dataSet: DataSet = read()
 
-/* The URL for an API path, routed to the chosen backend by the Vite dev proxy. */
 export function apiUrl(path: string) {
   return dataSet === "demo" ? path : `/__${dataSet}${path}`
 }
 
-/* Keeps ?data= on in-app navigation. */
 export function withDataSet(url: URL) {
   if (dataSet !== "demo" && !url.searchParams.has("data")) url.searchParams.set("data", dataSet)
   return url

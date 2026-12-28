@@ -62,7 +62,6 @@ export function HomePage() {
   const ollama = status?.ollama
   const ready = !!status?.ready && status.ingested
   const departmentCount = datasets.filter((d) => !d.memory_of).length
-  // Tour cards name people from the sample company; show only those whose person exists in this brain.
   const tourItems = tour.filter((item) => !ready || people.some((p) => p.id === item.person))
   const modelsReady = !!ollama?.reachable && ollama.chat_model_ready && ollama.embedding_model_ready
 

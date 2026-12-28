@@ -2,11 +2,6 @@ import * as React from "react"
 
 import { withDataSet } from "@/lib/data-switch"
 
-/*
-  The History API router from the design system's docs app: a handful of routes don't need a
-  library. navigate() pushes a URL and tells every subscriber; Link turns plain left clicks into
-  navigate() calls and leaves modified clicks (new tab, etc.) to the browser.
-*/
 type Location = { pathname: string; search: string }
 
 const listeners = new Set<() => void>()

@@ -20,10 +20,6 @@ import { deptColor } from "@/lib/colors"
 
 type Point = { x: number; y: number; vx: number; vy: number }
 
-/*
-  The design system has no graph view, so this is a small force layout drawn as SVG.
-  Repulsion between all nodes, springs along edges, a pull to the centre; it runs once per data set.
-*/
 function layout(nodes: GraphNode[], edges: GraphEdge[], width: number, height: number) {
   const pos = new Map<string, Point>()
   nodes.forEach((n, i) => {
@@ -81,7 +77,6 @@ function layout(nodes: GraphNode[], edges: GraphEdge[], width: number, height: n
       p.vy *= 0.6
     }
   }
-  // Fit the result into the view with a margin for labels.
   if (list.length) {
     const xs = list.map((p) => p.x)
     const ys = list.map((p) => p.y)
@@ -101,7 +96,6 @@ function layout(nodes: GraphNode[], edges: GraphEdge[], width: number, height: n
 const W = 1200
 const H = 800
 
-/* Entity names are stored as ids ("tarn_alloys"); show them as words. */
 function nodeLabel(label: string) {
   return label.replace(/_/g, " ")
 }
@@ -144,17 +138,11 @@ export function GraphPage() {
   const focus = selected ? new Set([selected, ...(neighbours.get(selected) ?? [])]) : null
   const highlighted = (id: string) => (focus ? focus.has(id) : match ? nodeLabel(byId.get(id)?.label ?? "").toLowerCase().includes(match.replace(/_/g, " ")) : true)
 
-  /*
-    Which labels to draw. Candidates go in order of importance (the selected entity, then the most
-    connected) and a label is skipped when its box would cover one already placed, so names never
-    print over each other. Sizes are in graph units, so the check follows the zoom.
-  */
   const labelled = React.useMemo(() => {
     type Box = { x1: number; y1: number; x2: number; y2: number }
     const hit = (a: Box, b: Box) => a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1
     const radius = (degree: number) => (5 + Math.min(10, Math.sqrt(degree) * 2)) / Math.sqrt(zoom)
     const all = data?.nodes ?? []
-    // Every drawn dot is an obstacle too, so a name never runs through another entity.
     const dots = all
       .filter((n) => pos.has(n.id))
       .map((n) => {
@@ -184,7 +172,6 @@ export function GraphPage() {
         placed.filter((b) => hit(box, b)).length * 10 + dots.filter((d) => d.id !== n.id && hit(box, d.box)).length
       const right = clashes(sides.right)
       const left = clashes(sides.left)
-      // The selected entity is always named, on its clearer side; others only where there is room.
       const side = right === 0 ? "right" : left === 0 ? "left" : n.id === selected ? (left < right ? "left" : "right") : null
       if (!side) continue
       placed.push(sides[side])
@@ -290,14 +277,12 @@ export function GraphPage() {
                                 ? "fill-foreground stroke-background"
                                 : "stroke-background"
                           }
-                          // Entities in one department take that department's colour; shared ones stay black, as the connectors.
                           style={n.type !== "EntityType" && !shared ? { fill: deptColor(datasets, n.datasets[0]) } : undefined}
                           strokeWidth={1.5 / zoom}
                         />
                       </g>
                     )
                   })}
-                  {/* Labels last, so no node is drawn over a name. */}
                   {data?.nodes.map((n) => {
                     const p = pos.get(n.id)
                     const side = labelled.get(n.id)

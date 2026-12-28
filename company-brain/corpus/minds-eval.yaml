@@ -1,7 +1,3 @@
-# Questions for measuring Ask the experts: who should be found for each question.
-# A question passes at k when any person in `expect` is among the first k people chosen.
-# `as` is the person asking (default: the CEO, who can read every department).
-# `expect: []` means nobody should be found and the brain should not answer.
 questions:
   - q: Why did the NV-7A plate show hydrogen porosity?
     expect: [yusuf-karim]

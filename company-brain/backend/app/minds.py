@@ -51,31 +51,21 @@ META_TABLES = {
     "people": "meta__people",
     "work": "meta__work",
 }
-# keyword_weight: share of the fused score that comes from the keyword search.
-# weight: how much the leg counts when the three lists of people are merged.
 LEGS = [
     {"key": "content", "label": "Content and themes", "fusion": "Reciprocal rank fusion", "keyword_weight": 0.5, "weight": 1.0},
     {"key": "people", "label": "People and bios", "fusion": "Reciprocal rank fusion, 70% keyword", "keyword_weight": 0.7, "weight": 1.0},
     {"key": "work", "label": "Work history", "fusion": "Reciprocal rank fusion", "keyword_weight": 0.5, "weight": 0.7},
 ]
 RRF_K = 60
-# Rows fetched per leg. A passage that names three people is stored once for each, so a leg
-# fetches several rows per person it should return.
 LEG_ROWS_PER_PERSON = 6
 LEG_MIN_ROWS = 24
-# A person's score in a leg adds up their best few rows, not only the first.
 LEG_TOP_ROWS = 3
 VECTOR_ONLY_WEIGHT = 0.3
-# Question words that say nothing about the topic. A question that shares no other word
-# with the passages found is treated as not covered, and the model is not asked.
 STOPWORDS = set("""a about after all also an and any are as at be been best but by can could did do does
 for from had has have how i if in into is it its me my no not of on or our should so some than that the their
 them then there these they this to us was we were what when where which who whom why will with would you your
 team know knows tell explain anyone someone people person talk ask""".split())
-# Documents that name many people are directories (an org chart, an overview). They do
-# not say anything about one person, so they are left out of every mind.
 DIRECTORY_DOC_PEOPLE = 6
-# Company-wide indexes get a vector index once they are this large; below it a full scan is faster.
 VECTOR_INDEX_MIN_ROWS = 10_000
 HISTOGRAM = [(1, 10), (11, 100), (101, 1000), (1001, 10_000), (10_001, 100_000), (100_001, 1_000_000), (1_000_001, 10_000_000)]
 
@@ -86,9 +76,6 @@ class NotBuilt(LookupError):
 
 class NeedsRebuild(RuntimeError):
     pass
-
-
-# ------------------------------------------------------------------ helpers
 
 
 def _sql_list(values: list[str]) -> str:
@@ -267,7 +254,7 @@ async def hybrid(table, query: str, vector: list[float], where: str | None, limi
     if isinstance(by_vector, BaseException):
         raise by_vector
     if isinstance(by_words, BaseException):
-        by_words = []  # an empty table has no keyword index; the vector results still count
+        by_words = []
     fused: dict[tuple, dict] = {}
     for weight, results, by_keyword in ((1 - keyword_weight, by_vector, False), (keyword_weight, by_words, True)):
         for rank, r in enumerate(results, 1):
@@ -338,7 +325,6 @@ def ground(answer: str, passages: list[dict]) -> tuple[str, dict]:
     text = re.sub(r"\[(\d+)\]", check, answer)
     text = re.sub(r"[ \t]+([.,;:])", r"\1", text).strip()
     cited = sorted({int(n) for n in re.findall(r"\[(\d+)\]", text)})
-    # Models put citations both before and after the full stop; read "fact. [1]" as "fact [1]."
     analysed = re.sub(r"([.!?])((?:\s*\[\d+\])+)", r"\2\1", text)
     sentences = [s for s in re.split(r"(?<=[.!?])\s+|\n+", analysed) if len(_words(s)) >= 4]
     uncited = [s.strip() for s in sentences if not re.search(r"\[\d+\]", s)]
@@ -356,9 +342,6 @@ def ground(answer: str, passages: list[dict]) -> tuple[str, dict]:
     }
 
 
-# -------------------------------------------------------------------- store
-
-
 class MindStore:
     def __init__(self) -> None:
         self.uri = settings.minds_uri
@@ -371,7 +354,6 @@ class MindStore:
         self.deleted: dict[str, dict] = {}
         self._load()
 
-    # ------------------------------------------------------------ plumbing
 
     @property
     def local_dir(self) -> Path | None:
@@ -422,7 +404,6 @@ class MindStore:
 
     def _write(self, name: str, rows: list[dict], dims: int, vector_index: bool = False) -> None:
         db = self.db()
-        # Drop first: overwriting keeps the old versions on disk, and a rebuild would double the size.
         try:
             db.drop_table(name)
         except Exception:
@@ -453,7 +434,6 @@ class MindStore:
                 dropped.append(name)
         return dropped
 
-    # --------------------------------------------------------------- build
 
     def profiles(self) -> list[dict]:
         path = settings.corpus_dir / "minds.yaml"
@@ -503,8 +483,6 @@ class MindStore:
                  "doc": f"profile-{p['slug']}", "title": "Work history", "kind": "work"}
                 for p in people for w in p.get("work", [])]
 
-        # Embed every distinct text once. A passage that names three people is stored in
-        # three minds and three content rows, but it is embedded only once.
         distinct = sorted({r["text"] for rs in rows.values() for r in rs} | {r["text"] for r in themes + bios + work})
         job.step("minds").detail = f"Embedding {len(distinct)} distinct passages"
         vectors = dict(zip(distinct, await self.embedder.embed(distinct, "document")))
@@ -663,7 +641,6 @@ class MindStore:
         for name in META_TABLES.values():
             await self._search(name, "warm up", self._probe(), None, 1, 0.5, record=False)
 
-    # -------------------------------------------------------------- search
 
     async def _search(self, table_name: str, query: str, vector: list[float], readable: list[str] | None,
                       limit: int, keyword_weight: float, record: bool = True) -> tuple[list[dict], bool, float]:
@@ -679,8 +656,6 @@ class MindStore:
     async def _leg(self, leg: dict, query: str, vector: list[float], readable: list[str], people: int) -> dict:
         limit = max(LEG_MIN_ROWS, people * LEG_ROWS_PER_PERSON)
         rows, cold, ms = await self._search(META_TABLES[leg["key"]], query, vector, readable, limit, leg["keyword_weight"])
-        # Score each person by their best few rows, so one person with many matching passages
-        # ranks above one with a single lucky match, and nobody is crowded out by duplicates.
         per: dict[str, list[dict]] = {}
         for r in rows:
             per.setdefault(r["mind"], []).append(r)
@@ -726,18 +701,14 @@ class MindStore:
         timings["embed"] = round((time.perf_counter() - t0) * 1000, 1)
 
         async with self.lock.read():
-            # Stage 1: three searches in parallel over the always-warm indexes.
             t1 = time.perf_counter()
             legs = await asyncio.gather(*(self._leg(leg, question, vector, readable, max(candidates, 4)) for leg in LEGS))
             timings["indexes"] = round((time.perf_counter() - t1) * 1000, 1)
 
-            # Fuse the people each leg points to with reciprocal rank fusion.
             fused: dict[str, dict] = {}
             for leg in legs:
                 for hit in leg["hits"]:
                     entry = fused.setdefault(hit["mind"], {"mind": hit["mind"], "score": 0.0, "ranks": {}})
-                    # A person matched on meaning alone counts 30% as much as one whose passages
-                    # also share words with the question.
                     entry["score"] += leg["weight"] * (1.0 if hit["keyword"] else VECTOR_ONLY_WEIGHT) / (RRF_K + hit["rank"])
                     entry["ranks"][leg["key"]] = hit["rank"]
             ordered = sorted((e for e in fused.values() if e["mind"] in self.manifest["minds"]), key=lambda e: -e["score"])
@@ -748,12 +719,10 @@ class MindStore:
                 e["score"] = round(e["score"], 5)
                 e.update(self._profile(e["mind"]))
 
-            # Stage 2: fan out to the chosen minds in parallel.
             t2 = time.perf_counter()
             fan = await asyncio.gather(*(self._ask_mind(s, question, vector, readable, per_mind) for s in chosen))
             timings["minds"] = round((time.perf_counter() - t2) * 1000, 1)
 
-        # Stage 3: rerank all passages together.
         t3 = time.perf_counter()
         final = self._rerank(question, vector, fan, chosen)
         timings["rerank"] = round((time.perf_counter() - t3) * 1000, 1)
@@ -836,7 +805,6 @@ class MindStore:
             r.raise_for_status()
             return r.json().get("message", {}).get("content", "").strip()
 
-    # ----------------------------------------------------------- managing
 
     def stats(self, readable: list[str] | None = None) -> dict:
         minds = list(self.manifest.get("minds", {}).values())
@@ -878,7 +846,7 @@ class MindStore:
         try:
             db.drop_table(table_name)
         except Exception:
-            pass  # already gone; still clean the company-wide indexes
+            pass
         removed: dict[str, int] = {}
         for key, name in META_TABLES.items():
             table = db.open_table(name)
@@ -886,9 +854,6 @@ class MindStore:
             table.delete(f"mind = {_sql_list([slug])}")
             after = table.count_rows()
             removed[key] = after
-            # A delete only marks rows as deleted, and older table versions keep them too. Rewrite the
-            # files that held them, rebuild the keyword index from what is left, then remove old
-            # versions and old index files, so the person's rows are gone from disk.
             table.to_lance().optimize.compact_files(materialize_deletions_threshold=1e-9)
             table.checkout_latest()
             if after:

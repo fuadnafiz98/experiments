@@ -14,7 +14,7 @@ from typing import Awaitable, Callable
 class Step:
     key: str
     label: str
-    status: str = "pending"  # pending, running, done, failed, skipped
+    status: str = "pending"
     detail: str = ""
     started: float | None = None
     finished: float | None = None
@@ -25,7 +25,7 @@ class Job:
     id: str
     kind: str
     title: str
-    status: str = "queued"  # queued, running, done, failed
+    status: str = "queued"
     steps: list[Step] = field(default_factory=list)
     log: list[str] = field(default_factory=list)
     error: str = ""
@@ -66,13 +66,12 @@ class JobRunner:
         self.jobs[job.id] = job
 
         async def run() -> None:
-            # cognee pipelines and Graphiti share local databases; one job at a time.
             async with self._serial:
                 job.status = "running"
                 try:
                     await work(job)
                     job.status = "done"
-                except Exception as error:  # surface the failure in the interface
+                except Exception as error:
                     job.status = "failed"
                     job.error = f"{type(error).__name__}: {error}"
                     job.say(job.error)

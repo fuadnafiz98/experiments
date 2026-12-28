@@ -32,7 +32,6 @@ import { deptColor } from "@/lib/colors"
 import { Link } from "@/lib/router"
 import { enter, pressable } from "@/lib/motion"
 
-/* A department's colour as a small dot: the same department reads the same on every page. */
 export function DeptDot({ name, className }: { name: string; className?: string }) {
   const { datasets } = useBrain()
   return (
@@ -44,11 +43,6 @@ export function DeptDot({ name, className }: { name: string; className?: string 
   )
 }
 
-/*
-  Datasets as badges: the ones the person can read are filled, the rest are outlined and struck through.
-  Long titles truncate inside the badge and keep the full title on hover. With collapseNotReadable,
-  the unreadable ones become one "N not searched" badge, for narrow columns.
-*/
 export function DatasetBadges({
   readable,
   notReadable = [],
@@ -104,7 +98,6 @@ const stepIcon = (status: string) =>
     <LayersIcon />
   )
 
-/* A background job's steps as a trace, with its log under a collapsible line. */
 export function JobProgress({ job }: { job: Job }) {
   const traceStatus = (s: string) => (s === "running" ? "running" : s === "failed" ? "error" : s === "pending" ? "pending" : undefined)
   return (
@@ -145,7 +138,6 @@ export function JobProgress({ job }: { job: Job }) {
   )
 }
 
-/* Shown on pages that need the sample company loaded first. */
 export function NeedsSetup() {
   const { status } = useBrain()
   if (status === undefined) {
@@ -185,7 +177,6 @@ export function useReady() {
   return !!status?.ready && status.ingested
 }
 
-/* One cited source: number, where it came from, and the passage. */
 export function SourceCard({ source, onOpen }: { source: Source; onOpen?: (s: Source) => void }) {
   const { datasets } = useBrain()
   const isTimeline = source.kind === "timeline"
@@ -222,7 +213,6 @@ export function SourceCard({ source, onOpen }: { source: Source; onOpen?: (s: So
   )
 }
 
-/* Passages are raw document text; drop Markdown heading and emphasis marks so the preview reads as prose. */
 function plainExcerpt(text: string) {
   return text
     .replace(/^[ \t]*\|?([ \t]*:?-{3,}:?[ \t]*\|)+[ \t]*:?-*:?[ \t]*$/gm, "")
@@ -234,12 +224,6 @@ function plainExcerpt(text: string) {
     .trim()
 }
 
-/* Renders answer text with [n] citations as links to the source cards. */
-/*
-  Renders an answer: the Markdown that models commonly write (paragraphs, bullet and numbered lists,
-  headings, bold, italic, inline code) and [n] citation chips. Answers stream in token by token, so an
-  unfinished or unmatched ** or __ is dropped rather than shown. Nothing is rendered as raw HTML.
-*/
 export function CitedText({ text, sources }: { text: string; sources: Source[] }) {
   const known = new Set(sources.map((s) => s.n))
   return <div className="flex min-w-0 flex-col gap-2 [overflow-wrap:anywhere]">{markdownBlocks(text, known)}</div>
@@ -269,7 +253,6 @@ function markdownBlocks(text: string, known: Set<number>) {
     else if (numbered) push("ol", numbered[1], true)
     else if (!blank && blocks[blocks.length - 1]?.kind === "p") blocks[blocks.length - 1].lines.push(line)
     else if (!blank && (blocks[blocks.length - 1]?.kind === "ul" || blocks[blocks.length - 1]?.kind === "ol")) {
-      // A wrapped list item continues on the next line.
       const last = blocks[blocks.length - 1]
       last.lines[last.lines.length - 1] += ` ${line}`
     } else push("p", line, false)
@@ -291,7 +274,6 @@ function markdownBlocks(text: string, known: Set<number>) {
   })
 }
 
-/* Bold, italic, inline code and citations inside one line of text. */
 function inline(text: string, known: Set<number>): React.ReactNode[] {
   const pattern = /(\[\d+\]|\*\*[^*\n]+?\*\*|__[^_\n]+?__|`[^`\n]+`|\*[^*\s][^*\n]*?\*|(?<![\w])_[^_\s][^_\n]*?_(?![\w]))/g
   return text.split(pattern).map((part, i) => {
@@ -301,7 +283,6 @@ function inline(text: string, known: Set<number>): React.ReactNode[] {
     if (/^(\*\*|__).+(\*\*|__)$/.test(part)) return <strong key={i} className="font-semibold text-title">{inline(part.slice(2, -2), known)}</strong>
     if (/^`.+`$/.test(part)) return <code key={i} className="rounded bg-chip px-1 font-mono text-[0.9em]">{part.slice(1, -1)}</code>
     if (/^\*.+\*$/.test(part) || /^_.+_$/.test(part)) return <em key={i}>{part.slice(1, -1)}</em>
-    // Unpaired emphasis marks (a cut-off quote, or a pair still streaming in) are noise, not text.
     return <React.Fragment key={i}>{part.replace(/\*\*|__/g, "")}</React.Fragment>
   })
 }

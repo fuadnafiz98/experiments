@@ -51,7 +51,6 @@ VOCAB = (
     "safety incident powder extraction shift log specification heat treatment tensile hardness grain"
 ).split()
 DATASETS = ["research", "quality", "manufacturing", "sales", "finance"]
-# Share of people and the document range for each size band. A long tail, like the case study.
 BANDS = [(0.75, 1, 10), (0.20, 11, 100), (0.045, 101, 1000), (0.005, 1001, 5000)]
 
 
@@ -102,7 +101,6 @@ async def measure(root: Path, n_minds: int, dims: int, samples: int, cold_disk: 
     out: dict = {}
     readable = where(["research", "quality", "sales"])
 
-    # The large index, kept loaded: repeated searches on one handle.
     db = await lancedb.connect_async(str(root))
     meta = await db.open_table("meta__content")
     for _ in range(10):
@@ -116,7 +114,6 @@ async def measure(root: Path, n_minds: int, dims: int, samples: int, cold_disk: 
         meta_ms.append((time.perf_counter() - t0) * 1000)
     out["meta_hybrid_ms"] = summary(meta_ms)
 
-    # First and next search on tables nobody has opened, each on a new connection.
     picks = random.sample(range(n_minds), min(samples, n_minds))
     first, again = [], []
     for i in picks:
@@ -135,7 +132,6 @@ async def measure(root: Path, n_minds: int, dims: int, samples: int, cold_disk: 
     out["mind_cold_ms"] = summary(first)
     out["mind_warm_ms"] = summary(again)
 
-    # Fan-out: eight tables nobody has opened, searched at once.
     fan = []
     for _ in range(max(10, samples // 5)):
         if cold_disk:
