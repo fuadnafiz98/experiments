@@ -16,7 +16,7 @@ A team chat with search, a record of past decisions and an agent that answers wi
 
 ## [Loglane on-prem](loglane-onprem/)
 
-Run Loglane, an open source log, trace and AI agent monitor, in one container without Cloudflare. Its code is unmodified, with DuckDB in place of Cloudflare's event storage.
+Run Loglane, an open source log, trace and AI agent monitor, in one container without Cloudflare. Its code is unmodified, with DuckDB in place of Cloudflare's event storage. [Watch it monitor a sample app](loglane-onprem/demo/sample-app.mp4).
 
 ![The Loglane service map showing two services and a database](docs/screenshots/loglane-service-map.png)
 

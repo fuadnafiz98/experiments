@@ -1,0 +1,32 @@
+name: loglane-sample
+x-telemetry: &telemetry
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${LOGLANE_URL:-http://loglane:8080}/otel
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  OTEL_EXPORTER_OTLP_HEADERS: x-loglane-token=${LOGLANE_TOKEN:?Create a token in Loglane under Settings},x-loglane-dataset=prod
+  OTEL_TRACES_EXPORTER: otlp
+  OTEL_LOGS_EXPORTER: otlp
+  OTEL_METRICS_EXPORTER: otlp
+  OTEL_METRIC_EXPORT_INTERVAL: "10000"
+services:
+  storefront:
+    build: storefront
+    image: loglane-sample-storefront
+    environment:
+      <<: *telemetry
+      OTEL_SERVICE_NAME: storefront
+      OTEL_NODE_RESOURCE_DETECTORS: env,host,os,process
+      PAYMENTS_URL: http://payments:8000
+    ports: ["127.0.0.1:3000:3000"]
+    networks: [loglane]
+  payments:
+    build: payments
+    image: loglane-sample-payments
+    environment:
+      <<: *telemetry
+      OTEL_SERVICE_NAME: payments
+    ports: ["127.0.0.1:8000:8000"]
+    networks: [loglane]
+networks:
+  loglane:
+    name: loglane_default
+    external: true

@@ -34,6 +34,24 @@ curl http://localhost:8080/events/v1/prod/my-service \
 
 The OTLP endpoint is `http://localhost:8080/otel`, with the headers `x-loglane-token` and `x-loglane-dataset`.
 
+Current OpenTelemetry releases for Python export logs once `opentelemetry-instrumentation-logging` is installed. Do not set `OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED`, which Loglane's own guide still suggests: it now turns log export off.
+
+## Try the sample app
+
+[sample-app](sample-app/) is a small shop: a Node.js storefront that calls a Python payment service with a SQLite database. Both use the standard OpenTelemetry SDKs, with no Loglane code. [Watch the walkthrough](demo/sample-app.mp4).
+
+With Loglane running from this folder:
+
+```sh
+export LOGLANE_TOKEN=lli_...
+docker compose -f sample-app/compose.yaml up -d --build
+bun sample-app/traffic.ts
+```
+
+Some cards are declined, and an order of zero items makes the payment service divide by zero, so there is something to find.
+
+`bun sample-app/check.ts` makes its own account and token, sends 200 orders, and compares Loglane's counts, traces, logs, metrics, issues and alert webhook with what the app recorded.
+
 ## Settings
 
 Copy `.env.example` to `.env`.
