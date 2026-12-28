@@ -1,0 +1,3 @@
+{"test": "A60", "query": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["a", "Regex", "(t|e|x)+ .* z$"]}, "status": 503, "body": {"status": "error", "error": "Query exceeded the REEF_QUERY_TIMEOUT_SECONDS limit; see explain_query for whether the query reads every document"}, "x-should-retry": "false"}
+{"test": "A43", "status": 503, "retry-after": null, "x-should-retry": "false"}
+{"raised": "InternalServerError", "status": 503}

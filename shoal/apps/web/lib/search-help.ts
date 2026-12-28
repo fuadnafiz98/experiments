@@ -1,0 +1,90 @@
+import type { DatabaseSync } from "node:sqlite";
+import type { FurtherSearch, SearchHelp, SearchHit, SearchRequest, SearchScope } from "./contract";
+import { leavesOut, type TextConditions } from "./query-syntax";
+import type { Rewriter, Rewriting } from "./rewrite";
+import type { Viewer } from "./scoped";
+import { farness, measuresMeaning, respelled, search } from "./search";
+
+const shown = 5;
+const perScope = 6;
+
+const hasFilters = ({ channelIds, authorIds, kinds, from, to }: SearchRequest) => Boolean(channelIds?.length || authorIds?.length || kinds?.length || from || to);
+
+const sourceOf = (hit: SearchHit) => hit.id.replace(/^r-/, "");
+
+/**
+ * Merges the hits of several searches by their distance, each thing once.
+ * Records and documents come first, because small talk is near every casual text. A record stands for the message it came from. Hits of a
+ * search that the model wrote count the same as those of the typed text.
+ */
+export function closest(lists: SearchHit[][], limit = shown): SearchHit[] {
+  const best = new Map<string, { hit: SearchHit; far: number }>();
+  for (const hit of lists.flat()) {
+    const far = farness(hit);
+    if (far === null || far > 0) continue;
+    const key = sourceOf(hit);
+    const known = best.get(key);
+    if (!known) best.set(key, { hit, far });
+    else best.set(key, { hit: hit.scope === "memory" ? hit : known.hit, far: Math.min(far, known.far) });
+  }
+  const hits = [...best.values()].sort((a, b) => Number(a.hit.scope === "messages") - Number(b.hit.scope === "messages") || a.far - b.far).map(({ hit }) => hit);
+  return currentFirst(hits).slice(0, limit);
+}
+
+function currentFirst(hits: SearchHit[]): SearchHit[] {
+  const ordered = [...hits];
+  for (const [index, hit] of ordered.entries()) {
+    if (hit.scope !== "memory" || !hit.replaced) continue;
+    const current = ordered.findIndex((other, place) => place > index && other.scope === "memory" && other.kind === hit.kind && other.title === hit.title && !other.replaced);
+    if (current > 0) [ordered[index], ordered[current]] = [ordered[current]!, hit];
+  }
+  return ordered;
+}
+
+/**
+ * Searches by meaning in every channel the person can read, for somebody who found nothing.
+ * Filters are ignored, because an unsure person is often wrong about those too. What they left out with a minus stays out.
+ */
+export async function searchHelp(db: DatabaseSync, viewer: Viewer, request: SearchRequest & { conditions?: TextConditions }, { rewriter, rewrite }: { rewriter: Rewriter | null; rewrite: boolean }): Promise<SearchHelp> {
+  const started = performance.now();
+  const text = request.query.trim();
+  const withoutFilters = hasFilters(request);
+  const help: SearchHelp = { hits: [], searches: [], withoutFilters, modelAvailable: rewriter !== null, model: null, modelMs: 0, reef: [], tookMs: 0 };
+  if (!text || !measuresMeaning()) return help;
+
+  const conditions = leavesOut(request.conditions) ? { without: request.conditions.without } : undefined;
+  const near = async (query: string, scope: SearchScope): Promise<SearchHit[]> => {
+    const { hits, reef } = await search(db, viewer, { query, scope, mode: "semantic", sort: "relevance", limit: perScope, conditions, onlyClose: true }, { facets: false, correct: false });
+    help.reef.push(...reef);
+    return hits;
+  };
+  const scopes = new Set<SearchScope>(["memory", "documents", ...(withoutFilters ? [request.scope] : [])]);
+  const lists: SearchHit[][] = [];
+  for (const scope of scopes) lists.push(await near(text, scope));
+
+  const corrected = await respelled(help.reef, viewer, text);
+  if (corrected) {
+    const again: SearchHit[][] = [];
+    for (const scope of scopes) again.push(await near(corrected, scope));
+    if (nearest(again) < nearest(lists)) {
+      help.searches.push({ query: corrected, by: "spelling" });
+      lists.push(...again);
+    }
+  }
+
+  if (rewrite && rewriter) {
+    const written = await rewriter(text).catch((error: unknown): Rewriting => {
+      if (viewer.signal?.aborted) throw error;
+      console.error("No model rewrote a search", error instanceof Error ? error.message : error);
+      return { searches: [], model: null, modelMs: 0 };
+    });
+    Object.assign(help, { model: written.model, modelMs: written.modelMs });
+    help.searches.push(...written.searches.map((query): FurtherSearch => ({ query, by: "model" })));
+    for (const query of written.searches) for (const scope of new Set<SearchScope>([...scopes, request.scope])) lists.push(await near(query, scope));
+  }
+  help.hits = closest(lists);
+  help.tookMs = Math.round(performance.now() - started);
+  return help;
+}
+
+const nearest = (lists: SearchHit[][]): number => Math.min(...lists.flat().map(hit => farness(hit) ?? Infinity));

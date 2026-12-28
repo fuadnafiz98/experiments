@@ -1,0 +1,18 @@
+valid runs: baseline 5, candidate 5
+operation stat   base ms  cand ms  change  limit
+count     p(50)     6.74     6.62   -1.7%  +30% and +1 ms
+count     p(95)    10.51    10.81   +2.8%  +60% and +2 ms
+count     p(99)    12.97    11.99   -7.6%  +200% and +5 ms
+ann       p(50)     8.88     8.84   -0.5%  +30% and +1 ms
+ann       p(95)    14.24    15.42   +8.3%  +60% and +2 ms
+ann       p(99)    27.51    21.81  -20.7%  +200% and +5 ms
+bm25      p(50)     8.49     8.74   +3.0%  +30% and +1 ms
+bm25      p(95)    14.92    13.76   -7.8%  +60% and +2 ms
+bm25      p(99)    27.48    42.89  +56.1%  +200% and +5 ms
+metadata  p(50)     5.53     5.39   -2.4%  +30% and +1 ms
+metadata  p(95)     9.28     8.29  -10.7%  +60% and +2 ms
+metadata  p(99)    11.01    11.24   +2.2%  +200% and +5 ms
+mixed     p(50)     7.73     7.73   +0.1%  +30% and +1 ms
+mixed     p(95)    13.23    12.27   -7.3%  +60% and +2 ms
+mixed     p(99)    19.59    19.87   +1.4%  +200% and +5 ms
+exit 0

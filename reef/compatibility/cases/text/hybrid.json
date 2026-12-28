@@ -1,0 +1,241 @@
+[
+ {
+  "id": "T143",
+  "also_shows": ["A351", "T142", "T145"],
+  "area": "text search",
+  "title": "Multi-query with an ANN and a BM25 subquery",
+  "url": "https://turbopuffer.com/docs/hybrid",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "t": "blue whale"},
+      {"id": 2, "vector": [0, 1], "t": "red whale whale"},
+      {"id": 3, "vector": [1, 1], "t": "bear"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "queries": [
+      {"rank_by": ["vector", "ANN", [1, 0]], "limit": 2},
+      {"rank_by": ["t", "BM25", "whale"], "limit": 2}
+     ]
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["results.0.rows.*.id", "equals", [1, 3]],
+      ["results.1.rows.*.id", "equals", [2, 1]],
+      ["billing", "absent", false],
+      ["performance", "absent", false]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "queries": [
+      {"rank_by": ["vector", "ANN", [1, 0]], "limit": 2},
+      {"rank_by": ["t", "BM25", "whale"], "limit": 2}
+     ],
+     "rerank_by": ["RRF"]
+    },
+    "expect": {"status": 200, "body": [["results.0.rows.0.id", "equals", 1]]}
+   }
+  ]
+ },
+ {
+  "id": "T159",
+  "also_shows": ["T160", "A267"],
+  "area": "text search",
+  "title": "compute_attributes VectorDist on a BM25 query",
+  "url": "https://turbopuffer.com/docs/hybrid#computing-additional-features",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "t": "blue whale"},
+      {"id": 2, "vector": [0, 1], "t": "red whale whale"},
+      {"id": 3, "vector": [1, 1], "t": "bear"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["t", "BM25", "whale"],
+     "limit": 10,
+     "compute_attributes": {"d": ["vector", "VectorDist", [0, 1]]}
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2, 1]], ["rows.*.d", "close", [0, 1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "queries": [
+      {
+       "rank_by": ["vector", "ANN", [1, 0]],
+       "limit": 1,
+       "compute_attributes": {"s": ["t", "BM25", "whale"]}
+      },
+      {
+       "rank_by": ["t", "BM25", "whale"],
+       "limit": 1,
+       "compute_attributes": {"d": ["vector", "VectorDist", [1, 0]]}
+      }
+     ]
+    },
+    "expect": {
+     "status": 200,
+     "body": [["results.0.rows.0.s", "absent", false], ["results.1.rows.0.d", "close", 1]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "D143",
+  "also_shows": ["D144", "D145", "D147", "D149", "Q102", "Q100"],
+  "area": "models and copies",
+  "title": "rerank_by.model (required)",
+  "url": "https://turbopuffer.com/docs/reranking",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "include_attributes": ["text"],
+     "rerank_by": {"attribute": "text", "query": "change name"}
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "include_attributes": ["text"],
+     "rerank_by": {"model": "local/lexical-v1", "query": "change name"}
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "include_attributes": ["text"],
+     "rerank_by": {"model": "local/lexical-v1", "attribute": "text"}
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "include_attributes": ["text"],
+     "rerank_by": {"model": "local/lexical-v1", "attribute": "text", "query": "change name"}
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.0.id", "equals", 2],
+      ["rows.0.text", "equals", "change my name"],
+      ["rows.0.$dist", "absent", false]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "D174",
+  "also_shows": ["Q104", "D151", "Q70", "D167", "D168", "D169"],
+  "area": "models and copies",
+  "title": "Aggregation queries not supported with model reranking",
+  "url": "https://turbopuffer.com/docs/reranking",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "aggregate_by": {"n": ["Count"]},
+     "rerank_by": {"model": "local/lexical-v1", "attribute": "text", "query": "change name"}
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["vector", "ANN", [1, 0]],
+     "limit": 1,
+     "include_attributes": ["text"],
+     "rerank_by": {"model": "local/lexical-v1", "attribute": "text", "query": "change name"}
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "queries": [
+      {"rank_by": ["vector", "ANN", [1, 0]], "limit": 2, "include_attributes": ["text"]},
+      {"rank_by": ["vector", "ANN", [0, 1]], "limit": 2, "include_attributes": ["text"]}
+     ],
+     "limit": 1,
+     "rerank_by": {"model": "local/lexical-v1", "attribute": "text", "query": "change name"}
+    },
+    "expect": {"status": 200, "body": [["results", "length", 1], ["results.0.rows.*.id", "equals", [2]]]}
+   }
+  ]
+ }
+]

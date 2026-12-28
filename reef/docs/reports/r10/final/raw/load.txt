@@ -1,0 +1,20 @@
+2026-12-25T02:09:25Z versions: load 2.41 3.11 2.68, idle 99.3%
+2026-12-25T02:09:30Z seed: load 2.22 3.06 2.67, idle 99.8%
+2026-12-25T02:12:26Z end: load 1.62 2.32 2.44, idle 61.1%
+2026-12-25T02:12:32Z chat-full: load 1.45 2.26 2.42, idle 75.0%
+2026-12-25T02:15:35Z big: load 4.67 3.28 2.77, idle 32.9%
+2026-12-25T02:18:43Z end: load 4.96 4.35 3.30, idle 29.2%
+2026-12-25T02:18:44Z sweep-full-limit8: load 4.96 4.35 3.30
+2026-12-25T02:20:33Z sweep-end: load 4.46 4.48 3.48
+2026-12-25T02:22:58Z paired 1 base: load 1.92 3.45 3.23
+2026-12-25T02:25:45Z paired 2 now: load 1.04 2.44 2.88
+2026-12-25T02:26:49Z paired 3 now: load 1.10 2.18 2.76
+2026-12-25T02:27:53Z paired 4 base: load 1.10 1.98 2.65
+2026-12-25T02:30:38Z paired 5 base: load 0.92 1.54 2.37
+2026-12-25T02:33:23Z paired 6 now: load 0.96 1.31 2.14
+2026-12-25T02:34:25Z paired end: load 0.99 1.25 2.06
+2026-12-25T02:34:27Z ingest-now: load 0.99 1.25 2.06
+2026-12-25T02:34:45Z sweep-quiet: load 0.99 1.23 2.04
+2026-12-25T02:35:39Z chat-full-quiet: load 1.76 1.40 2.05
+2026-12-25T02:38:21Z ingest-base: load 1.13 1.25 1.89
+2026-12-25T02:38:39Z last-end: load 1.09 1.24 1.87

@@ -1,0 +1,1373 @@
+row	case	audit	body_assertions_per_link	method_outcome	differing_steps	transports
+W1	W1	done	1.2	done		typed.query, typed.write
+W2	W1	done	1.2	done		typed.query, typed.write
+W3	W3	done	1.333	done		sdk.request, typed.write
+W4	A1	done	0.667	done		sdk.request
+W5	W5	partial	0.0	partial		typed.write
+W7	W7	done	2.0	done		http, typed.query, typed.write
+W8	W8	done	0.778	done		typed.metadata, typed.query, typed.write
+W9	W9	done	1.667	done		typed.query, typed.write
+W11	W1	done	1.2	done		typed.query, typed.write
+W13	W1	done	1.2	done		typed.query, typed.write
+W14	W14	done	0.5	done		typed.query, typed.write
+W15	W15	done	3.0	done		typed.query, typed.write
+W16	W16	done	1.0	done		typed.metadata, typed.write
+W17	W17	done	0.667	done		typed.query, typed.write
+W18	W17	done	0.667	done		typed.query, typed.write
+W19	W19	done	2.0	done		typed.write
+W20	W20	done	6.0	done		typed.query, typed.write
+W21	W19	done	2.0	done		typed.write
+W22	W17	done	0.667	done		typed.query, typed.write
+W23	W23	done	1.5	done		typed.query, typed.write
+W24	W24	done	2.0	done		typed.write
+W25	W25	done	2.0	done		typed.write
+W26	W23	done	1.5	done		typed.query, typed.write
+W27	W27	done	1.0	done		typed.query, typed.write
+W28	W24	done	2.0	done		typed.write
+W29	W25	done	2.0	done		typed.write
+W30	W27	done	1.0	done		typed.query, typed.write
+W31	W31	done	2.5	done		stand-in, typed.query, typed.write
+W32	D81	done	1.0	done		typed.write
+W33	W33	done	3.0	done		stand-in, typed.query, typed.write
+W34	W34	done	5.0	done		typed.query, typed.write
+W35	W35	done	0.4	done		typed.query, typed.write
+W36	W35	done	0.4	done		typed.query, typed.write
+W37	W35	done	0.4	done		typed.query, typed.write
+W38	W38	done	1.0	done		typed.write
+W39	W39	done	0.5	done		typed.write
+W40	W40	done	2.0	done		typed.query, typed.write
+W41	W39	done	0.5	done		typed.write
+W42	W42	partial	0.0	partial		typed.write
+W43	D74	done	1.0	done		typed.write
+W44	D74	done	1.0	done		typed.write
+W46	W46	done	1.0	done		typed.query, typed.write
+W47	W46	done	1.0	done		typed.query, typed.write
+W48	W46	done	1.0	done		typed.query, typed.write
+W49	W49	done	1.0	done		typed.write
+W50	W50	done	2.0	done		typed.query, typed.write
+W51	W51	done	1.0	done		typed.write
+W52	W49	done	1.0	done		typed.write
+W53	W53	done	1.667	done		typed.query, typed.write
+W54	W54	done	0.333	done		typed.query, typed.write
+W55	W54	done	0.333	done		typed.query, typed.write
+W56	W24	done	2.0	done		typed.write
+W57	W25	done	2.0	done		typed.write
+W58	W58	done	1.5	done		typed.query, typed.write
+W59	W59	done	3.0	done		typed.query, typed.write
+W60	W54	done	0.333	done		typed.query, typed.write
+W61	W61	done	1.6	done		typed.query, typed.write
+W62	W61	done	1.6	done		typed.query, typed.write
+W65	W65	done	2.0	done		typed.write
+W66	W65	done	2.0	done		typed.write
+W67	W35	done	0.4	done		typed.query, typed.write
+W68	W68	done	2.0	done		typed.query, typed.write
+W69	W69	done	1.0	done		typed.query, typed.write
+W70	W70	done	3.0	done		typed.write
+W71	W69	done	1.0	done		typed.query, typed.write
+W72	W72	done	0.714	changed	2,3	typed.query, typed.write
+W73	W73	done	2.667	changed	6,7	typed.write
+W74	W73	done	2.667	changed	6,7	typed.write
+W75	W72	done	0.714	changed	2,3	typed.query, typed.write
+W78	W79	done	0.625	done	2,4,6,8	typed.metadata, typed.query, typed.write
+W79	W79	done	0.625	done	2,4,6,8	typed.metadata, typed.query, typed.write
+W80	W80	done	0.571	done	2,4,7	typed.metadata, typed.query, typed.write
+W81	W80	done	0.571	done	2,4,7	typed.metadata, typed.query, typed.write
+W82	S142	done	1.364	changed	10	namespace.metadata, typed.metadata, typed.query, typed.write
+W83	W83	done	0.375	done	3	typed.metadata, typed.update_metadata, typed.write
+W84	W83	done	0.375	done	3	typed.metadata, typed.update_metadata, typed.write
+W86	W86	done	1.25	done		namespace.copy_from, typed.metadata, typed.write
+W87	W87	done	0.556	changed	2,3	sdk.request, typed.query, typed.write
+W88	W88	done	0.429	done		typed.delete_all, typed.metadata, typed.query, typed.write
+W90	W73	done	2.667	changed	6,7	typed.write
+W91	W88	done	0.429	done		typed.delete_all, typed.metadata, typed.query, typed.write
+W92	W83	done	0.375	done	3	typed.metadata, typed.update_metadata, typed.write
+W93	W93	done	1.667	done		namespace.branch_from, typed.query, typed.write
+W94	W94	done	1.2	done		typed.metadata, typed.query, typed.write
+W95	W94	done	1.2	done		typed.metadata, typed.query, typed.write
+W96	W96	done	1.0	done		typed.write
+W97	W94	done	1.2	done		typed.metadata, typed.query, typed.write
+W98	W98	done	0.0	done		typed.write
+W99	W99	done	3.0	done		typed.query, typed.write
+W100	W100	done	0.0	done		typed.write
+W101	W101	done	1.125	done		typed.metadata, typed.write
+W102	W8	done	0.778	done		typed.metadata, typed.query, typed.write
+W103	T2	done	0.222	done		typed.metadata, typed.write
+W104	F111	done	0.667	done		typed.metadata, typed.query, typed.write
+W105	S128	done	1.25	done		typed.query, typed.write
+W107	W107	done	1.5	done		typed.metadata, typed.write
+W108	W108	done	1.667	done		typed.metadata, typed.query, typed.write
+W110	W107	done	1.5	done		typed.metadata, typed.write
+W111	V66	done	0.75	done		typed.metadata, typed.write
+W112	W107	done	1.5	done		typed.metadata, typed.write
+W115	W115	done	4.0	done	5	typed.metadata, typed.query, typed.write
+W116	W116	missing	0.0	missing		typed.write
+W117	W117	documentation conflict	0.0	missing		typed.write
+W119	W119	done	1.5	done	2	typed.metadata, typed.query, typed.write
+W120	W120	done	2.333	done		typed.query, typed.write
+W121	W121	done	7.5	done		typed.query, typed.write
+W125	S142	done	1.364	changed	10	namespace.metadata, typed.metadata, typed.query, typed.write
+W126	S142	done	1.364	changed	10	namespace.metadata, typed.metadata, typed.query, typed.write
+W127	W127	done	4.0	done		typed.query, typed.write
+W128	W127	done	4.0	done		typed.query, typed.write
+W129	W127	done	4.0	done		typed.query, typed.write
+W130	W127	done	4.0	done		typed.query, typed.write
+W131	W127	done	4.0	done		typed.query, typed.write
+W133	W61	done	1.6	done		typed.query, typed.write
+W134	W134	done	2.667	done		typed.write
+W135	W134	done	2.667	done		typed.write
+W136	W134	done	2.667	done		typed.write
+W137	W137	partial	0.0	partial		typed.write
+W138	W138	partial	0.0	partial		typed.write
+W139	W139	done	3.25	done		typed.write
+W140	W140	done	3.0	done		typed.write
+W141	W31	done	2.5	done		stand-in, typed.query, typed.write
+W142	W31	done	2.5	done		stand-in, typed.query, typed.write
+W143	W140	done	3.0	done		typed.write
+W144	W144	done	7.0	done		typed.query, typed.write
+W145	W145	done	6.0	done		typed.query, typed.write
+W146	W146	done	7.0	done		typed.query, typed.write
+W147	W146	done	7.0	done		typed.query, typed.write
+W148	W148	done	9.0	done		typed.query, typed.write
+W149	W149	done	6.0	done		typed.metadata, typed.query, typed.write
+W150	W150	done	6.0	done		typed.query, typed.write
+W151	W151	done	3.0	done		typed.query, typed.write
+W152	W152	documentation conflict	2.0	done		typed.query, typed.write
+W153	W153	done	4.0	done		namespace.query, namespace.write
+W154	W154	done	4.0	done		typed.query, typed.write
+W155	W155	done	2.0	done		namespace.write, typed.query, typed.write
+W156	W156	done	3.0	done		typed.query, typed.write
+W157	W157	done	3.0	done		typed.query, typed.write
+W158	W158	done	1.375	done		sdk.request, typed.query, typed.write
+W159	W159	partial	0.0	partial		typed.write
+W160	W158	partial	1.375	done		sdk.request, typed.query, typed.write
+W161	W161	done	6.0	done		sdk.request, typed.query, typed.write
+W162	W162	done	3.5	done		sdk.request, typed.query, typed.write
+W163	W158	done	1.375	done		sdk.request, typed.query, typed.write
+W164	W158	done	1.375	done		sdk.request, typed.query, typed.write
+W165	W158	done	1.375	done		sdk.request, typed.query, typed.write
+W166	W166	done	1.5	done		sdk.request, typed.write
+W167	W158	done	1.375	done		sdk.request, typed.query, typed.write
+W168	W158	done	1.375	done		sdk.request, typed.query, typed.write
+W171	W158	done	1.375	done		sdk.request, typed.query, typed.write
+W172	W172	partial	1.0	changed	2,3,4	sdk.request, typed.write
+W173	W162	done	3.5	done		sdk.request, typed.query, typed.write
+W175	W175	done	1.0	done		namespace.poll_copy_from, namespace.start_copy_from, typed.write
+W176	W175	done	1.0	done		namespace.poll_copy_from, namespace.start_copy_from, typed.write
+W179	W179	done	2.0	done		typed.query, typed.write
+W180	W137	partial	0.0	partial		typed.write
+W181	W139	done	3.25	done		typed.write
+W182	W139	done	3.25	done		typed.write
+W184	W139	done	3.25	done		typed.write
+W185	W185	done	3.0	done		stand-in, typed.write
+W188	W188	done	2.0	done		typed.metadata, typed.write
+W189	W189	done	1.25	done		typed.metadata, typed.query, typed.write
+W190	W189	done	1.25	done		typed.metadata, typed.query, typed.write
+W191	W191	done	5.0	done		typed.metadata, typed.query, typed.write
+W192	W192	done	3.333	done		typed.query, typed.write
+W193	S142	done	1.364	changed	10	namespace.metadata, typed.metadata, typed.query, typed.write
+W198	W120	done	2.333	done		typed.query, typed.write
+W199	W199	done	2.0	done		namespace.query, typed.query, typed.write
+W201	W120	done	2.333	done		typed.query, typed.write
+W203	W121	done	7.5	done		typed.query, typed.write
+W205	W205	done	3.0	done		typed.query, typed.write
+W207	W179	done	2.0	done		typed.query, typed.write
+W208	W205	done	3.0	done		typed.query, typed.write
+W209	W209	done	3.0	done		typed.metadata, typed.query, typed.write
+W210	W210	done	2.0	done		typed.multi_query, typed.query, typed.write
+W211	W211	done	5.0	done		namespace.query, namespace.write, typed.metadata
+Q1	Q1	done	4.5	done		namespace.query, typed.query, typed.write
+Q2	Q2	done	2.0	done		typed.query, typed.write
+Q6	Q6	done	4.0	done		typed.query, typed.write
+Q7	Q7	done	1.333	done		typed.query, typed.write
+Q8	Q7	done	1.333	done		typed.query, typed.write
+Q9	Q9	partial	0.0	partial		typed.query, typed.write
+Q10	Q10	done	1.5	done		typed.query, typed.write
+Q11	Q11	done	2.0	done		typed.query, typed.write
+Q12	Q11	done	2.0	done		typed.query, typed.write
+Q13	Q11	done	2.0	done		typed.query, typed.write
+Q14	Q14	done	2.0	done		typed.query, typed.write
+Q15	Q15	done	1.4	done		namespace.query, typed.multi_query, typed.query, typed.write
+Q16	Q10	done	1.5	done		typed.query, typed.write
+Q17	Q17	done	4.0	done		typed.query, typed.write
+Q21	Q21	done	2.5	done		typed.query, typed.write
+Q22	Q22	done	2.333	done		namespace.query, typed.query, typed.write
+Q23	Q15	done	1.4	done		namespace.query, typed.multi_query, typed.query, typed.write
+Q24	Q15	done	1.4	done		namespace.query, typed.multi_query, typed.query, typed.write
+Q25	Q15	done	1.4	done		namespace.query, typed.multi_query, typed.query, typed.write
+Q26	Q26	done	1.0	done		typed.query, typed.write
+Q27	Q15	done	1.4	done		namespace.query, typed.multi_query, typed.query, typed.write
+Q28	Q28	done	3.0	done		typed.query, typed.write
+Q29	Q28	done	3.0	done		typed.query, typed.write
+Q30	Q30	done	2.333	done		typed.query, typed.write
+Q31	Q31	done	2.0	done		typed.query, typed.write
+Q32	Q31	done	2.0	done		typed.query, typed.write
+Q33	Q30	done	2.333	done		typed.query, typed.write
+Q34	Q34	done	1.5	done		typed.query, typed.write
+Q35	Q34	done	1.5	done		typed.query, typed.write
+Q36	Q36	done	2.25	done		typed.query, typed.write
+Q37	Q36	done	2.25	done		typed.query, typed.write
+Q38	Q36	done	2.25	done		typed.query, typed.write
+Q39	Q36	done	2.25	done		typed.query, typed.write
+Q40	Q40	done	1.333	done		typed.query, typed.write
+Q41	Q40	done	1.333	done		typed.query, typed.write
+Q42	Q40	done	1.333	done		typed.query, typed.write
+Q43	Q43	done	1.286	done		typed.query, typed.write
+Q44	Q44	done	4.0	done		typed.query, typed.write
+Q45	Q45	done	3.0	done		typed.query, typed.write
+Q46	Q43	done	1.286	done		typed.query, typed.write
+Q47	Q43	done	1.286	done		typed.query, typed.write
+Q48	Q48	done	7.0	done		typed.query, typed.write
+Q49	Q43	done	1.286	done		typed.query, typed.write
+Q50	Q43	done	1.286	done		typed.query, typed.write
+Q51	Q43	done	1.286	done		typed.query, typed.write
+Q52	Q53	done	0.75	done		typed.query, typed.write
+Q53	Q53	done	0.75	done		typed.query, typed.write
+Q54	Q54	done	1.5	done		typed.query, typed.write
+Q55	Q55	done	2.0	done		typed.query, typed.write
+Q56	Q56	done	1.333	done		typed.query, typed.write
+Q57	Q54	done	1.5	done		typed.query, typed.write
+Q58	Q58	done	0.429	done		typed.query, typed.write
+Q59	Q58	done	0.429	done		typed.query, typed.write
+Q60	Q58	done	0.429	done		typed.query, typed.write
+Q61	Q61	done	1.0	done		typed.query, typed.write
+Q62	Q61	done	1.0	done		typed.query, typed.write
+Q63	Q63	done	0.6	done		typed.query, typed.write
+Q64	Q63	done	0.6	done		typed.query, typed.write
+Q65	Q65	done	1.4	done		typed.query, typed.write
+Q66	Q65	done	1.4	done		typed.query, typed.write
+Q67	Q65	done	1.4	done		typed.query, typed.write
+Q68	Q68	done	0.667	done		typed.query, typed.write
+Q69	Q68	done	0.667	done		typed.query, typed.write
+Q70	D174	done	0.571	done		typed.multi_query, typed.query, typed.write
+Q71	Q71	done	0.4	done		typed.query, typed.write
+Q72	Q72	done	1.333	done		typed.query, typed.write
+Q73	Q72	done	1.333	done		typed.query, typed.write
+Q74	Q71	done	0.4	done		typed.query, typed.write
+Q75	Q71	done	0.4	done		typed.query, typed.write
+Q76	Q76	done	1.333	done		typed.query, typed.write
+Q77	Q77	done	0.875	done		typed.query, typed.write
+Q78	Q77	done	0.875	done		typed.query, typed.write
+Q79	Q77	done	0.875	done		typed.query, typed.write
+Q80	Q77	done	0.875	done		typed.query, typed.write
+Q81	Q81	done	1.0	done		typed.query, typed.write
+Q82	Q81	done	1.0	done		typed.query, typed.write
+Q83	Q231	done	0.167	done		typed.query, typed.write
+Q84	Q84	done	1.0	done		typed.query, typed.write
+Q85	Q85	done	1.0	done		typed.query, typed.write
+Q86	Q86	done	8.0	done		typed.query, typed.write
+Q87	Q87	done	0.667	done		typed.query, typed.write
+Q88	Q88	done	0.571	done		typed.query, typed.write
+Q89	Q72	done	1.333	done		typed.query, typed.write
+Q90	Q231	done	0.167	done		typed.query, typed.write
+Q91	Q88	done	0.571	done		typed.query, typed.write
+Q92	Q92	done	0.5	done		typed.multi_query, typed.write
+Q93	Q93	done	0.667	done		typed.multi_query, typed.write
+Q94	Q94	done	1.0	done		typed.multi_query, typed.write
+Q96	Q96	done	0.667	done		typed.multi_query, typed.multi_query + extra_body, typed.write
+Q97	Q96	done	0.667	done		typed.multi_query, typed.multi_query + extra_body, typed.write
+Q100	D143	done	0.857	done		typed.query, typed.write
+Q101	Q101	partial	0.0	partial		typed.query, typed.write
+Q102	D143	done	0.857	done		typed.query, typed.write
+Q103	Q103	done	2.333	done		namespace.query, typed.multi_query, typed.write
+Q104	D174	done	0.571	done		typed.multi_query, typed.query, typed.write
+Q105	Q105	done	1.5	done		typed.query, typed.write
+Q106	Q106	done	0.364	done		typed.multi_query, typed.write
+Q107	Q106	done	0.364	done		typed.multi_query, typed.write
+Q108	Q106	done	0.364	done		typed.multi_query, typed.write
+Q109	Q109	done	1.167	done		typed.multi_query, typed.write
+Q110	Q109	done	1.167	done		typed.multi_query, typed.write
+Q111	Q106	done	0.364	done		typed.multi_query, typed.write
+Q112	Q154	done	2.75	done		namespace.multi_query, typed.multi_query, typed.write
+Q113	Q154	done	2.75	done		namespace.multi_query, typed.multi_query, typed.write
+Q114	Q115	done	0.5	done		typed.query, typed.write
+Q115	Q115	done	0.5	done		typed.query, typed.write
+Q116	Q115	done	0.5	done		typed.query, typed.write
+Q117	Q117	done	2.0	done		typed.multi_query, typed.query, typed.write, vector.decode_vector
+Q118	Q117	done	2.0	done		typed.multi_query, typed.query, typed.write, vector.decode_vector
+Q119	Q120	done	0.667	done		typed.query, typed.write
+Q120	Q120	done	0.667	done		typed.query, typed.write
+Q121	Q120	done	0.667	done		typed.query, typed.write
+Q123	Q123	done	1.286	done		typed.query, typed.write
+Q124	D37	done	0.8	done		typed.query, typed.write
+Q125	Q148	done	0.75	done		typed.query, typed.write
+Q126	Q43	done	1.286	done		typed.query, typed.write
+Q127	Q92	done	0.5	done		typed.multi_query, typed.write
+Q128	Q71	done	0.4	done		typed.query, typed.write
+Q129	Q88	done	0.571	done		typed.query, typed.write
+Q130	Q123	done	1.286	done		typed.query, typed.write
+Q132	Q123	done	1.286	done		typed.query, typed.write
+Q133	Q133	partial	0.0	partial		typed.query, typed.write
+Q134	Q133	partial	0.0	partial		typed.query, typed.write
+Q135	Q123	done	1.286	done		typed.query, typed.write
+Q136	Q123	done	1.286	done		typed.query, typed.write
+Q137	Q137	partial	0.5	partial		typed.metadata, typed.query, typed.write
+Q138	Q123	done	1.286	done		typed.query, typed.write
+Q139	Q123	done	1.286	done		typed.query, typed.write
+Q140	Q140	partial	0.5	partial		typed.query, typed.write
+Q141	Q22	done	2.333	done		namespace.query, typed.query, typed.write
+Q142	Q142	done	1.0	done		typed.query, typed.write
+Q143	Q1	done	4.5	done		namespace.query, typed.query, typed.write
+Q144	Q144	done	2.0	done		namespace.query, typed.write
+Q145	Q148	done	0.75	done		typed.query, typed.write
+Q146	Q146	done	1.5	done		typed.query, typed.write
+Q147	Q147	done	2.0	done		typed.query, typed.write
+Q148	Q148	done	0.75	done		typed.query, typed.write
+Q149	Q149	done	1.0	done		typed.query, typed.write
+Q151	Q151	done	1.5	done		namespace.multi_query, typed.write
+Q152	Q92	done	0.5	done		typed.multi_query, typed.write
+Q153	Q96	done	0.667	done		typed.multi_query, typed.multi_query + extra_body, typed.write
+Q154	Q154	done	2.75	done		namespace.multi_query, typed.multi_query, typed.write
+Q155	Q68	done	0.667	done		typed.query, typed.write
+Q156	Q158	done	0.833	done		typed.query, typed.write
+Q157	Q30	done	2.333	done		typed.query, typed.write
+Q158	Q158	done	0.833	done		typed.query, typed.write
+Q162	Q2	done	2.0	done		typed.query, typed.write
+Q168	Q168	unresolved	3.0	done		typed.metadata, typed.write
+Q169	F11	done	0.625	done		typed.query, typed.write
+Q170	F1	done	0.7	done		typed.query, typed.write
+Q171	F39	done	0.778	done		typed.query, typed.write
+Q172	F35	done	1.0	done		typed.query, typed.write
+Q173	F58	done	0.5	done		typed.query, typed.write
+Q174	F74	done	0.8	done		typed.query, typed.write
+Q175	F79	done	0.429	done		typed.query, typed.write
+Q176	F89	done	0.467	done		typed.query, typed.write
+Q178	Q178	done	1.25	done		typed.explain_query, typed.write
+Q179	A10	done	0.0	done		sdk.request, typed.delete_all, typed.explain_query, typed.hint_cache_warm, typed.metadata, typed.query, typed.recall, typed.update_metadata, typed.write
+Q180	Q178	done	1.25	done		typed.explain_query, typed.write
+Q181	Q178	done	1.25	done		typed.explain_query, typed.write
+Q182	Q182	partial	0.0	partial		typed.explain_query + extra_body, typed.write
+Q183	Q178	done	1.25	done		typed.explain_query, typed.write
+Q184	Q184	partial	0.0	partial		typed.explain_query, typed.write
+Q185	Q185	partial	0.0	partial		typed.explain_query, typed.write
+Q186	Q186	done	2.0	done		namespace.explain_query, typed.write
+Q188	Q188	partial	0.0	partial		typed.explain_query, typed.write
+Q194	Q7	done	1.333	done		typed.query, typed.write
+Q195	W8	done	0.778	done		typed.metadata, typed.query, typed.write
+Q196	W7	done	2.0	done		http, typed.query, typed.write
+Q197	Q197	done	2.333	done		typed.explain_query, typed.query, typed.write
+Q198	F111	done	0.667	done		typed.metadata, typed.query, typed.write
+Q202	S221	done	0.714	done	2,4	sdk.request, typed.hint_cache_warm, typed.query, typed.write
+Q205	Q115	done	0.5	done		typed.query, typed.write
+Q210	S111	done	1.0	done		typed.query, typed.write
+Q211	Q211	done	2.0	done		typed.query, typed.write
+Q214	W53	done	1.667	done		typed.query, typed.write
+Q216	D153	done	1.5	done		typed.query, typed.write
+Q218	F67	done	1.0	done		typed.explain_query, typed.query, typed.write
+Q219	F58	done	0.5	done		typed.query, typed.write
+Q220	F89	done	0.467	done		typed.query, typed.write
+Q221	T55	done	1.5	done		typed.query, typed.write
+Q222	F68	done	1.0	done		typed.query, typed.write
+Q223	F77	done	1.0	done		typed.query, typed.write
+Q224	W210	done	2.0	done		typed.multi_query, typed.query, typed.write
+Q225	Q76	done	1.333	done		typed.query, typed.write
+Q226	Q87	done	0.667	done		typed.query, typed.write
+Q227	Q88	done	0.571	done		typed.query, typed.write
+Q228	Q228	done	0.667	done		typed.query, typed.write
+Q229	Q228	done	0.667	done		typed.query, typed.write
+Q230	Q88	done	0.571	done		typed.query, typed.write
+Q231	Q231	done	0.167	done		typed.query, typed.write
+Q232	Q228	done	0.667	done		typed.query, typed.write
+Q233	Q231	done	0.167	done		typed.query, typed.write
+Q234	Q234	done	2.0	done		typed.query, typed.write
+Q235	Q235	done	1.0	done		typed.query, typed.write
+Q236	Q235	done	1.0	done		typed.query, typed.write
+Q237	Q231	done	0.167	done		typed.query, typed.write
+Q238	Q235	done	1.0	done		typed.query, typed.write
+Q239	Q235	done	1.0	done		typed.query, typed.write
+Q240	Q235	done	1.0	done		typed.query, typed.write
+Q241	Q235	done	1.0	done		typed.query, typed.write
+Q242	Q242	done	3.0	done		typed.query, typed.write
+Q243	Q250	done	0.833	done		typed.query, typed.write
+Q244	Q234	done	2.0	done		typed.query, typed.write
+Q245	Q234	done	2.0	done		typed.query, typed.write
+Q246	Q250	done	0.833	done		typed.query, typed.write
+Q247	Q247	done	3.0	done		typed.query, typed.write
+Q248	Q250	done	0.833	done		typed.query, typed.write
+Q249	Q250	done	0.833	done		typed.query, typed.write
+Q250	Q250	done	0.833	done		typed.query, typed.write
+Q251	Q250	done	0.833	done		typed.query, typed.write
+Q252	Q231	done	0.167	done		typed.query, typed.write
+Q253	Q253	done	3.0	done		typed.query, typed.write
+Q254	Q254	done	1.0	done		typed.query, typed.write
+Q255	Q254	done	1.0	done		typed.query, typed.write
+Q256	Q254	done	1.0	done		typed.query, typed.write
+Q257	Q254	done	1.0	done		typed.query, typed.write
+Q258	Q254	done	1.0	done		typed.query, typed.write
+F1	F1	done	0.7	done		typed.query, typed.write
+F2	F2	done	1.4	done		typed.query, typed.write
+F3	F1	done	0.7	done		typed.query, typed.write
+F4	F14	done	1.0	done		typed.query, typed.write
+F5	F5	done	1.0	done		typed.query, typed.write
+F6	F6	done	1.333	done		typed.query, typed.write
+F7	F6	done	1.333	done		typed.query, typed.write
+F8	F5	done	1.0	done		typed.query, typed.write
+F9	F9	done	1.667	done		typed.query, typed.write
+F10	F9	done	1.667	done		typed.query, typed.write
+F11	F11	done	0.625	done		typed.query, typed.write
+F12	F11	done	0.625	done		typed.query, typed.write
+F13	F13	partial	1.0	partial		http, typed.write
+F14	F14	done	1.0	done		typed.query, typed.write
+F15	F14	done	1.0	done		typed.query, typed.write
+F16	F6	done	1.333	done		typed.query, typed.write
+F17	F14	done	1.0	done		typed.query, typed.write
+F18	F18	done	3.0	done		namespace.query, typed.write
+F19	F19	done	3.0	done		typed.query, typed.write
+F20	F20	done	4.0	done		typed.query, typed.write
+F21	F35	done	1.0	done		typed.query, typed.write
+F22	F35	done	1.0	done		typed.query, typed.write
+F23	F2	done	1.4	done		typed.query, typed.write
+F24	F2	done	1.4	done		typed.query, typed.write
+F25	F1	done	0.7	done		typed.query, typed.write
+F26	F11	done	0.625	done		typed.query, typed.write
+F27	F11	done	0.625	done		typed.query, typed.write
+F28	F11	done	0.625	done		typed.query, typed.write
+F29	F1	done	0.7	done		typed.query, typed.write
+F30	F1	done	0.7	done		typed.query, typed.write
+F31	F1	done	0.7	done		typed.query, typed.write
+F32	F1	done	0.7	done		typed.query, typed.write
+F33	F2	done	1.4	done		typed.query, typed.write
+F34	F2	done	1.4	done		typed.query, typed.write
+F35	F35	done	1.0	done		typed.query, typed.write
+F36	F35	done	1.0	done		typed.query, typed.write
+F37	F35	done	1.0	done		typed.query, typed.write
+F38	F35	done	1.0	done		typed.query, typed.write
+F39	F39	done	0.778	done		typed.query, typed.write
+F40	F40	done	1.0	done		typed.query, typed.write
+F41	F41	done	1.0	done		typed.query, typed.write
+F42	F39	done	0.778	done		typed.query, typed.write
+F43	F39	done	0.778	done		typed.query, typed.write
+F44	F39	done	0.778	done		typed.query, typed.write
+F45	F40	done	1.0	done		typed.query, typed.write
+F46	F41	done	1.0	done		typed.query, typed.write
+F47	F39	done	0.778	done		typed.query, typed.write
+F48	F39	done	0.778	done		typed.query, typed.write
+F49	F40	done	1.0	done		typed.query, typed.write
+F50	F41	done	1.0	done		typed.query, typed.write
+F51	F39	done	0.778	done		typed.query, typed.write
+F52	F40	done	1.0	done		typed.query, typed.write
+F53	F41	done	1.0	done		typed.query, typed.write
+F54	F54	done	0.625	done		typed.query, typed.write
+F55	F54	done	0.625	done		typed.query, typed.write
+F56	F54	done	0.625	done		typed.query, typed.write
+F57	F54	done	0.625	done		typed.query, typed.write
+F58	F58	done	0.5	done		typed.query, typed.write
+F59	F59	done	4.0	done		typed.query, typed.write
+F60	F60	done	2.2	done		typed.query, typed.write
+F61	F60	done	2.2	done		typed.query, typed.write
+F62	F60	done	2.2	done		typed.query, typed.write
+F63	F63	done	1.0	done		typed.query, typed.write
+F64	F60	done	2.2	done		typed.query, typed.write
+F65	F65	done	1.0	done		typed.query, typed.write
+F66	F60	done	2.2	done		typed.query, typed.write
+F67	F67	done	1.0	done		typed.explain_query, typed.query, typed.write
+F68	F68	done	1.0	done		typed.query, typed.write
+F69	F58	done	0.5	done		typed.query, typed.write
+F70	F70	done	1.75	done		typed.query, typed.write
+F71	F58	done	0.5	done		typed.query, typed.write
+F72	F72	done	2.0	done		typed.query, typed.write
+F73	F58	done	0.5	done		typed.query, typed.write
+F74	F74	done	0.8	done		typed.query, typed.write
+F75	F74	done	0.8	done		typed.query, typed.write
+F76	F74	done	0.8	done		typed.query, typed.write
+F77	F77	done	1.0	done		typed.query, typed.write
+F78	F74	done	0.8	done		typed.query, typed.write
+F79	F79	done	0.429	done		typed.query, typed.write
+F80	F79	done	0.429	done		typed.query, typed.write
+F81	F79	done	0.429	done		typed.query, typed.write
+F82	F79	done	0.429	done		typed.query, typed.write
+F83	F84	done	0.833	done		typed.query, typed.write
+F84	F84	done	0.833	done		typed.query, typed.write
+F85	F84	done	0.833	done		typed.query, typed.write
+F86	F84	done	0.833	done		typed.query, typed.write
+F87	F79	done	0.429	done		typed.query, typed.write
+F88	F88	done	1.5	done		typed.query, typed.write
+F89	F89	done	0.467	done		typed.query, typed.write
+F90	F90	done	2.0	done		typed.query, typed.write
+F91	F89	done	0.467	done		typed.query, typed.write
+F92	F89	done	0.467	done		typed.query, typed.write
+F93	F90	done	2.0	done		typed.query, typed.write
+F94	F89	done	0.467	done		typed.query, typed.write
+F95	F90	done	2.0	done		typed.query, typed.write
+F96	F89	done	0.467	done		typed.query, typed.write
+F97	F102	done	2.5	done		typed.explain_query, typed.query, typed.write
+F99	F59	done	4.0	done		typed.query, typed.write
+F100	F59	done	4.0	done		typed.query, typed.write
+F101	F101	done	2.0	done		typed.explain_query, typed.query, typed.write
+F102	F102	done	2.5	done		typed.explain_query, typed.query, typed.write
+F103	F103	done	1.5	done		typed.query, typed.write
+F104	F104	done	16.0	done		typed.explain_query, typed.query, typed.write
+F105	F105	done	10.0	done		typed.explain_query, typed.query, typed.write
+F106	F106	partial	1.5	changed		typed.query, typed.recall, typed.write
+F107	F106	done	1.5	changed		typed.query, typed.recall, typed.write
+F108	F108	done	4.0	done		typed.query, typed.write
+F109	F109	done	4.0	done		typed.explain_query, typed.query, typed.write
+F110	Q197	done	2.333	done		typed.explain_query, typed.query, typed.write
+F111	F111	done	0.667	done		typed.metadata, typed.query, typed.write
+F112	F111	done	0.667	done		typed.metadata, typed.query, typed.write
+T1	T1	done	2.5	done		typed.query, typed.write
+T2	T2	done	0.222	done		typed.metadata, typed.write
+T3	T3	done	0.75	done		typed.query, typed.write
+T4	T4	done	1.333	done		typed.query, typed.write
+T5	T1	done	2.5	done		typed.query, typed.write
+T6	T4	done	1.333	done		typed.query, typed.write
+T7	T1	done	2.5	done		typed.query, typed.write
+T8	T1	done	2.5	done		typed.query, typed.write
+T9	D37	done	0.8	done		typed.query, typed.write
+T10	T10	done	3.0	done		typed.query, typed.write
+T11	W1	done	1.2	done		typed.query, typed.write
+T13	T13	done	3.0	done		namespace.query, namespace.write
+T14	T10	done	3.0	done		typed.query, typed.write
+T15	T15	done	2.0	done		typed.metadata, typed.query, typed.write
+T16	T15	done	2.0	done		typed.metadata, typed.query, typed.write
+T17	T17	done	4.0	done		typed.query, typed.write
+T18	T18	done	4.0	done		typed.write
+T19	T19	done	1.5	done		typed.query, typed.write
+T20	T20	done	1.0	done		typed.query, typed.write
+T21	T21	done	2.0	done		typed.query, typed.write
+T22	T22	done	1.5	done		typed.query, typed.write
+T23	T21	done	2.0	done		typed.query, typed.write
+T24	T15	done	2.0	done		typed.metadata, typed.query, typed.write
+T25	T26	done	2.0	done		typed.query, typed.write
+T26	T26	done	2.0	done		typed.query, typed.write
+T27	T26	done	2.0	done		typed.query, typed.write
+T28	T29	done	2.0	done		typed.query, typed.write
+T29	T29	done	2.0	done		typed.query, typed.write
+T30	T29	done	2.0	done		typed.query, typed.write
+T31	T31	done	1.5	done		typed.query, typed.write
+T32	T31	done	1.5	done		typed.query, typed.write
+T33	T31	done	1.5	done		typed.query, typed.write
+T34	T31	done	1.5	done		typed.query, typed.write
+T35	T26	done	2.0	done		typed.query, typed.write
+T36	T21	done	2.0	done		typed.query, typed.write
+T37	T37	done	2.0	done		typed.query, typed.write
+T38	T37	done	2.0	done		typed.query, typed.write
+T39	T39	done	1.5	done		typed.query, typed.write
+T40	T39	done	1.5	done		typed.query, typed.write
+T41	T39	done	1.5	done		typed.query, typed.write
+T42	T39	done	1.5	done		typed.query, typed.write
+T43	T39	done	1.5	done		typed.query, typed.write
+T44	T39	done	1.5	done		typed.query, typed.write
+T45	T39	done	1.5	done		typed.query, typed.write
+T46	F89	done	0.467	done		typed.query, typed.write
+T47	T3	done	0.75	done		typed.query, typed.write
+T48	T48	done	1.5	done		typed.query, typed.write
+T49	T48	done	1.5	done		typed.query, typed.write
+T50	T3	done	0.75	done		typed.query, typed.write
+T52	F89	done	0.467	done		typed.query, typed.write
+T53	F89	done	0.467	done		typed.query, typed.write
+T54	F89	done	0.467	done		typed.query, typed.write
+T55	T55	done	1.5	done		typed.query, typed.write
+T56	T56	done	0.667	done		typed.query, typed.write
+T57	F79	done	0.429	done		typed.query, typed.write
+T58	F79	done	0.429	done		typed.query, typed.write
+T59	F84	done	0.833	done		typed.query, typed.write
+T60	F84	done	0.833	done		typed.query, typed.write
+T61	F79	done	0.429	done		typed.query, typed.write
+T62	T62	done	4.0	done		typed.query, typed.write
+T63	T62	done	4.0	done		typed.query, typed.write
+T64	F79	done	0.429	done		typed.query, typed.write
+T65	F79	done	0.429	done		typed.query, typed.write
+T66	T66	done	2.0	done		typed.metadata, typed.query, typed.write
+T67	T66	done	2.0	done		typed.metadata, typed.query, typed.write
+T68	Q63	done	0.6	done		typed.query, typed.write
+T69	T69	done	2.0	done		typed.query, typed.write
+T70	Q61	done	1.0	done		typed.query, typed.write
+T71	Q61	done	1.0	done		typed.query, typed.write
+T72	Q55	done	2.0	done		typed.query, typed.write
+T73	Q55	done	2.0	done		typed.query, typed.write
+T74	Q54	done	1.5	done		typed.query, typed.write
+T75	Q56	done	1.333	done		typed.query, typed.write
+T76	Q63	done	0.6	done		typed.query, typed.write
+T77	T77	partial	1.0	partial		typed.query, typed.write
+T78	Q53	done	0.75	done		typed.query, typed.write
+T79	Q53	done	0.75	done		typed.query, typed.write
+T80	Q63	done	0.6	done		typed.query, typed.write
+T81	Q58	done	0.429	done		typed.query, typed.write
+T82	Q58	done	0.429	done		typed.query, typed.write
+T83	Q58	done	0.429	done		typed.query, typed.write
+T84	T69	done	2.0	done		typed.query, typed.write
+T85	T85	done	2.0	done		typed.query, typed.write
+T87	T87	done	11.0	done		typed.metadata, typed.query, typed.write
+T88	T2	done	0.222	done		typed.metadata, typed.write
+T89	T89	done	5.5	done		typed.metadata, typed.query, typed.write
+T90	T90	done	2.0	done		typed.query, typed.write
+T91	T91	partial	0.0	partial		typed.query, typed.write
+T92	T92	done	2.0	done		typed.query, typed.write
+T93	T93	partial	0.0	partial		typed.query, typed.write
+T94	T94	done	6.0	done		typed.metadata, typed.query, typed.write
+T95	T95	done	1.0	done		typed.query, typed.write
+T96	T95	done	1.0	done		typed.query, typed.write
+T97	T95	done	1.0	done		typed.query, typed.write
+T98	T98	partial	0.0	partial		typed.query, typed.write
+T99	T99	partial	0.0	partial		typed.query, typed.write
+T100	T100	done	2.0	done		typed.metadata, typed.query, typed.write
+T101	T101	done	3.0	done		typed.write
+T102	T101	done	3.0	done		typed.write
+T103	T101	done	3.0	done		typed.write
+T104	T101	done	3.0	done		typed.write
+T105	T101	done	3.0	done		typed.write
+T106	T106	done	1.75	done		typed.query, typed.write
+T107	T107	done	1.0	done		typed.write
+T108	T106	done	1.75	done		typed.query, typed.write
+T109	T106	done	1.75	done		typed.query, typed.write
+T110	T106	done	1.75	done		typed.query, typed.write
+T111	T107	done	1.0	done		typed.write
+T112	T107	done	1.0	done		typed.write
+T113	T107	done	1.0	done		typed.write
+T114	T107	done	1.0	done		typed.write
+T115	T115	done	2.0	done		typed.query, typed.write
+T116	T95	done	1.0	done		typed.query, typed.write
+T117	T117	done	2.0	done		typed.query, typed.write
+T118	T118	done	1.0	done		typed.query, typed.write
+T119	T119	done	1.0	done		typed.query, typed.write
+T120	T120	done	2.0	done		typed.metadata, typed.query, typed.write
+T121	T121	done	2.0	done		typed.query, typed.write
+T122	T122	done	0.5	done		typed.query, typed.write
+T123	T123	done	2.0	done		typed.query, typed.write
+T124	T124	done	2.0	done		typed.query, typed.write
+T125	T125	done	1.0	done		typed.query, typed.write
+T126	T126	done	1.0	done		typed.query, typed.write
+T127	T127	done	1.0	done		typed.query, typed.write
+T128	T128	done	1.0	done		typed.query, typed.write
+T129	T129	done	2.0	done		typed.query, typed.write
+T130	T130	done	1.0	done		typed.query, typed.write
+T131	T131	done	1.0	done		typed.query, typed.write
+T132	T132	done	1.0	done		typed.query, typed.write
+T133	T133	done	1.0	done		typed.query, typed.write
+T134	T134	done	1.0	done		typed.query, typed.write
+T135	T135	partial	0.0	partial		typed.query, typed.write
+T136	T136	done	5.0	done		typed.write
+T137	T137	partial	0.0	partial		typed.query, typed.write
+T138	T138	done	7.0	done		typed.metadata, typed.query, typed.write
+T139	T139	done	6.0	done		typed.metadata, typed.query, typed.write
+T140	T140	done	6.0	done		typed.metadata, typed.query, typed.write
+T142	T143	done	1.25	done		typed.multi_query, typed.write
+T143	T143	done	1.25	done		typed.multi_query, typed.write
+T144	Q151	done	1.5	done		namespace.multi_query, typed.write
+T145	T143	done	1.25	done		typed.multi_query, typed.write
+T146	Q106	done	0.364	done		typed.multi_query, typed.write
+T147	Q106	done	0.364	done		typed.multi_query, typed.write
+T148	Q106	done	0.364	done		typed.multi_query, typed.write
+T149	Q109	done	1.167	done		typed.multi_query, typed.write
+T150	Q106	done	0.364	done		typed.multi_query, typed.write
+T151	Q109	done	1.167	done		typed.multi_query, typed.write
+T152	Q109	done	1.167	done		typed.multi_query, typed.write
+T153	Q109	done	1.167	done		typed.multi_query, typed.write
+T154	T154	done	2.0	done		typed.multi_query, typed.write
+T155	Q103	done	2.333	done		namespace.query, typed.multi_query, typed.write
+T158	T22	done	1.5	done		typed.query, typed.write
+T159	T159	done	1.333	done		typed.multi_query, typed.query, typed.write
+T160	T159	done	1.333	done		typed.multi_query, typed.query, typed.write
+V1	V1	done	0.625	done		typed.query, typed.write
+V2	F14	done	1.0	done		typed.query, typed.write
+V3	W192	done	3.333	done		typed.query, typed.write
+V4	V4	unresolved	3.667	changed	10	sdk.request, typed.explain_query, typed.metadata, typed.query, typed.recall, typed.write
+V6	V4	partial	3.667	changed	10	sdk.request, typed.explain_query, typed.metadata, typed.query, typed.recall, typed.write
+V7	V37	done	0.636	changed		typed.recall, typed.write
+V9	D65	done	0.75	done		typed.metadata, typed.query, typed.write
+V10	V10	done	5.0	done		typed.query, typed.write
+V11	V1	done	0.625	done		typed.query, typed.write
+V12	V1	done	0.625	done		typed.query, typed.write
+V13	V1	done	0.625	done		typed.query, typed.write
+V14	S25	done	0.75	done		typed.query, typed.write
+V15	V15	done	1.0	done		typed.query, typed.write
+V16	V16	done	2.25	done		namespace.query, typed.metadata, typed.query, typed.write
+V17	V15	done	1.0	done		typed.query, typed.write
+V18	V15	done	1.0	done		typed.query, typed.write
+V19	V16	done	2.25	done		namespace.query, typed.metadata, typed.query, typed.write
+V20	V15	done	1.0	done		typed.query, typed.write
+V21	V1	done	0.625	done		typed.query, typed.write
+V22	V1	done	0.625	done		typed.query, typed.write
+V23	V1	done	0.625	done		typed.query, typed.write
+V24	V29	done	0.8	done		typed.metadata, typed.query, typed.write
+V25	V29	done	0.8	done		typed.metadata, typed.query, typed.write
+V27	V29	done	0.8	done		typed.metadata, typed.query, typed.write
+V28	V28	done	3.0	done		typed.query, typed.write
+V29	V29	done	0.8	done		typed.metadata, typed.query, typed.write
+V30	V29	done	0.8	done		typed.metadata, typed.query, typed.write
+V31	V29	done	0.8	done		typed.metadata, typed.query, typed.write
+V32	V29	done	0.8	done		typed.metadata, typed.query, typed.write
+V37	V37	done	0.636	changed		typed.recall, typed.write
+V38	V38	partial	0.0	changed		typed.recall, typed.write
+V39	V4	done	3.667	changed	10	sdk.request, typed.explain_query, typed.metadata, typed.query, typed.recall, typed.write
+V40	A10	done	0.0	done		sdk.request, typed.delete_all, typed.explain_query, typed.hint_cache_warm, typed.metadata, typed.query, typed.recall, typed.update_metadata, typed.write
+V41	V41	done	1.0	changed	2,3	sdk.request, typed.recall, typed.write
+V43	V43	partial	0.0	partial		typed.recall, typed.write
+V44	V37	done	0.636	changed		typed.recall, typed.write
+V45	V49	done	1.2	changed		typed.recall, typed.write
+V46	V46	partial	0.0	partial		typed.recall, typed.write
+V47	V37	done	0.636	changed		typed.recall, typed.write
+V48	V37	done	0.636	changed		typed.recall, typed.write
+V49	V49	done	1.2	changed		typed.recall, typed.write
+V50	V37	done	0.636	changed		typed.recall, typed.write
+V51	V49	done	1.2	changed		typed.recall, typed.write
+V52	V52	missing	0.0	changed		typed.recall, typed.write
+V53	V53	partial	0.0	changed		typed.recall, typed.write
+V54	V37	done	0.636	changed		typed.recall, typed.write
+V55	V37	done	0.636	changed		typed.recall, typed.write
+V56	V37	done	0.636	changed		typed.recall, typed.write
+V57	V49	done	1.2	changed		typed.recall, typed.write
+V58	V49	done	1.2	changed		typed.recall, typed.write
+V59	V37	done	0.636	changed		typed.recall, typed.write
+V60	V60	unresolved	0.0	done		typed.recall, typed.write
+V62	V62	done	0.818	done		typed.metadata, typed.write
+V63	W107	done	1.5	done		typed.metadata, typed.write
+V64	W80	done	0.571	done	2,4,7	typed.metadata, typed.query, typed.write
+V65	W80	done	0.571	done	2,4,7	typed.metadata, typed.query, typed.write
+V66	V66	done	0.75	done		typed.metadata, typed.write
+V67	V62	done	0.818	done		typed.metadata, typed.write
+V68	V62	done	0.818	done		typed.metadata, typed.write
+V69	V62	done	0.818	done		typed.metadata, typed.write
+V70	V62	done	0.818	done		typed.metadata, typed.write
+V72	V72	done	3.0	done		typed.query, typed.write
+V73	V72	done	3.0	done		typed.query, typed.write
+V74	A137	done	1.333	done		typed.metadata, typed.query, typed.write
+V75	W108	done	1.667	done		typed.metadata, typed.query, typed.write
+V77	W108	done	1.667	done		typed.metadata, typed.query, typed.write
+V81	V62	done	0.818	done		typed.metadata, typed.write
+V85	V85	done	4.0	done		typed.metadata, typed.query, typed.update_metadata, typed.write
+V87	V62	done	0.818	done		typed.metadata, typed.write
+V88	V88	partial	0.0	partial		typed.write
+V89	V62	done	0.818	done		typed.metadata, typed.write
+V90	W80	done	0.571	done	2,4,7	typed.metadata, typed.query, typed.write
+V91	V91	done	1.5	done		typed.delete_all, typed.metadata, typed.query, typed.write
+V92	S212	done	0.8	done		sdk.request, typed.delete_all, typed.metadata, typed.query, typed.write
+V93	S217	done	0.4	done		typed.delete_all
+V94	W88	done	0.429	done		typed.delete_all, typed.metadata, typed.query, typed.write
+V96	W88	done	0.429	done		typed.delete_all, typed.metadata, typed.query, typed.write
+V100	V91	done	1.5	done		typed.delete_all, typed.metadata, typed.query, typed.write
+V101	V101	done	2.0	done		typed.query, typed.write
+S1	S5	done	0.333	done		typed.query, typed.write
+S2	W94	done	1.2	done		typed.metadata, typed.query, typed.write
+S3	W96	done	1.0	done		typed.write
+S4	S5	done	0.333	done		typed.query, typed.write
+S5	S5	done	0.333	done		typed.query, typed.write
+S6	W8	done	0.778	done		typed.metadata, typed.query, typed.write
+S7	W8	done	0.778	done		typed.metadata, typed.query, typed.write
+S8	S8	done	3.0	done		typed.write
+S9	S9	done	1.333	done		typed.query, typed.write
+S10	S10	done	1.5	done		http, typed.query, typed.write
+S11	S11	done	4.0	done		typed.query, typed.write
+S12	S12	done	1.0	done		typed.query, typed.write
+S13	W8	done	0.778	done		typed.metadata, typed.query, typed.write
+S14	S14	done	0.714	done		typed.query, typed.write
+S15	S15	done	2.0	done		typed.query, typed.write
+S16	S16	done	1.333	done		typed.metadata, typed.query, typed.write
+S17	S17	done	2.0	done		typed.query, typed.write
+S18	S18	done	2.0	done		typed.query, typed.write
+S19	S19	done	2.0	done		typed.query, typed.write
+S20	S20	done	2.0	done		typed.query, typed.write
+S21	W8	done	0.778	done		typed.metadata, typed.query, typed.write
+S22	S22	done	2.0	done		typed.query, typed.write
+S23	S23	done	2.0	done		typed.query, typed.write
+S24	S24	done	3.0	done		typed.query, typed.write
+S25	S25	done	0.75	done		typed.query, typed.write
+S26	S26	done	1.5	done		typed.query, typed.write
+S27	V29	done	0.8	done		typed.metadata, typed.query, typed.write
+S28	V16	done	2.25	done		namespace.query, typed.metadata, typed.query, typed.write
+S29	S29	done	1.5	done		typed.query, typed.write
+S30	S29	done	1.5	done		typed.query, typed.write
+S31	W101	done	1.125	done		typed.metadata, typed.write
+S32	W101	done	1.125	done		typed.metadata, typed.write
+S33	W101	done	1.125	done		typed.metadata, typed.write
+S34	W101	done	1.125	done		typed.metadata, typed.write
+S35	S35	done	3.0	done		typed.query, typed.write
+S36	S16	done	1.333	done		typed.metadata, typed.query, typed.write
+S37	S37	partial	0.0	partial		typed.metadata, typed.write
+S38	S14	done	0.714	done		typed.query, typed.write
+S39	S14	done	0.714	done		typed.query, typed.write
+S40	S14	done	0.714	done		typed.query, typed.write
+S41	S14	done	0.714	done		typed.query, typed.write
+S42	S14	done	0.714	done		typed.query, typed.write
+S43	S88	done	2.0	done		typed.query, typed.write
+S44	S44	done	0.667	done		typed.metadata, typed.write
+S45	S44	done	0.667	done		typed.metadata, typed.write
+S46	S46	partial	0.0	partial		typed.write
+S47	S25	done	0.75	done		typed.query, typed.write
+S48	V29	done	0.8	done		typed.metadata, typed.query, typed.write
+S50	S50	partial	1.0	partial		typed.query, typed.write
+S51	F111	done	0.667	done		typed.metadata, typed.query, typed.write
+S52	Q197	done	2.333	done		typed.explain_query, typed.query, typed.write
+S53	S126	done	0.833	done		typed.query, typed.write
+S54	T2	done	0.222	done		typed.metadata, typed.write
+S55	F74	done	0.8	done		typed.query, typed.write
+S56	F70	done	1.75	done		typed.query, typed.write
+S57	S57	done	4.0	done		typed.metadata, typed.query, typed.write
+S58	V16	done	2.25	done		namespace.query, typed.metadata, typed.query, typed.write
+S59	S59	done	2.0	done		typed.metadata, typed.query, typed.write
+S60	F74	done	0.8	done		typed.query, typed.write
+S61	F77	done	1.0	done		typed.query, typed.write
+S62	F74	done	0.8	done		typed.query, typed.write
+S63	F70	done	1.75	done		typed.query, typed.write
+S64	F70	done	1.75	done		typed.query, typed.write
+S65	F68	done	1.0	done		typed.query, typed.write
+S66	F67	done	1.0	done		typed.explain_query, typed.query, typed.write
+S67	F79	done	0.429	done		typed.query, typed.write
+S68	F88	done	1.5	done		typed.query, typed.write
+S69	T2	done	0.222	done		typed.metadata, typed.write
+S70	T4	done	1.333	done		typed.query, typed.write
+S71	T3	done	0.75	done		typed.query, typed.write
+S72	T15	done	2.0	done		typed.metadata, typed.query, typed.write
+S73	S73	done	3.0	done		typed.metadata, typed.query, typed.write
+S74	S74	done	2.0	done		typed.metadata, typed.query, typed.write
+S75	T2	done	0.222	done		typed.metadata, typed.write
+S76	T20	done	1.0	done		typed.query, typed.write
+S77	T122	done	0.5	done		typed.query, typed.write
+S78	S78	done	2.0	done		typed.query, typed.write
+S79	T19	done	1.5	done		typed.query, typed.write
+S80	S80	done	1.5	done		typed.query, typed.write
+S81	S81	done	2.5	done		typed.query, typed.write
+S82	S81	done	2.5	done		typed.query, typed.write
+S83	S83	done	1.25	done		typed.metadata, typed.write
+S84	S83	done	1.25	done		typed.metadata, typed.write
+S85	S83	done	1.25	done		typed.metadata, typed.write
+S86	V15	done	1.0	done		typed.query, typed.write
+S87	S87	partial	3.0	partial		typed.query, typed.write
+S88	S88	done	2.0	done		typed.query, typed.write
+S89	S88	done	2.0	done		typed.query, typed.write
+S91	S91	done	1.667	done		typed.write
+S92	S91	done	1.667	done		typed.write
+S93	D60	done	0.333	done		typed.query, typed.write
+S94	D65	done	0.75	done		typed.metadata, typed.query, typed.write
+S95	S95	done	1.6	done		typed.metadata, typed.query, typed.write
+S96	S91	done	1.667	done		typed.write
+S97	S95	done	1.6	done		typed.metadata, typed.query, typed.write
+S98	S95	done	1.6	done		typed.metadata, typed.query, typed.write
+S99	S95	done	1.6	done		typed.metadata, typed.query, typed.write
+S100	S100	documentation conflict	1.0	done		typed.write
+S101	S100	done	1.0	done		typed.write
+S102	A117	done	0.6	done		typed.write
+S103	Q148	done	0.75	done		typed.query, typed.write
+S104	F111	done	0.667	done		typed.metadata, typed.query, typed.write
+S105	S105	partial	0.0	partial		typed.query, typed.write
+S106	S106	done	2.0	done		typed.query, typed.write
+S107	S9	done	1.333	done		typed.query, typed.write
+S108	S109	done	1.0	done		typed.metadata, typed.write
+S109	S109	done	1.0	done		typed.metadata, typed.write
+S110	W205	done	3.0	done		typed.query, typed.write
+S111	S111	done	1.0	done		typed.query, typed.write
+S112	Q115	done	0.5	done		typed.query, typed.write
+S113	S113	done	5.0	done		namespace.write, typed.query
+S114	S114	partial	0.0	partial		typed.write
+S115	A137	done	1.333	done		typed.metadata, typed.query, typed.write
+S116	S116	done	0.667	done		typed.write
+S117	S117	done	1.0	done		typed.write
+S118	S117	done	1.0	done		typed.write
+S119	S119	done	5.0	done		typed.metadata, typed.query, typed.write
+S121	S147	done	0.923	done		typed.metadata, typed.write
+S122	S44	done	0.667	done		typed.metadata, typed.write
+S123	T2	done	0.222	done		typed.metadata, typed.write
+S124	S124	done	2.5	done		typed.metadata, typed.query, typed.write
+S125	S125	done	2.5	done		namespace.schema, namespace.update_schema, namespace.write, typed.query
+S126	S126	done	0.833	done		typed.query, typed.write
+S127	S126	done	0.833	done		typed.query, typed.write
+S128	S128	done	1.25	done		typed.query, typed.write
+S129	S128	done	1.25	done		typed.query, typed.write
+S130	S128	done	1.25	done		typed.query, typed.write
+S131	D60	done	0.333	done		typed.query, typed.write
+S132	D137	done	1.167	done		typed.metadata, typed.query, typed.write
+S133	D137	done	1.167	done		typed.metadata, typed.query, typed.write
+S134	S126	done	0.833	done		typed.query, typed.write
+S135	W100	done	0.0	done		typed.write
+S136	S136	done	2.0	done		typed.query, typed.write
+S137	S137	documentation conflict	0.0	partial		typed.write
+S138	S138	done	1.333	done		typed.query, typed.write
+S139	S139	partial	0.0	partial		typed.write
+S142	S142	done	1.364	changed	10	namespace.metadata, typed.metadata, typed.query, typed.write
+S143	S142	done	1.364	changed	10	namespace.metadata, typed.metadata, typed.query, typed.write
+S147	S147	done	0.923	done		typed.metadata, typed.write
+S148	A10	done	0.0	done		sdk.request, typed.delete_all, typed.explain_query, typed.hint_cache_warm, typed.metadata, typed.query, typed.recall, typed.update_metadata, typed.write
+S149	S147	done	0.923	done		typed.metadata, typed.write
+S151	S147	done	0.923	done		typed.metadata, typed.write
+S152	S147	done	0.923	done		typed.metadata, typed.write
+S153	S147	done	0.923	done		typed.metadata, typed.write
+S154	A65	done	0.333	done		typed.query, typed.write
+S155	S147	done	0.923	done		typed.metadata, typed.write
+S156	S147	done	0.923	done		typed.metadata, typed.write
+S157	S147	done	0.923	done		typed.metadata, typed.write
+S158	S147	done	0.923	done		typed.metadata, typed.write
+S159	W79	done	0.625	done	2,4,6,8	typed.metadata, typed.query, typed.write
+S160	S160	done	2.0	done		typed.metadata, typed.write
+S161	S160	done	2.0	done		typed.metadata, typed.write
+S162	S142	done	1.364	changed	10	namespace.metadata, typed.metadata, typed.query, typed.write
+S163	S142	done	1.364	changed	10	namespace.metadata, typed.metadata, typed.query, typed.write
+S164	S142	done	1.364	changed	10	namespace.metadata, typed.metadata, typed.query, typed.write
+S165	S142	done	1.364	changed	10	namespace.metadata, typed.metadata, typed.query, typed.write
+S166	S180	done	0.471	done	4	typed.metadata, typed.update_metadata, typed.write
+S167	S180	done	0.471	done	4	typed.metadata, typed.update_metadata, typed.write
+S168	S168	partial	0.0	partial		typed.metadata, typed.query, typed.update_metadata, typed.write
+S169	S168	partial	0.0	partial		typed.metadata, typed.query, typed.update_metadata, typed.write
+S170	S180	done	0.471	done	4	typed.metadata, typed.update_metadata, typed.write
+S171	S171	missing	0.0	missing		typed.metadata, typed.update_metadata, typed.write
+S172	W88	done	0.429	done		typed.delete_all, typed.metadata, typed.query, typed.write
+S173	V62	done	0.818	done		typed.metadata, typed.write
+S174	S185	done	0.778	done		typed.metadata, typed.query, typed.update_metadata, typed.write
+S175	S175	documentation conflict	7.0	done		sdk.request, typed.metadata, typed.write
+S176	S176	done	4.0	done		namespace.metadata, typed.write
+S178	S178	done	2.0	done		typed.update_metadata, typed.update_metadata + extra_body, typed.write
+S179	A7	done	0.0	done		typed.delete_all, typed.hint_cache_warm, typed.metadata, typed.query, typed.update_metadata, typed.write
+S180	S180	done	0.471	done	4	typed.metadata, typed.update_metadata, typed.write
+S181	S180	done	0.471	done	4	typed.metadata, typed.update_metadata, typed.write
+S182	S180	done	0.471	done	4	typed.metadata, typed.update_metadata, typed.write
+S183	S180	done	0.471	done	4	typed.metadata, typed.update_metadata, typed.write
+S185	S185	done	0.778	done		typed.metadata, typed.query, typed.update_metadata, typed.write
+S186	S185	done	0.778	done		typed.metadata, typed.query, typed.update_metadata, typed.write
+S187	S185	done	0.778	done		typed.metadata, typed.query, typed.update_metadata, typed.write
+S188	S185	done	0.778	done		typed.metadata, typed.query, typed.update_metadata, typed.write
+S190	W83	done	0.375	done	3	typed.metadata, typed.update_metadata, typed.write
+S191	W83	done	0.375	done	3	typed.metadata, typed.update_metadata, typed.write
+S192	W83	done	0.375	done	3	typed.metadata, typed.update_metadata, typed.write
+S193	S193	partial	0.0	partial		typed.update_metadata, typed.write
+S194	S194	partial	0.0	partial		typed.update_metadata, typed.write
+S195	S195	done	1.0	done		typed.update_metadata, typed.write
+S197	S241	done	2.6	done		namespace.update_metadata, namespace.update_schema, namespace.write, typed.metadata, typed.query, typed.write
+S199	S199	done	1.0	done		sdk.request, typed.write
+S200	A16	done	0.25	done		sdk.request, typed.query, typed.write
+S201	A10	done	0.0	done		sdk.request, typed.delete_all, typed.explain_query, typed.hint_cache_warm, typed.metadata, typed.query, typed.recall, typed.update_metadata, typed.write
+S202	S199	done	1.0	done		sdk.request, typed.write
+S203	S199	done	1.0	done		sdk.request, typed.write
+S204	S204	done	1.5	done		client.namespaces, sdk.request, typed.write
+S205	S199	done	1.0	done		sdk.request, typed.write
+S206	S199	done	1.0	done		sdk.request, typed.write
+S207	S204	done	1.5	done		client.namespaces, sdk.request, typed.write
+S208	S208	partial	0.0	partial		sdk.request, typed.write
+S209	S204	done	1.5	done		client.namespaces, sdk.request, typed.write
+S212	S212	done	0.8	done		sdk.request, typed.delete_all, typed.metadata, typed.query, typed.write
+S213	A7	done	0.0	done		typed.delete_all, typed.hint_cache_warm, typed.metadata, typed.query, typed.update_metadata, typed.write
+S214	S212	done	0.8	done		sdk.request, typed.delete_all, typed.metadata, typed.query, typed.write
+S215	S212	done	0.8	done		sdk.request, typed.delete_all, typed.metadata, typed.query, typed.write
+S216	S212	done	0.8	done		sdk.request, typed.delete_all, typed.metadata, typed.query, typed.write
+S217	S217	done	0.4	done		typed.delete_all
+S218	S217	done	0.4	done		typed.delete_all
+S219	S219	done	1.333	done		namespace.delete_all, namespace.exists, typed.write
+S221	S221	done	0.714	done	2,4	sdk.request, typed.hint_cache_warm, typed.query, typed.write
+S222	A7	done	0.0	done		typed.delete_all, typed.hint_cache_warm, typed.metadata, typed.query, typed.update_metadata, typed.write
+S223	S221	done	0.714	done	2,4	sdk.request, typed.hint_cache_warm, typed.query, typed.write
+S224	S221	done	0.714	done	2,4	sdk.request, typed.hint_cache_warm, typed.query, typed.write
+S225	S221	done	0.714	done	2,4	sdk.request, typed.hint_cache_warm, typed.query, typed.write
+S227	S227	done	1.5	done		namespace.hint_cache_warm, typed.write
+S230	S180	done	0.471	done	4	typed.metadata, typed.update_metadata, typed.write
+S231	S180	done	0.471	done	4	typed.metadata, typed.update_metadata, typed.write
+S232	S180	done	0.471	done	4	typed.metadata, typed.update_metadata, typed.write
+S233	S180	done	0.471	done	4	typed.metadata, typed.update_metadata, typed.write
+S234	S180	done	0.471	done	4	typed.metadata, typed.update_metadata, typed.write
+S235	S180	done	0.471	done	4	typed.metadata, typed.update_metadata, typed.write
+S236	S180	done	0.471	done	4	typed.metadata, typed.update_metadata, typed.write
+S237	S237	done	2.5	done		typed.metadata, typed.update_metadata, typed.write
+S241	S241	done	2.6	done		namespace.update_metadata, namespace.update_schema, namespace.write, typed.metadata, typed.query, typed.write
+S242	S241	done	2.6	done		namespace.update_metadata, namespace.update_schema, namespace.write, typed.metadata, typed.query, typed.write
+S243	S180	done	0.471	done	4	typed.metadata, typed.update_metadata, typed.write
+S244	S180	done	0.471	done	4	typed.metadata, typed.update_metadata, typed.write
+S248	S248	done	3.0	done		typed.metadata, typed.query, typed.update_metadata, typed.write
+S251	S241	done	2.6	done		namespace.update_metadata, namespace.update_schema, namespace.write, typed.metadata, typed.query, typed.write
+D1	W88	done	0.429	done		typed.delete_all, typed.metadata, typed.query, typed.write
+D2	W93	done	1.667	done		namespace.branch_from, typed.query, typed.write
+D6	W88	done	0.429	done		typed.delete_all, typed.metadata, typed.query, typed.write
+D7	W88	done	0.429	done		typed.delete_all, typed.metadata, typed.query, typed.write
+D8	D8	done	1.5	done		sdk.request, typed.query, typed.write
+D9	W189	done	1.25	done		typed.metadata, typed.query, typed.write
+D10	W83	done	0.375	done	3	typed.metadata, typed.update_metadata, typed.write
+D11	W83	done	0.375	done	3	typed.metadata, typed.update_metadata, typed.write
+D12	S180	done	0.471	done	4	typed.metadata, typed.update_metadata, typed.write
+D14	A169	done	0.667	done		typed.metadata, typed.query, typed.write
+D15	W88	done	0.429	done		typed.delete_all, typed.metadata, typed.query, typed.write
+D16	W88	done	0.429	done		typed.delete_all, typed.metadata, typed.query, typed.write
+D17	W88	done	0.429	done		typed.delete_all, typed.metadata, typed.query, typed.write
+D18	W72	done	0.714	changed	2,3	typed.query, typed.write
+D19	D19	not applicable	0.0	partial		typed.write
+D22	D22	done	1.667	done	2	namespace.copy_from, typed.delete_all, typed.query, typed.write
+D23	W72	done	0.714	changed	2,3	typed.query, typed.write
+D28	S199	done	1.0	done		sdk.request, typed.write
+D29	D29	done	2.5	done		client.namespaces, namespace.copy_from, namespace.delete_all, typed.query, typed.write
+D30	D29	done	2.5	done		client.namespaces, namespace.copy_from, namespace.delete_all, typed.query, typed.write
+D31	D22	done	1.667	done	2	namespace.copy_from, typed.delete_all, typed.query, typed.write
+D33	T56	done	0.667	done		typed.query, typed.write
+D34	Q158	done	0.833	done		typed.query, typed.write
+D35	Q65	done	1.4	done		typed.query, typed.write
+D36	Q158	done	0.833	done		typed.query, typed.write
+D37	D37	done	0.8	done		typed.query, typed.write
+D38	D37	done	0.8	done		typed.query, typed.write
+D39	A10	done	0.0	done		sdk.request, typed.delete_all, typed.explain_query, typed.hint_cache_warm, typed.metadata, typed.query, typed.recall, typed.update_metadata, typed.write
+D41	D22	done	1.667	done	2	namespace.copy_from, typed.delete_all, typed.query, typed.write
+D42	W72	done	0.714	changed	2,3	typed.query, typed.write
+D44	W72	done	0.714	changed	2,3	typed.query, typed.write
+D45	W79	done	0.625	done	2,4,6,8	typed.metadata, typed.query, typed.write
+D46	W80	done	0.571	done	2,4,7	typed.metadata, typed.query, typed.write
+D47	D47	done	1.0	done		typed.query, typed.write
+D48	D47	done	1.0	done		typed.query, typed.write
+D49	D47	done	1.0	done		typed.query, typed.write
+D50	D50	done	6.0	done		typed.delete_all, typed.query, typed.write
+D51	S138	done	1.333	done		typed.query, typed.write
+D52	S138	done	1.333	done		typed.query, typed.write
+D53	S136	done	2.0	done		typed.query, typed.write
+D54	S124	done	2.5	done		typed.metadata, typed.query, typed.write
+D56	D124	done	2.8	done		typed.metadata, typed.query, typed.write
+D57	S95	done	1.6	done		typed.metadata, typed.query, typed.write
+D58	D123	partial	0.0	missing		typed.write
+D59	D59	done	5.0	done		typed.metadata, typed.query, typed.write
+D60	D60	done	0.333	done		typed.query, typed.write
+D61	D65	done	0.75	done		typed.metadata, typed.query, typed.write
+D62	D65	done	0.75	done		typed.metadata, typed.query, typed.write
+D63	D65	done	0.75	done		typed.metadata, typed.query, typed.write
+D64	D65	done	0.75	done		typed.metadata, typed.query, typed.write
+D65	D65	done	0.75	done		typed.metadata, typed.query, typed.write
+D66	D65	done	0.75	done		typed.metadata, typed.query, typed.write
+D67	Q21	done	2.5	done		typed.query, typed.write
+D68	D65	done	0.75	done		typed.metadata, typed.query, typed.write
+D69	D65	done	0.75	done		typed.metadata, typed.query, typed.write
+D70	D70	partial	1.0	partial		typed.write
+D71	Q140	partial	0.5	partial		typed.query, typed.write
+D72	D65	done	0.75	done		typed.metadata, typed.query, typed.write
+D73	D65	done	0.75	done		typed.metadata, typed.query, typed.write
+D74	D74	done	1.0	done		typed.write
+D75	D74	done	1.0	done		typed.write
+D76	D76	partial	0.0	partial		typed.write
+D77	D76	partial	0.0	partial		typed.write
+D78	D76	partial	0.0	partial		typed.write
+D79	D79	done	1.0	done		typed.write
+D80	W31	done	2.5	done		stand-in, typed.query, typed.write
+D81	D81	done	1.0	done		typed.write
+D82	D81	done	1.0	done		typed.write
+D83	D83	done	4.0	done		stand-in, typed.query, typed.write
+D84	D60	done	0.333	done		typed.query, typed.write
+D85	D85	done	3.0	done		stand-in, typed.query, typed.write
+D86	D182	done	2.5	done		typed.query, typed.write
+D89	D89	partial	0.0	partial		typed.write
+D91	D91	done	0.0	done		typed.metadata, typed.write
+D92	D91	done	0.0	done		typed.metadata, typed.write
+D121	D124	done	2.8	done		typed.metadata, typed.query, typed.write
+D122	D124	done	2.8	done		typed.metadata, typed.query, typed.write
+D123	D123	missing	0.0	missing		typed.write
+D124	D124	done	2.8	done		typed.metadata, typed.query, typed.write
+D125	D125	partial	2.0	partial		typed.query, typed.write
+D126	D126	done	1.0	done		typed.query, typed.write
+D130	W33	done	3.0	done		stand-in, typed.query, typed.write
+D131	D60	done	0.333	done		typed.query, typed.write
+D132	D81	done	1.0	done		typed.write
+D133	D81	done	1.0	done		typed.write
+D134	D81	done	1.0	done		typed.write
+D135	D60	done	0.333	done		typed.query, typed.write
+D136	D124	done	2.8	done		typed.metadata, typed.query, typed.write
+D137	D137	done	1.167	done		typed.metadata, typed.query, typed.write
+D138	D137	done	1.167	done		typed.metadata, typed.query, typed.write
+D139	D137	done	1.167	done		typed.metadata, typed.query, typed.write
+D140	D137	done	1.167	done		typed.metadata, typed.query, typed.write
+D143	D143	done	0.857	done		typed.query, typed.write
+D144	D143	done	0.857	done		typed.query, typed.write
+D145	D143	done	0.857	done		typed.query, typed.write
+D146	Q101	partial	0.0	partial		typed.query, typed.write
+D147	D143	done	0.857	done		typed.query, typed.write
+D148	D148	done	0.857	done		stand-in, typed.query, typed.write
+D149	D143	done	0.857	done		typed.query, typed.write
+D150	D148	done	0.857	done		stand-in, typed.query, typed.write
+D151	D174	done	0.571	done		typed.multi_query, typed.query, typed.write
+D152	D148	done	0.857	done		stand-in, typed.query, typed.write
+D153	D153	done	1.5	done		typed.query, typed.write
+D154	D153	done	1.5	done		typed.query, typed.write
+D163	D148	done	0.857	done		stand-in, typed.query, typed.write
+D164	D153	done	1.5	done		typed.query, typed.write
+D165	D165	done	2.5	done		typed.multi_query, typed.write
+D166	D148	done	0.857	done		stand-in, typed.query, typed.write
+D167	D174	done	0.571	done		typed.multi_query, typed.query, typed.write
+D168	D174	done	0.571	done		typed.multi_query, typed.query, typed.write
+D169	D174	done	0.571	done		typed.multi_query, typed.query, typed.write
+D170	D165	done	2.5	done		typed.multi_query, typed.write
+D171	Q106	done	0.364	done		typed.multi_query, typed.write
+D172	D148	done	0.857	done		stand-in, typed.query, typed.write
+D173	Q105	done	1.5	done		typed.query, typed.write
+D174	D174	done	0.571	done		typed.multi_query, typed.query, typed.write
+D175	D175	done	3.0	done		stand-in, typed.query, typed.write
+D177	D177	done	2.0	done		typed.query, typed.write
+D178	D148	done	0.857	done		stand-in, typed.query, typed.write
+D182	D182	done	2.5	done		typed.query, typed.write
+A1	A1	done	0.667	done		sdk.request
+A3	A16	done	0.25	done		sdk.request, typed.query, typed.write
+A4	A10	done	0.0	done		sdk.request, typed.delete_all, typed.explain_query, typed.hint_cache_warm, typed.metadata, typed.query, typed.recall, typed.update_metadata, typed.write
+A5	A5	done	10.0	changed		sdk.request, typed.delete_all, typed.explain_query, typed.hint_cache_warm, typed.metadata, typed.query, typed.recall, typed.schema, typed.update_metadata, typed.write
+A6	W5	partial	0.0	partial		typed.write
+A7	A7	done	0.0	done		typed.delete_all, typed.hint_cache_warm, typed.metadata, typed.query, typed.update_metadata, typed.write
+A8	A7	done	0.0	done		typed.delete_all, typed.hint_cache_warm, typed.metadata, typed.query, typed.update_metadata, typed.write
+A9	A7	done	0.0	done		typed.delete_all, typed.hint_cache_warm, typed.metadata, typed.query, typed.update_metadata, typed.write
+A10	A10	done	0.0	done		sdk.request, typed.delete_all, typed.explain_query, typed.hint_cache_warm, typed.metadata, typed.query, typed.recall, typed.update_metadata, typed.write
+A11	A10	done	0.0	done		sdk.request, typed.delete_all, typed.explain_query, typed.hint_cache_warm, typed.metadata, typed.query, typed.recall, typed.update_metadata, typed.write
+A12	A10	done	0.0	done		sdk.request, typed.delete_all, typed.explain_query, typed.hint_cache_warm, typed.metadata, typed.query, typed.recall, typed.update_metadata, typed.write
+A13	A10	done	0.0	done		sdk.request, typed.delete_all, typed.explain_query, typed.hint_cache_warm, typed.metadata, typed.query, typed.recall, typed.update_metadata, typed.write
+A14	A10	done	0.0	done		sdk.request, typed.delete_all, typed.explain_query, typed.hint_cache_warm, typed.metadata, typed.query, typed.recall, typed.update_metadata, typed.write
+A15	W166	done	1.5	done		sdk.request, typed.write
+A16	A16	done	0.25	done		sdk.request, typed.query, typed.write
+A17	A7	done	0.0	done		typed.delete_all, typed.hint_cache_warm, typed.metadata, typed.query, typed.update_metadata, typed.write
+A18	A44	done	1.0	done		http, typed.query
+A20	A20	partial	0.0	partial		typed.query, typed.write
+A21	A21	partial	0.0	partial		sdk.request
+A22	W87	done	0.556	changed	2,3	sdk.request, typed.query, typed.write
+A23	V41	done	1.0	changed	2,3	sdk.request, typed.recall, typed.write
+A24	W87	done	0.556	changed	2,3	sdk.request, typed.query, typed.write
+A25	W87	done	0.556	changed	2,3	sdk.request, typed.query, typed.write
+A26	W87	done	0.556	changed	2,3	sdk.request, typed.query, typed.write
+A27	W87	done	0.556	changed	2,3	sdk.request, typed.query, typed.write
+A28	W87	done	0.556	changed	2,3	sdk.request, typed.query, typed.write
+A30	W87	done	0.556	changed	2,3	sdk.request, typed.query, typed.write
+A31	A31	done	3.0	changed	3,4	sdk.request, typed.write
+A36	W86	done	1.25	done		namespace.copy_from, typed.metadata, typed.write
+A39	A44	done	1.0	done		http, typed.query
+A40	A40	partial	0.0	partial		typed.query
+A41	A41	partial	0.0	partial		typed.query
+A42	A42	partial	1.0	done		typed.write
+A43	A43	partial	1.0	done		namespace.write, typed.write
+A44	A44	done	1.0	done		http, typed.query
+A45	Q142	partial	1.0	done		typed.query, typed.write
+A46	S9	done	1.333	done		typed.query, typed.write
+A47	S185	done	0.778	done		typed.metadata, typed.query, typed.update_metadata, typed.write
+A48	S185	done	0.778	done		typed.metadata, typed.query, typed.update_metadata, typed.write
+A49	S185	done	0.778	done		typed.metadata, typed.query, typed.update_metadata, typed.write
+A51	A1	partial	0.667	done		sdk.request
+A54	A10	partial	0.0	done		sdk.request, typed.delete_all, typed.explain_query, typed.hint_cache_warm, typed.metadata, typed.query, typed.recall, typed.update_metadata, typed.write
+A55	A10	partial	0.0	done		sdk.request, typed.delete_all, typed.explain_query, typed.hint_cache_warm, typed.metadata, typed.query, typed.recall, typed.update_metadata, typed.write
+A56	A44	partial	1.0	done		http, typed.query
+A57	S217	done	0.4	done		typed.delete_all
+A58	S147	partial	0.923	done		typed.metadata, typed.write
+A59	W100	done	0.0	done		typed.write
+A60	A60	partial	0.0	partial		typed.query, typed.write
+A63	A63	partial	0.0	partial		typed.write
+A65	A65	done	0.333	done		typed.query, typed.write
+A68	Q94	done	1.0	done		typed.multi_query, typed.write
+A70	Q93	done	0.667	done		typed.multi_query, typed.write
+A76	A76	partial	2.0	done		typed.write
+A77	A77	partial	0.0	partial		typed.write
+A80	A80	done	2.0	done		typed.write
+A84	V62	done	0.818	done		typed.metadata, typed.write
+A86	W80	done	0.571	done	2,4,7	typed.metadata, typed.query, typed.write
+A87	A87	done	1.0	done		sdk.request, typed.write
+A88	S237	done	2.5	done		typed.metadata, typed.update_metadata, typed.write
+A89	S116	done	0.667	done		typed.write
+A90	S117	done	1.0	done		typed.write
+A91	A91	done	2.0	done		typed.write
+A92	A92	done	1.0	done		typed.write
+A93	A94	done	2.0	done		typed.query, typed.write
+A94	A94	done	2.0	done		typed.query, typed.write
+A99	D8	done	1.5	done		sdk.request, typed.query, typed.write
+A100	W189	done	1.25	done		typed.metadata, typed.query, typed.write
+A102	A102	done	2.0	done		typed.write
+A103	W61	done	1.6	done		typed.query, typed.write
+A104	W61	done	1.6	done		typed.query, typed.write
+A108	Q137	partial	0.5	partial		typed.metadata, typed.query, typed.write
+A111	Q93	done	0.667	done		typed.multi_query, typed.write
+A115	A117	done	0.6	done		typed.write
+A116	A116	done	1.667	done		typed.query, typed.write
+A117	A117	done	0.6	done		typed.write
+A118	A117	done	0.6	done		typed.write
+A119	A116	done	1.667	done		typed.query, typed.write
+A120	W9	done	1.667	done		typed.query, typed.write
+A121	S100	documentation conflict	1.0	done		typed.write
+A122	S100	done	1.0	done		typed.write
+A123	A123	done	5.0	done		typed.query, typed.write
+A124	W3	done	1.333	done		sdk.request, typed.write
+A125	W3	done	1.333	done		sdk.request, typed.write
+A126	A126	done	2.0	done		typed.query, typed.write
+A127	Q65	done	1.4	done		typed.query, typed.write
+A128	A128	done	3.0	done		typed.query, typed.write
+A130	A130	done	1.0	done		typed.query, typed.write
+A131	Q56	done	1.333	done		typed.query, typed.write
+A133	W192	done	3.333	done		typed.query, typed.write
+A134	Q120	done	0.667	done		typed.query, typed.write
+A137	A137	done	1.333	done		typed.metadata, typed.query, typed.write
+A140	W88	done	0.429	done		typed.delete_all, typed.metadata, typed.query, typed.write
+A141	W88	done	0.429	done		typed.delete_all, typed.metadata, typed.query, typed.write
+A145	S221	done	0.714	done	2,4	sdk.request, typed.hint_cache_warm, typed.query, typed.write
+A151	A151	done	0.8	done		typed.query, typed.write
+A152	A152	partial	1.0	partial		typed.query, typed.write
+A153	A151	done	0.8	done		typed.query, typed.write
+A154	A151	done	0.8	done		typed.query, typed.write
+A155	A151	done	0.8	done		typed.query, typed.write
+A156	A116	done	1.667	done		typed.query, typed.write
+A157	A157	done	1.5	done		typed.query, typed.write
+A158	W8	done	0.778	done		typed.metadata, typed.query, typed.write
+A159	A159	done	2.0	done		typed.metadata, typed.query, typed.write
+A160	A151	done	0.8	done		typed.query, typed.write
+A161	A161	done	1.667	done	3	typed.query, typed.write
+A162	A161	done	1.667	done	3	typed.query, typed.write
+A164	A169	done	0.667	done		typed.metadata, typed.query, typed.write
+A166	S147	done	0.923	done		typed.metadata, typed.write
+A167	A169	done	0.667	done		typed.metadata, typed.query, typed.write
+A168	A168	done	1.0	done		typed.metadata, typed.query, typed.write
+A169	A169	done	0.667	done		typed.metadata, typed.query, typed.write
+A170	A169	done	0.667	done		typed.metadata, typed.query, typed.write
+A174	W119	done	1.5	done	2	typed.metadata, typed.query, typed.write
+A175	W79	done	0.625	done	2,4,6,8	typed.metadata, typed.query, typed.write
+A176	W79	done	0.625	done	2,4,6,8	typed.metadata, typed.query, typed.write
+A177	W79	done	0.625	done	2,4,6,8	typed.metadata, typed.query, typed.write
+A178	A169	done	0.667	done		typed.metadata, typed.query, typed.write
+A179	A169	done	0.667	done		typed.metadata, typed.query, typed.write
+A185	A169	done	0.667	done		typed.metadata, typed.query, typed.write
+A222	A222	done	1.25	done		client.namespaces, namespace.query, namespace.write
+A223	A222	done	1.25	done		client.namespaces, namespace.query, namespace.write
+A225	A222	done	1.25	done		client.namespaces, namespace.query, namespace.write
+A231	Q81	done	1.0	done		typed.query, typed.write
+A237	Q77	done	0.875	done		typed.query, typed.write
+A238	Q77	done	0.875	done		typed.query, typed.write
+A239	Q77	done	0.875	done		typed.query, typed.write
+A240	Q77	done	0.875	done		typed.query, typed.write
+A241	Q88	done	0.571	done		typed.query, typed.write
+A242	F103	done	1.5	done		typed.query, typed.write
+A244	T95	done	1.0	done		typed.query, typed.write
+A246	A246	done	4.0	done		typed.metadata, typed.query, typed.write
+A247	A247	done	3.0	done		typed.metadata, typed.query, typed.write
+A248	T100	done	2.0	done		typed.metadata, typed.query, typed.write
+A249	W94	done	1.2	done		typed.metadata, typed.query, typed.write
+A250	Q120	done	0.667	done		typed.query, typed.write
+A255	V66	done	0.75	done		typed.metadata, typed.write
+A256	Q158	done	0.833	done		typed.query, typed.write
+A257	W87	done	0.556	changed	2,3	sdk.request, typed.query, typed.write
+A260	S16	done	1.333	done		typed.metadata, typed.query, typed.write
+A261	S185	done	0.778	done		typed.metadata, typed.query, typed.update_metadata, typed.write
+A262	Q146	done	1.5	done		typed.query, typed.write
+A263	A263	done	1.5	done		typed.query, typed.write
+A264	Q87	done	0.667	done		typed.query, typed.write
+A265	Q58	done	0.429	done		typed.query, typed.write
+A266	Q106	done	0.364	done		typed.multi_query, typed.write
+A267	T159	done	1.333	done		typed.multi_query, typed.query, typed.write
+A268	S26	done	1.5	done		typed.query, typed.write
+A269	V29	done	0.8	done		typed.metadata, typed.query, typed.write
+A271	Q106	done	0.364	done		typed.multi_query, typed.write
+A272	A263	done	1.5	done		typed.query, typed.write
+A273	F79	done	0.429	done		typed.query, typed.write
+A274	W88	done	0.429	done		typed.delete_all, typed.metadata, typed.query, typed.write
+A275	F79	done	0.429	done		typed.query, typed.write
+A276	T2	done	0.222	done		typed.metadata, typed.write
+A277	A16	done	0.25	done		sdk.request, typed.query, typed.write
+A279	V15	done	1.0	done		typed.query, typed.write
+A281	S116	done	0.667	done		typed.write
+A283	S83	done	1.25	done		typed.metadata, typed.write
+A284	F74	done	0.8	done		typed.query, typed.write
+A285	T29	done	2.0	done		typed.query, typed.write
+A286	T39	done	1.5	done		typed.query, typed.write
+A287	F89	done	0.467	done		typed.query, typed.write
+A288	T2	done	0.222	done		typed.metadata, typed.write
+A289	V1	done	0.625	done		typed.query, typed.write
+A292	W79	done	0.625	done	2,4,6,8	typed.metadata, typed.query, typed.write
+A293	Q76	done	1.333	done		typed.query, typed.write
+A294	F89	done	0.467	done		typed.query, typed.write
+A295	T89	done	5.5	done		typed.metadata, typed.query, typed.write
+A296	S80	done	1.5	done		typed.query, typed.write
+A297	F9	done	1.667	done		typed.query, typed.write
+A298	W53	done	1.667	done		typed.query, typed.write
+A299	W101	done	1.125	done		typed.metadata, typed.write
+A300	S147	done	0.923	done		typed.metadata, typed.write
+A301	F89	done	0.467	done		typed.query, typed.write
+A302	A65	done	0.333	done		typed.query, typed.write
+A304	A161	done	1.667	done	3	typed.query, typed.write
+A305	Q88	done	0.571	done		typed.query, typed.write
+A306	F54	done	0.625	done		typed.query, typed.write
+A307	F54	done	0.625	done		typed.query, typed.write
+A308	F54	done	0.625	done		typed.query, typed.write
+A309	F54	done	0.625	done		typed.query, typed.write
+A310	S12	done	1.0	done		typed.query, typed.write
+A311	D37	done	0.8	done		typed.query, typed.write
+A312	F74	done	0.8	done		typed.query, typed.write
+A313	S199	done	1.0	done		sdk.request, typed.write
+A314	W35	done	0.4	done		typed.query, typed.write
+A315	Q92	done	0.5	done		typed.multi_query, typed.write
+A316	F35	done	1.0	done		typed.query, typed.write
+A317	F35	done	1.0	done		typed.query, typed.write
+A318	A222	done	1.25	done		client.namespaces, namespace.query, namespace.write
+A319	Q71	done	0.4	done		typed.query, typed.write
+A320	W27	done	1.0	done		typed.query, typed.write
+A321	T22	done	1.5	done		typed.query, typed.write
+A322	F11	done	0.625	done		typed.query, typed.write
+A323	S221	done	0.714	done	2,4	sdk.request, typed.hint_cache_warm, typed.query, typed.write
+A324	S25	done	0.75	done		typed.query, typed.write
+A325	S10	done	1.5	done		http, typed.query, typed.write
+A326	S14	done	0.714	done		typed.query, typed.write
+A327	S74	done	2.0	done		typed.metadata, typed.query, typed.write
+A328	F89	done	0.467	done		typed.query, typed.write
+A329	S111	done	1.0	done		typed.query, typed.write
+A330	W58	done	1.5	done		typed.query, typed.write
+A331	T22	done	1.5	done		typed.query, typed.write
+A332	S126	done	0.833	done		typed.query, typed.write
+A333	F19	done	3.0	done		typed.query, typed.write
+A334	Q120	done	0.667	done		typed.query, typed.write
+A335	A169	done	0.667	done		typed.metadata, typed.query, typed.write
+A336	T56	done	0.667	done		typed.query, typed.write
+A337	A337	missing	0.0	missing		sdk.request, typed.write
+A338	F1	done	0.7	done		typed.query, typed.write
+A339	F1	done	0.7	done		typed.query, typed.write
+A340	A157	done	1.5	done		typed.query, typed.write
+A341	S126	done	0.833	done		typed.query, typed.write
+A342	W72	done	0.714	changed	2,3	typed.query, typed.write
+A343	W8	done	0.778	done		typed.metadata, typed.query, typed.write
+A344	W101	done	1.125	done		typed.metadata, typed.write
+A345	A117	done	0.6	done		typed.write
+A347	F39	done	0.778	done		typed.query, typed.write
+A348	A348	done	2.5	done		sdk.request, typed.query, typed.schema, typed.write
+A349	A348	done	2.5	done		sdk.request, typed.query, typed.schema, typed.write
+A350	A350	done	3.0	done		sdk.request, typed.write
+A351	T143	done	1.25	done		typed.multi_query, typed.write
+A352	S199	done	1.0	done		sdk.request, typed.write
+A354	F11	done	0.625	done		typed.query, typed.write
+A355	W101	done	1.125	done		typed.metadata, typed.write
+A356	A10	done	0.0	done		sdk.request, typed.delete_all, typed.explain_query, typed.hint_cache_warm, typed.metadata, typed.query, typed.recall, typed.update_metadata, typed.write
+A357	V37	done	0.636	changed		typed.recall, typed.write
+A358	A358	done	2.0	done		typed.query, typed.write
+A359	S199	done	1.0	done		sdk.request, typed.write
+A361	W9	done	1.667	done		typed.query, typed.write
+A362	F58	done	0.5	done		typed.query, typed.write
+A363	F58	done	0.5	done		typed.query, typed.write
+A364	Q158	done	0.833	done		typed.query, typed.write
+A365	W14	done	0.5	done		typed.query, typed.write
+K1	S204	done	1.5	done		client.namespaces, sdk.request, typed.write
+K2	K2	done	7.0	done		namespace.query, namespace.write
+K3	S113	done	5.0	done		namespace.write, typed.query
+K4	K4	done	6.0	done		namespace.write, typed.write
+K5	K5	done	5.0	done		namespace.write, typed.write
+K6	K2	done	7.0	done		namespace.query, namespace.write
+K7	K7	done	5.0	done		namespace.write, typed.query, typed.write
+K10	K10	done	1.0	done		typed.query, typed.write
+K12	A168	documentation conflict	1.0	done		typed.metadata, typed.query, typed.write
+K14	V62	done	0.818	done		typed.metadata, typed.write
+K15	V66	done	0.75	done		typed.metadata, typed.write
+K16	W93	done	1.667	done		namespace.branch_from, typed.query, typed.write
+K17	W86	done	1.25	done		namespace.copy_from, typed.metadata, typed.write
+K18	W175	done	1.0	done		namespace.poll_copy_from, namespace.start_copy_from, typed.write
+K19	W175	done	1.0	done		namespace.poll_copy_from, namespace.start_copy_from, typed.write
+K20	W86	done	1.25	done		namespace.copy_from, typed.metadata, typed.write
+K21	S219	done	1.333	done		namespace.delete_all, namespace.exists, typed.write
+K22	S217	done	0.4	done		typed.delete_all
+K23	S219	done	1.333	done		namespace.delete_all, namespace.exists, typed.write
+K24	S142	done	1.364	changed	10	namespace.metadata, typed.metadata, typed.query, typed.write
+K25	S176	done	4.0	done		namespace.metadata, typed.write
+K26	S171	partial	0.0	missing		typed.metadata, typed.update_metadata, typed.write
+K27	S241	done	2.6	done		namespace.update_metadata, namespace.update_schema, namespace.write, typed.metadata, typed.query, typed.write
+K28	S194	partial	0.0	partial		typed.update_metadata, typed.write
+K30	S125	done	2.5	done		namespace.schema, namespace.update_schema, namespace.write, typed.query
+K31	K31	done	2.0	done		sdk.request, typed.schema, typed.write
+K32	K32	partial	0.0	partial		typed.schema, typed.write
+K33	S125	done	2.5	done		namespace.schema, namespace.update_schema, namespace.write, typed.query
+K34	S227	done	1.5	done		namespace.hint_cache_warm, typed.write
+K35	K35	done	4.6	done		namespace.query, namespace.write
+K36	K35	done	4.6	done		namespace.query, namespace.write
+K37	K35	done	4.6	done		namespace.query, namespace.write
+K38	Q115	documentation conflict	0.5	done		typed.query, typed.write
+K39	K35	done	4.6	done		namespace.query, namespace.write
+K40	Q22	done	2.333	done		namespace.query, typed.query, typed.write
+K42	T13	done	3.0	done		namespace.query, namespace.write
+K43	K43	done	28.0	done		namespace.query, namespace.write
+K44	K44	done	13.0	done		namespace.query, typed.write
+K45	Q54	done	1.5	done		typed.query, typed.write
+K46	K35	done	4.6	done		namespace.query, namespace.write
+K47	Q103	done	2.333	done		namespace.query, typed.multi_query, typed.write
+K48	Q154	done	2.75	done		namespace.multi_query, typed.multi_query, typed.write
+K49	Q186	done	2.0	done		namespace.explain_query, typed.write
+K50	K50	done	8.0	done		namespace.recall, typed.write
+K51	K51	done	14.5	done		namespace.metadata, namespace.query, namespace.write
+K52	S125	done	2.5	done		namespace.schema, namespace.update_schema, namespace.write, typed.query
+K53	K51	done	14.5	done		namespace.metadata, namespace.query, namespace.write
+K54	K54	partial	0.0	partial		typed.write
+K55	K55	done	1.0	done		namespace.schema, namespace.write
+K56	K56	partial	0.0	partial		typed.write
+K57	K57	done	19.0	done		namespace.schema, namespace.update_schema, namespace.write
+K58	S74	done	2.0	done		typed.metadata, typed.query, typed.write
+K59	T99	partial	0.0	partial		typed.query, typed.write
+K60	K60	done	3.0	done		namespace.query, namespace.write
+K61	A43	done	1.0	done		namespace.write, typed.write
+K62	K62	done	2.0	done		namespace.query, typed.write
+K64	K64	done	17.0	done		client.namespaces, namespace.branch_from, namespace.copy_from, namespace.delete_all, namespace.exists, namespace.explain_query, namespace.hint_cache_warm, namespace.metadata, namespace.multi_query, namespace.query, namespace.recall, namespace.schema, namespace.update_metadata, namespace.update_schema, namespace.write

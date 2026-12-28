@@ -1,0 +1,790 @@
+[
+ {
+  "id": "T1",
+  "also_shows": ["T5", "T7", "T8"],
+  "area": "text search",
+  "title": "POST /v2/namespaces/{ns} write with schema (basic FTS example)",
+  "url": "https://turbopuffer.com/docs/fts#example",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"content": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [
+      {
+       "id": 1,
+       "content": "turbopuffer is a fast search engine with FTS, filtering, and vector search support"
+      },
+      {
+       "id": 2,
+       "content": "turbopuffer can store billions and billions of documents cheaper than any other search engine"
+      },
+      {
+       "id": 3,
+       "content": "turbopuffer will support many more types of queries as it evolves. turbopuffer will only get faster."
+      }
+     ]
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["status", "equals", "OK"],
+      ["rows_affected", "equals", 3],
+      ["rows_upserted", "equals", 3],
+      ["billing", "absent", false],
+      ["performance", "absent", false]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["content", "BM25", "turbopuffer"], "limit": 10, "include_attributes": ["content"]},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.*.id", "equals", [3, 1, 2]],
+      [
+       "rows.0.content",
+       "equals",
+       "turbopuffer will support many more types of queries as it evolves. turbopuffer will only get faster."
+      ],
+      ["rows.*.$dist", "length", 3]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["content", "BM25", "turbopuffer"],
+     "limit": 10,
+     "filters": ["content", "ContainsAllTokens", "search engine"]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["content", "BM25", "turbopuffer"], "limit": 2},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [3, 1]]]}
+   }
+  ]
+ },
+ {
+  "id": "T10",
+  "also_shows": ["T14"],
+  "area": "text search",
+  "title": "Response rows with id, attributes and $dist score",
+  "url": "https://turbopuffer.com/docs/fts#filter-results",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {
+      "content": {"type": "string", "full_text_search": true},
+      "title": {"type": "string", "full_text_search": true},
+      "timestamp": {"type": "datetime"},
+      "public": {"type": "bool"}
+     },
+     "upsert_rows": [
+      {
+       "id": 1,
+       "content": "the quick fox",
+       "title": "fox",
+       "timestamp": "2024-12-29T00:00:00.000Z",
+       "public": true
+      }
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["content", "BM25", "quick fox"],
+     "limit": 10,
+     "filters": ["And", [["timestamp", "Gte", "2024-03-01T00:00:00.000Z"], ["public", "Eq", true]]],
+     "include_attributes": ["title", "content", "timestamp"]
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.*.id", "equals", [1]],
+      ["rows.0.title", "equals", "fox"],
+      ["rows.0.content", "equals", "the quick fox"],
+      ["rows.0.timestamp", "matches", "^2024-12-29T00:00:00"],
+      ["rows.0.$dist", "close", 0.575]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["content", "BM25", "quick fox"],
+     "limit": 10,
+     "filters": ["And", [["timestamp", "Gte", "2025-03-01T00:00:00.000Z"], ["public", "Eq", true]]]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+   }
+  ]
+ },
+ {
+  "id": "T15",
+  "also_shows": ["T16", "T24", "S72"],
+  "area": "text search",
+  "title": "Object form of full_text_search with language/stemming/remove_stopwords/case_sensitive",
+  "url": "https://turbopuffer.com/docs/fts#combine-and-weight-scores",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {
+      "title": {
+       "type": "string",
+       "full_text_search": {"language": "english", "stemming": true, "remove_stopwords": true, "case_sensitive": false}
+      },
+      "content": {
+       "type": "string",
+       "full_text_search": {"language": "english", "stemming": true, "remove_stopwords": true}
+      },
+      "tags": {
+       "type": "[]string",
+       "full_text_search": {"stemming": false, "remove_stopwords": false, "case_sensitive": true}
+      }
+     },
+     "upsert_rows": [
+      {
+       "id": 1,
+       "title": "Getting Started with Python",
+       "content": "Learn Python basics including variables, functions, and classes",
+       "tags": ["python", "programming", "beginner"],
+       "language": "en",
+       "publish_date": 1709251200
+      },
+      {
+       "id": 2,
+       "title": "Advanced TypeScript Tips",
+       "content": "Discover advanced TypeScript features and type system tricks",
+       "tags": ["typescript", "javascript", "advanced"],
+       "language": "en",
+       "publish_date": 1709337600
+      },
+      {
+       "id": 3,
+       "title": "Python vs JavaScript",
+       "content": "Compare Python and JavaScript for web development",
+       "tags": ["python", "javascript", "comparison"],
+       "language": "en",
+       "publish_date": 1709424000
+      }
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {
+     "status": 200,
+     "body": [
+      ["schema.title.full_text_search.stemming", "equals", true],
+      ["schema.title.full_text_search.remove_stopwords", "equals", true],
+      ["schema.title.full_text_search.language", "equals", "english"],
+      ["schema.tags.full_text_search.case_sensitive", "equals", true],
+      ["schema.tags.full_text_search.stemming", "equals", false]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": [
+      "Sum",
+      [
+       ["Product", 3, ["title", "BM25", "python beginner"]],
+       ["Product", 2, ["content", "BM25", "python beginner"]],
+       ["tags", "BM25", "python beginner"]
+      ]
+     ],
+     "filters": ["And", [["publish_date", "Gte", 1709251200], ["language", "Eq", "en"]]],
+     "limit": 10
+    },
+    "expect": {
+     "status": 200,
+     "body": [["rows.*.id", "equals", [1, 3]], ["rows.*.$dist", "close", [3.762, 2.909]]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/x",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"nope": 1}}},
+     "upsert_rows": [{"id": 1}]
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   }
+  ]
+ },
+ {
+  "id": "T13",
+  "also_shows": ["K42"],
+  "area": "text search",
+  "title": "Official Python SDK samples of the page (tuple syntax, datetime values)",
+  "url": "https://turbopuffer.com/docs/fts#example",
+  "classification": "done",
+  "steps": [
+   {
+    "sdk": "namespace.write",
+    "arguments": {
+     "upsert_rows": [
+      {
+       "id": 1,
+       "title": "Getting Started with Python",
+       "content": "Learn Python basics including variables, functions, and classes",
+       "tags": ["python", "programming", "beginner"],
+       "language": "en",
+       "publish_date": 1709251200
+      },
+      {
+       "id": 2,
+       "title": "Advanced TypeScript Tips",
+       "content": "Discover advanced TypeScript features and type system tricks",
+       "tags": ["typescript", "javascript", "advanced"],
+       "language": "en",
+       "publish_date": 1709337600
+      },
+      {
+       "id": 3,
+       "title": "Python vs JavaScript",
+       "content": "Compare Python and JavaScript for web development",
+       "tags": ["python", "javascript", "comparison"],
+       "language": "en",
+       "publish_date": 1709424000
+      }
+     ],
+     "schema": {
+      "title": {
+       "type": "string",
+       "full_text_search": {"language": "english", "stemming": true, "remove_stopwords": true, "case_sensitive": false}
+      },
+      "content": {
+       "type": "string",
+       "full_text_search": {"language": "english", "stemming": true, "remove_stopwords": true}
+      },
+      "tags": {
+       "type": "[]string",
+       "full_text_search": {"stemming": false, "remove_stopwords": false, "case_sensitive": true}
+      }
+     }
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {
+     "rank_by": [
+      "Sum",
+      [
+       ["Product", 3, ["title", "BM25", "python beginner"]],
+       ["Product", 2, ["content", "BM25", "python beginner"]],
+       ["tags", "BM25", "python beginner"]
+      ]
+     ],
+     "filters": ["And", [["publish_date", "Gte", 1709251200], ["language", "Eq", "en"]]],
+     "limit": 10,
+     "include_attributes": ["title"]
+    },
+    "expect": {
+     "status": 200,
+     "body": [["rows.*.id", "equals", [1, 3]], ["rows.0.title", "equals", "Getting Started with Python"]]
+    }
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {
+     "rank_by": [
+      "Sum",
+      [
+       ["title", "BM25", "python"],
+       ["language", "Eq", "en"],
+       ["Saturate", ["Attribute", "publish_date"], {"midpoint": 1709251200}]
+      ]
+     ],
+     "limit": 1,
+     "filters": ["id", "Eq", 2]
+    },
+    "expect": {"status": 200, "body": [["rows.*.$dist", "close", [1.5]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["tags", "BM25", "pyth", {"last_as_prefix": true}], "limit": 10},
+    "expect": {"status": 200, "body": [["rows", "length", 2]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["Max", [["Product", 2, ["title", "BM25", "tips"]], ["id", "Eq", 1]]], "limit": 10},
+    "expect": {"status": 200, "body": [["rows", "length", 2]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["publish_date", "desc"], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [3]]]}
+   }
+  ]
+ },
+ {
+  "id": "T21",
+  "also_shows": ["T23", "T36"],
+  "area": "text search",
+  "title": "Sum operator",
+  "url": "https://turbopuffer.com/docs/fts#fts-operators",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {
+      "title": {"type": "string", "full_text_search": true},
+      "content": {"type": "string", "full_text_search": true},
+      "description": {"type": "string", "full_text_search": true}
+     },
+     "upsert_rows": [
+      {
+       "id": 1,
+       "title": "huge whale",
+       "content": "a huge whale swims",
+       "n": 100,
+       "description": "x"
+      },
+      {
+       "id": 2,
+       "title": "small fish",
+       "content": "fish facts",
+       "n": 3,
+       "description": "facts about whale"
+      },
+      {"id": 3, "title": "bird", "content": "none", "n": 0, "description": "y"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "save": {"s": "rows.0.$dist", "x": "rows.0.c0", "y": "rows.0.c1"},
+    "body": {
+     "rank_by": ["Sum", [["title", "BM25", "whale"], ["content", "BM25", "huge whale"]]],
+     "limit": 1,
+     "compute_attributes": {"c0": ["title", "BM25", "whale"], "c1": ["content", "BM25", "huge whale"]}
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 1,
+     "compute_attributes": {
+      "c0": ["Sum", [["n", "Eq", 100], ["n", "Eq", 100]]],
+      "c1": ["Sum", [["Max", [["Product", 2, ["n", "Eq", 100]], ["n", "Eq", 100]]], ["n", "Eq", 100]]],
+      "c2": [
+       "Sum",
+       [["n", "Eq", 100], ["Product", 1.7, ["Saturate", ["Attribute", "n"], {"midpoint": 100}]]]
+      ]
+     }
+    },
+    "expect": {
+     "status": 200,
+     "body": [["rows.0.c0", "close", 2], ["rows.0.c1", "close", 3], ["rows.0.c2", "close", 1.85]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": [
+      "Sum",
+      [
+       ["Max", [["title", "BM25", "whale"], ["description", "BM25", "whale facts"]]],
+       ["content", "BM25", "huge whale"]
+      ]
+     ],
+     "limit": 10
+    },
+    "expect": {"status": 200, "body": [["rows.0.id", "equals", 1], ["rows", "length", 2]]}
+   }
+  ]
+ },
+ {
+  "id": "T48",
+  "also_shows": ["T49"],
+  "area": "text search",
+  "title": "ContainsTokenSequence usable with ANN and FTS queries",
+  "url": "https://turbopuffer.com/docs/fts#phrase-matching",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [
+      {"id": 1, "t": "the walrus is lazy", "vector": [1, 0]},
+      {"id": 2, "t": "lazy walrus", "vector": [0, 1]},
+      {"id": 3, "t": "lazy walrus and polar bear", "vector": [1, 1]},
+      {"id": 4, "t": "walrus, bear, lazy", "vector": [2, 0]}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "filters": [
+      "And",
+      [["t", "ContainsAllTokens", "lazy walrus"], ["Not", ["t", "ContainsAllTokens", "polar bear"]]]
+     ]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2, 4]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["vector", "ANN", [1, 1]],
+     "limit": 10,
+     "filters": ["t", "ContainsTokenSequence", "lazy walrus"]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [3, 2]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["t", "BM25", "walrus"],
+     "limit": 10,
+     "filters": ["t", "ContainsTokenSequence", "lazy walrus"]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2, 3]]]}
+   }
+  ]
+ },
+ {
+  "id": "T62",
+  "also_shows": ["T63"],
+  "area": "text search",
+  "title": "Missing, added or incorrect character costs 1",
+  "url": "https://turbopuffer.com/docs/fts#fuzzy-matching",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"n": {"type": "string", "fuzzy": true}},
+     "upsert_rows": [{"id": 1, "n": "turbopuffer"}, {"id": 2, "n": "müller gmbh"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "filters": ["n", "Fuzzy", "turbopufer", {"max_edit_distance": [{"min_query_chars": 3, "distance": 0}]}]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "filters": ["n", "Fuzzy", "turbopufer", {"max_edit_distance": [{"min_query_chars": 6, "distance": 1}]}]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "filters": ["n", "Fuzzy", "turbopufffer", {"max_edit_distance": [{"min_query_chars": 3, "distance": 0}]}]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "filters": ["n", "Fuzzy", "turbopufffer", {"max_edit_distance": [{"min_query_chars": 6, "distance": 1}]}]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "filters": ["n", "Fuzzy", "turbopuxfer", {"max_edit_distance": [{"min_query_chars": 3, "distance": 0}]}]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "filters": ["n", "Fuzzy", "turbopuxfer", {"max_edit_distance": [{"min_query_chars": 6, "distance": 1}]}]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "filters": ["n", "Fuzzy", "muller", {"max_edit_distance": [{"min_query_chars": 3, "distance": 0}]}]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "filters": ["n", "Fuzzy", "muller", {"max_edit_distance": [{"min_query_chars": 6, "distance": 1}]}]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2]]]}
+   }
+  ]
+ },
+ {
+  "id": "T66",
+  "also_shows": ["T67"],
+  "area": "text search",
+  "title": "Fuzzy and Glob inside rank_by (example)",
+  "url": "https://turbopuffer.com/docs/fts#fuzzy-matching",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"company_name": {"type": "string", "fuzzy": true, "glob": true}},
+     "upsert_rows": [{"id": 1, "company_name": "turbopuffer"}, {"id": 2, "company_name": "turbopufer inc"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": [
+      "Sum",
+      [
+       ["Product", 3, ["company_name", "Glob", "*turbopufer*"]],
+       [
+        "company_name",
+        "Fuzzy",
+        "turbopufer",
+        {"max_edit_distance": [{"min_query_chars": 6, "distance": 1}], "case_sensitive": false}
+       ]
+      ]
+     ],
+     "include_attributes": ["company_name"],
+     "limit": 10
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2, 1]], ["rows.*.$dist", "close", [4, 1]]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {
+     "status": 200,
+     "body": [["schema.company_name.glob", "equals", true], ["schema.company_name.fuzzy", "absent", false]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "T69",
+  "also_shows": ["T84"],
+  "area": "text search",
+  "title": "Highlighted attribute must be string or []string",
+  "url": "https://turbopuffer.com/docs/fts#highlighting",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {
+      "a": {"type": "[]string", "full_text_search": true},
+      "t": {"type": "string", "full_text_search": true}
+     },
+     "upsert_rows": [{"id": 1, "n": 1, "a": ["a fox", "a bird"], "t": "a fox"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["a", "BM25", "bird"], "limit": 10, "compute_attributes": {"h": ["Highlight", "a"]}},
+    "expect": {"status": 200, "body": [["rows.0.h.*.text", "equals", ["a bird"]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "compute_attributes": {"h": ["Highlight", "n", {"rank_fragments_by": ["$fragment", "BM25", "x"]}]}
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "fox"], "limit": 10, "compute_attributes": {"h": ["Highlight", "t"]}},
+    "expect": {
+     "status": 200,
+     "body": [["rows.0.h.0.text", "equals", "a fox"], ["rows.0.h.0.match_ranges", "absent", true]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "T85",
+  "area": "text search",
+  "title": "Fuzzy matching runs within one fragment",
+  "url": "https://turbopuffer.com/docs/fts#fuzzy-highlighting",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": true, "fuzzy": true}},
+     "upsert_rows": [{"id": 1, "t": "write ahead log"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "compute_attributes": {
+      "h": [
+       "Highlight",
+       "t",
+       {
+        "fragment_by": "word",
+        "rank_fragments_by": [
+         "$fragment",
+         "Fuzzy",
+         "ahead log",
+         {"max_edit_distance": [{"min_query_chars": 6, "distance": 1}]}
+        ]
+       }
+      ],
+      "g": [
+       "Highlight",
+       "t",
+       {
+        "fragment_by": "sentence",
+        "include_offsets": "utf-8",
+        "rank_fragments_by": [
+         "$fragment",
+         "Fuzzy",
+         "ahed log",
+         {"max_edit_distance": [{"min_query_chars": 6, "distance": 1}]}
+        ]
+       }
+      ]
+     }
+    },
+    "expect": {
+     "status": 200,
+     "body": [["rows.0.h", "equals", []], ["rows.0.g.0.match_ranges", "equals", [[6, 15]]]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "T154",
+  "area": "text search",
+  "title": "RRF fuses dense, sparse and BM25 results",
+  "url": "https://turbopuffer.com/docs/hybrid#reciprocal-rank-fusion",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {
+      "s": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}},
+      "t": {"type": "string", "full_text_search": true}
+     },
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "s": {"a": 0.1}, "t": "fox fox"},
+      {"id": 2, "vector": [0.9, 0.1], "s": {"a": 0.9}, "t": "a red fox here"},
+      {"id": 3, "vector": [0, 1], "t": "bird"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "queries": [
+      {"rank_by": ["vector", "ANN", [1, 0]], "limit": 10},
+      {"rank_by": ["s", "SparseKNN", {"a": 1}], "limit": 10},
+      {"rank_by": ["t", "BM25", "fox"], "limit": 10}
+     ],
+     "rerank_by": ["RRF"]
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["results.0.rows.*.id", "equals", [1, 2, 3]],
+      [
+       "results.0.rows.*.$dist",
+       "close",
+       [0.04891591750396616, 0.048651507139079855, 0.015873015873015872]
+      ]
+     ]
+    }
+   }
+  ]
+ }
+]

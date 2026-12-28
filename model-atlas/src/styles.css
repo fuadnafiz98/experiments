@@ -1,0 +1,155 @@
+@import "@workspace/ui/globals.css";
+@source "../node_modules/@workspace/ui/src";
+@source "./";
+
+.atlas-render-stage {
+  min-height: clamp(19rem, 55svh, 37rem);
+  background:
+    radial-gradient(ellipse at 50% 30%, color-mix(in srgb, var(--foreground) 19%, var(--background)), transparent 67%),
+    radial-gradient(circle, var(--border) .7px, transparent .8px) center / 20px 20px,
+    var(--background);
+}
+
+.atlas-render-stage:has(> p:only-child) {
+  min-height: 0;
+}
+
+.atlas-cell {
+  background: color-mix(in srgb, var(--foreground) calc(10% + 73% * var(--magnitude)), var(--panel));
+  border: 1px solid var(--panel);
+}
+
+.atlas-cell[data-sign="negative"] {
+  background-image: repeating-linear-gradient(135deg, transparent 0 3px, var(--panel) 3px 4px);
+}
+
+.atlas-cell[data-sign="nonfinite"] {
+  background-image: repeating-conic-gradient(var(--muted-foreground) 0% 25%, var(--panel) 0% 50%);
+  background-size: 4px 4px;
+}
+
+.atlas-cell[aria-pressed="true"], .atlas-cell:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: -2px;
+}
+
+.internals {
+  background: var(--background);
+  overflow: hidden;
+}
+
+.internals-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.internals-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 1rem;
+  padding: clamp(1rem, 3vw, 1.65rem);
+}
+
+.internals-viewport {
+  background: radial-gradient(ellipse at 50% 46%, #f7f8f9, #fff 75%);
+}
+
+.internals-ruler {
+  display: flex;
+  height: .6rem;
+  gap: 1px;
+  overflow: hidden;
+  margin-inline: clamp(1rem, 3vw, 1.65rem);
+}
+
+.internals-ruler > * {
+  flex: 0 1 0;
+  min-width: 0;
+  background: #d3dade;
+}
+
+.internals-ruler button[aria-pressed="true"] { background: #bd633e; }
+
+.internals-caption {
+  margin: .55rem clamp(1rem, 3vw, 1.65rem) 1rem;
+  color: var(--muted-foreground);
+  font-size: .75rem;
+}
+
+.internals-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  border-top: 1px solid var(--border);
+  max-height: 12rem;
+  overflow: auto;
+  padding: .65rem;
+}
+
+.internals-inspector {
+  display: grid;
+  align-content: start;
+  gap: .95rem;
+  padding: clamp(1rem, 3vw, 1.65rem);
+  min-width: 0;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+}
+
+.internals-selection {
+  border-inline-start: 2px solid #bd633e;
+  padding: .15rem 0 .15rem .65rem;
+}
+
+.internals-tensors {
+  display: grid;
+  max-height: 19rem;
+  overflow: auto;
+  min-width: 0;
+}
+
+.internals-groups button, .internals-tensors button {
+  justify-content: space-between;
+  min-width: 0;
+  gap: .3rem;
+}
+
+.internals-groups button[aria-pressed="true"], .internals-tensors button[aria-pressed="true"] {
+  background: #f9e9df;
+  color: #763719;
+}
+
+.internals-sample { display: grid; gap: .45rem; }
+.internals-values {
+  display: grid;
+  grid-template-columns: repeat(32, minmax(0, 1fr));
+  gap: 1px;
+}
+
+.internals-values button { aspect-ratio: 1; }
+.internals-values button[aria-pressed="true"] { outline: 1px solid #19252c; outline-offset: 1px; }
+
+@media (min-width: 850px) {
+  .internals-body { grid-template-columns: minmax(0, 1fr) clamp(20rem, 27vw, 25rem); }
+  .internals-inspector { border-top: 0; border-inline-start: 1px solid var(--border); }
+}
+
+.assembly {
+  width: 100%;
+  height: clamp(20rem, 51svh, 42rem);
+  display: block;
+  touch-action: none;
+  cursor: grab;
+  mask-image: radial-gradient(ellipse 75% 70%, black 57%, transparent 98%);
+}
+.internals-viewport { background: var(--background); }
+.internals-groups { max-height: 10rem; }
+.internals-inspector { background: var(--panel); border: 0; border-radius: var(--radius-panel); }
+.internals-inspector h3 { font-size: var(--text-2xl); }
+.internals-selection { padding: .5rem .75rem; }
+.internals-values button { min-width: 0; }
+@media (max-width: 849px) {
+  .assembly { height: min(73vw, 30rem); }
+  .internals-groups { max-height: 6rem; grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .internals-inspector { margin-top: 1rem; }
+}

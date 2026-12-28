@@ -1,0 +1,251 @@
+name: Reef verification
+
+on:
+  pull_request:
+    paths:
+      - 'reef/**'
+      - '.github/workflows/reef.yml'
+  push:
+    paths:
+      - 'reef/**'
+      - '.github/workflows/reef.yml'
+  workflow_dispatch:
+    inputs:
+      indexed_smoke:
+        description: Build and smoke-test the indexed Docker deployment
+        type: boolean
+        default: false
+      read_performance:
+        description: Compare read latency with another revision
+        type: boolean
+        default: false
+      performance_base:
+        description: Revision to compare read latency with (empty for the default branch)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: reef
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            reef/requirements.txt
+            reef/requirements-dev.txt
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Install Reef development dependencies
+        run: python -m pip install -r requirements-dev.txt ruff==0.17.7
+      - name: Install Lean
+        shell: bash
+        run: |
+          lean_version=$(cut -d: -f2 lean-toolchain)
+          archive="lean-${lean_version#v}-linux"
+          url="https://github.com/leanprover/lean4/releases/download/$lean_version/$archive.tar.zst"
+          curl --fail --silent --show-error --location --retry 3 "$url" |
+            tar --zstd -x -C "$RUNNER_TEMP"
+          printf '%s\n' "$RUNNER_TEMP/$archive/bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install the TLA+ model checker
+        shell: bash
+        run: |
+          jar="$RUNNER_TEMP/tla2tools.jar"
+          curl --fail --silent --show-error --location --retry 3 --output "$jar" \
+            https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+          printf '%s  %s\n' 9b36e67cd0e1200c7c9cb7cb33ee3b23ace9df55d15e90a9a939f04a5a771ea1 "$jar" |
+            sha256sum --check -
+          printf 'TLA_TOOLS_JAR=%s\n' "$jar" >> "$GITHUB_ENV"
+      - name: Lint, test, check the formal models, and run SDK compatibility
+        run: scripts/verify.sh
+
+  read-performance:
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.read_performance)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      GOMAXPROCS: "2"
+      READ_RUNS: "5"
+    defaults:
+      run:
+        working-directory: reef
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.base.sha || inputs.performance_base || github.event.repository.default_branch }}
+          path: .perf-base
+          sparse-checkout: reef/reef
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: reef/requirements-dev.txt
+      - name: Install dependencies and pinned k6
+        run: |
+          python -m pip install -r requirements-dev.txt
+          curl -fsSL https://github.com/grafana/k6/releases/download/v1.3.0/k6-v1.3.0-linux-amd64.tar.gz -o "$RUNNER_TEMP/k6.tar.gz"
+          echo "84d26fc1f7bc03e02f2e016b3b1b20c032e05dfe461fca82de4e3a6ebe72ddbd  $RUNNER_TEMP/k6.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/k6.tar.gz" -C "$RUNNER_TEMP" --strip-components=1 k6-v1.3.0-linux-amd64/k6
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Compare the base and proposed code with the same read contract
+        run: |
+          base=0
+          if [[ -f ../.perf-base/reef/reef/api.py ]]; then
+            mkdir -p ../.perf-base/reef/benchmarks
+            cp -R benchmarks/read_perf ../.perf-base/reef/benchmarks/
+            (cd ../.perf-base/reef && python -m benchmarks.read_perf.run --lock report \
+              --runs "$READ_RUNS" --out "$RUNNER_TEMP/base") 2>&1 | tee "$RUNNER_TEMP/base.log" || base=$?
+          else
+            base=missing
+          fi
+          if grep -q "differ (reported only)" "$RUNNER_TEMP/base.log" 2>/dev/null; then
+            echo "::warning::Base responses differ from responses.json; the list is in this step's log."
+          fi
+          case "$base" in
+            0) ;;
+            3) echo "::warning::Base runs stayed invalid after one retry. Latency is not compared." ;;
+            missing) echo "::warning::Base has no Reef server. Running the candidate checks only." ;;
+            *) echo "::warning::Base could not run the read benchmark (exit $base). Running the candidate checks only." ;;
+          esac
+          python -m benchmarks.read_perf.run --runs "$READ_RUNS" --out "$RUNNER_TEMP/candidate"
+          if [[ "$base" == 0 ]]; then
+            python -m benchmarks.read_perf.compare "$RUNNER_TEMP/base" "$RUNNER_TEMP/candidate"
+          fi
+
+  docker-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: reef
+        shell: bash
+    env:
+      URL: http://127.0.0.1:8787
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Create a key for this run
+        run: |
+          key=$(openssl rand -hex 32)
+          echo "::add-mask::$key"
+          echo "REEF_API_KEY=$key" >> "$GITHUB_ENV"
+      - name: Build the image and wait until it is healthy
+        run: docker compose up --build --wait --wait-timeout 120
+      - name: Write and query
+        run: |
+          auth="Authorization: Bearer $REEF_API_KEY"
+          test "$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$URL/v1/namespaces")" = 401
+          curl --fail --silent --show-error -H "$auth" \
+            --json '{"distance_metric":"cosine_distance","schema":{"title":{"type":"string","full_text_search":true}},"upsert_rows":[{"id":1,"vector":[1,0],"title":"ocean"},{"id":2,"vector":[0,1],"title":"mountains"}]}' \
+            "$URL/v2/namespaces/smoke" |
+            python3 -c 'import json, sys; assert json.load(sys.stdin)["rows_affected"] == 2'
+          cat > "$RUNNER_TEMP/query.sh" <<'QUERY'
+          curl --fail --silent --show-error -H "Authorization: Bearer $REEF_API_KEY" \
+            --json '{"queries":[{"rank_by":["vector","ANN",[0,1]],"top_k":1},{"rank_by":["title","BM25","ocean"],"top_k":1}]}' \
+            "$URL/v2/namespaces/smoke/query" |
+            python3 -c 'import json, sys; assert [result["rows"][0]["id"] for result in json.load(sys.stdin)["results"]] == [2, 1]'
+          QUERY
+          bash -euo pipefail "$RUNNER_TEMP/query.sh"
+      - name: Stop within the grace period and leave no write-ahead log
+        run: |
+          container=$(docker compose ps --quiet search)
+          image=$(docker inspect --format '{{.Image}}' "$container")
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          started=$SECONDS
+          docker compose stop
+          echo "stopped after $((SECONDS - started)) s"
+          code=$(docker inspect --format '{{.State.ExitCode}}' "$container")
+          echo "exit code $code"
+          [[ "$code" == 0 || "$code" == 143 ]]
+          docker run --rm --volumes-from "$container" "$image" python -c '
+          import pathlib
+          assert pathlib.Path("/data/reef.sqlite3").stat().st_size
+          log = pathlib.Path("/data/reef.sqlite3-wal")
+          size = log.stat().st_size if log.exists() else 0
+          assert size == 0, f"{size} bytes left in the write-ahead log"
+          '
+      - name: Start again and read the data
+        run: |
+          docker compose up --wait --wait-timeout 120
+          bash -euo pipefail "$RUNNER_TEMP/query.sh"
+      - name: Report how the image's SQLite hands keys over as JSON
+        run: |
+          docker run --rm "$IMAGE" python -c '
+          import json, sqlite3
+          keys = ["a\x00b", "\"\\", "\ud7ff\ue000", "\U0001f41f"]
+          db = sqlite3.connect(":memory:")
+          db.execute("CREATE TABLE k(key TEXT)")
+          db.executemany("INSERT INTO k VALUES(?)", [(key,) for key in keys])
+          found = json.loads(db.execute("SELECT json_group_array(key) FROM k").fetchone()[0])
+          print("SQLite", sqlite3.sqlite_version, "keeps every key:", sorted(found) == sorted(keys))
+          '
+      - name: Run the API tests against the packages in the image
+        run: |
+          docker run --rm --user 0:0 --volume "$PWD:/checkout:ro" --env PYTHONPATH=/app --workdir /tmp "$IMAGE" sh -euc '
+          python -m pip install --quiet --no-cache-dir --root-user-action=ignore -r /checkout/requirements-dev.txt
+          mkdir checks
+          cp -R /checkout/tests checks/tests
+          cd checks
+          python -c "import reef; assert reef.__path__[0] == \"/app/reef\", reef.__path__"
+          python -m pytest -q -p no:cacheprovider tests/test_api.py
+          '
+      - name: Show the server log
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Remove the containers and the volume
+        if: always()
+        run: docker compose down --volumes
+
+  indexed-smoke:
+    if: github.event_name == 'workflow_dispatch' && inputs.indexed_smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: reef/indexed
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check authentication, writes, and search
+        run: |
+          REEF_API_KEY=$(openssl rand -hex 32)
+          export REEF_API_KEY
+          trap 'docker compose down --volumes' EXIT
+          docker compose up --build --wait --wait-timeout 120
+
+          url=http://127.0.0.1:8787
+          auth="Authorization: Bearer $REEF_API_KEY"
+          test "$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$url/")" = 401
+          curl --fail --silent --show-error -H "$auth" \
+            --json '{"distance_metric":"cosine_distance","schema":{"title":{"type":"string","full_text_search":true}},"upsert_rows":[{"id":1,"vector":[1,0],"title":"ocean"},{"id":2,"vector":[0,1],"title":"mountains"}]}' \
+            "$url/v2/namespaces/smoke" |
+            python3 -c 'import json, sys; assert json.load(sys.stdin)["rows_affected"] == 2'
+          curl --fail --silent --show-error -H "$auth" \
+            --json '{"queries":[{"rank_by":["vector","ANN",[0,1]],"top_k":1},{"rank_by":["title","BM25","ocean"],"top_k":1}]}' \
+            "$url/v2/namespaces/smoke/query" |
+            python3 -c 'import json, sys; assert [result["rows"][0]["id"] for result in json.load(sys.stdin)["results"]] == [2, 1]'

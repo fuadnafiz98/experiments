@@ -1,0 +1,275 @@
+[
+ {
+  "id": "Q63",
+  "also_shows": ["T68", "T80", "T76", "Q64"],
+  "area": "queries",
+  "title": "Fragment fields text, fragment_range, match_ranges",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [{"id": 1, "t": "Pufferfish swim near a dolphin. The end."}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["t", "BM25", "pufferfish dolphin"],
+     "limit": 1,
+     "compute_attributes": {"h": ["Highlight", "t", {"include_offsets": "utf-8"}]}
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.0.h.0.text", "contains", "Pufferfish swim near a dolphin."],
+      ["rows.0.h.0.match_ranges", "equals", [[0, 10], [23, 30]]]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["t", "BM25", "pufferfish dolphin"],
+     "limit": 1,
+     "compute_attributes": {"h": ["Highlight", "t"]}
+    },
+    "expect": {"status": 200, "body": [["rows.0.h.0.match_ranges", "absent", true]]}
+   }
+  ]
+ },
+ {
+  "id": "Q53",
+  "also_shows": ["Q52", "T78", "T79"],
+  "area": "queries",
+  "title": "Highlight fragment_by: none",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [{"id": 1, "t": "One whale.\n\nTwo whale sing. Again."}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["t", "BM25", "whale sing"],
+     "limit": 1,
+     "compute_attributes": {"h": ["Highlight", "t", {"fragment_by": "none"}]}
+    },
+    "expect": {
+     "status": 200,
+     "body": [["rows.0.h.*.text", "equals", ["One whale.\n\nTwo whale sing. Again."]]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["t", "BM25", "whale sing"],
+     "limit": 1,
+     "compute_attributes": {"h": ["Highlight", "t", {"fragment_by": "paragraph", "fragment_limit": 1}]}
+    },
+    "expect": {
+     "status": 200,
+     "body": [["rows.0.h", "length", 1], ["rows.0.h.0.text", "contains", "Two whale sing. Again."]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "Q56",
+  "also_shows": ["T75", "A131"],
+  "area": "queries",
+  "title": "Highlight fragment_limit (default 3, maximum 1024)",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [{"id": 1, "t": "A whale. B whale. C whale. D whale."}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "whale"], "limit": 1, "compute_attributes": {"h": ["Highlight", "t"]}},
+    "expect": {"status": 200, "body": [["rows.0.h", "length", 3]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["t", "BM25", "whale"],
+     "limit": 1,
+     "compute_attributes": {"h": ["Highlight", "t", {"fragment_limit": 1}]}
+    },
+    "expect": {"status": 200, "body": [["rows.0.h", "length", 1]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["t", "BM25", "whale"],
+     "limit": 1,
+     "compute_attributes": {"h": ["Highlight", "t", {"fragment_limit": 1024}]}
+    },
+    "expect": {"status": 200, "body": [["rows.0.h", "length", 4]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["t", "BM25", "whale"],
+     "limit": 10,
+     "compute_attributes": {"h": ["Highlight", "t", {"fragment_limit": 1025}]}
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   }
+  ]
+ },
+ {
+  "id": "Q58",
+  "also_shows": ["Q59", "Q60", "T81", "T82", "T83", "A265"],
+  "area": "queries",
+  "title": "include_offsets: utf-8",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [{"id": 1, "t": "é😀 whale"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["t", "BM25", "whale"],
+     "limit": 1,
+     "compute_attributes": {"h": ["Highlight", "t", {"fragment_by": "none", "include_offsets": "utf-8"}]}
+    },
+    "expect": {"status": 200, "body": [["rows.0.h.0.match_ranges", "equals", [[7, 12]]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["t", "BM25", "whale"],
+     "limit": 1,
+     "compute_attributes": {"h": ["Highlight", "t", {"fragment_by": "none", "include_offsets": "utf-16"}]}
+    },
+    "expect": {"status": 200, "body": [["rows.0.h.0.match_ranges", "equals", [[4, 9]]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["t", "BM25", "whale"],
+     "limit": 1,
+     "compute_attributes": {"h": ["Highlight", "t", {"fragment_by": "none", "include_offsets": "codepoints"}]}
+    },
+    "expect": {"status": 200, "body": [["rows.0.h.0.match_ranges", "equals", [[3, 8]]]]}
+   }
+  ]
+ },
+ {
+  "id": "Q61",
+  "also_shows": ["Q62", "T70", "T71"],
+  "area": "queries",
+  "title": "BM25 highlighting requires full_text_search",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "t": "whale"}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "compute_attributes": {"h": ["Highlight", "t", {"rank_fragments_by": ["$fragment", "BM25", "whale"]}]}
+    },
+    "expect": {
+     "status": 400,
+     "body": [["status", "equals", "error"], ["error", "contains", "full_text_search"]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "compute_attributes": {
+      "h": [
+       "Highlight",
+       "t",
+       {
+        "rank_fragments_by": [
+         "$fragment",
+         "Fuzzy",
+         "whales",
+         {"max_edit_distance": [{"min_query_chars": 6, "distance": 1}]}
+        ]
+       }
+      ]
+     }
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "fuzzy"]]}
+   }
+  ]
+ },
+ {
+  "id": "T115",
+  "area": "text search",
+  "title": "pre_tokenized_array has no highlighting",
+  "url": "https://turbopuffer.com/docs/fts#tokenizers",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "[]string", "full_text_search": {"tokenizer": "pre_tokenized_array"}}},
+     "upsert_rows": [{"id": 1, "t": ["a"]}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", ["a"]], "limit": 10, "compute_attributes": {"h": ["Highlight", "t"]}},
+    "expect": {
+     "status": 400,
+     "body": [["status", "equals", "error"], ["error", "contains", "pre_tokenized_array"]]
+    }
+   }
+  ]
+ }
+]

@@ -1,0 +1,122 @@
+[
+ {
+  "id": "V4",
+  "also_shows": ["V6", "V39"],
+  "area": "vector search",
+  "title": "Incremental ANN index (SPFresh)",
+  "url": "https://turbopuffer.com/docs/vector",
+  "classification": "done",
+  "environment": {"REEF_ANN_PROBES": "1", "REEF_RECALL_SAMPLE": "1"},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "upsert_rows": {"$rows": [6000, {"id": "$n", "vector": ["$n", 1]}]}
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "wait": true,
+    "expect": {"status": 200, "body": [["index.status", "equals", "up-to-date"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {"rank_by": ["vector", "ANN", [100, 1]], "limit": 2},
+    "expect": {"status": 200, "body": [["plan_text", "matches", "^vector-probe"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 7000, "vector": [100, 1]}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "ANN", [100, 1]], "limit": 2},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.*.id", "equals", [100, 7000]],
+      ["rows.*.$dist", "equals", [0.0, 0.0]],
+      ["performance.exhaustive_search_count", "at_most", 100]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"deletes": [100]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "ANN", [100, 1]], "limit": 2},
+    "expect": {"status": 200, "body": [["rows.0.id", "equals", 7000]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v1/namespaces/ns/_debug/recall",
+    "body": {"num": 5, "top_k": 10},
+    "expect": {"status": 200, "body": [["avg_recall", "at_least", 0.5]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v1/namespaces/ns/_debug/recall",
+    "body": {"num": 1, "top_k": 5000},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["avg_recall", "at_least", 0.5],
+      ["avg_ann_count", "at_least", 1000],
+      ["avg_exhaustive_count", "equals", 5000.0]
+     ]
+    }
+   },
+   {
+    "method": "GET",
+    "path": "/metrics",
+    "wait": true,
+    "expect": {
+     "status": 200,
+     "body": [["", "matches", "reef_ann_recall_samples_total\\{result=\"measured\"\\} [1-9]"]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "W199",
+  "area": "writes",
+  "title": "Query with consistency {level: eventual} (example)",
+  "url": "https://turbopuffer.com/docs/ingestion",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [{"id": 1, "vector": [1, 0]}, {"id": 2, "vector": [0, 1]}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "ANN", [0, 1]], "limit": 2, "consistency": {"level": "eventual"}},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2, 1]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["vector", "ANN", [1, 0]], "limit": 2, "consistency": {"level": "eventual"}},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+   }
+  ]
+ }
+]

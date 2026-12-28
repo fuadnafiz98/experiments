@@ -1,0 +1,105 @@
+{
+  "label": "candidate-2",
+  "count_server_total_ms": {
+    "p50": 9.0,
+    "p95": 13.1
+  },
+  "count": {
+    "p50": 11.83,
+    "p95": 17.22,
+    "mean": 12.71,
+    "max": 21.67,
+    "n": 30,
+    "digest": "d6bb824fb9b50e93",
+    "sample": {
+      "aggregations": {
+        "n": 50000
+      },
+      "billing": {
+        "billable_logical_bytes_queried": 3905620,
+        "billable_logical_bytes_returned": 28
+      },
+      "performance": {
+        "server_total_ms": 9,
+        "query_execution_ms": 8,
+        "approx_namespace_size": 50000,
+        "last_included_write_at": "2026-12-21T18:54:32.248921Z",
+        "cache_hit_ratio": 0.0,
+        "cache_temperature": "cold",
+        "exhaustive_search_count": 50000
+      }
+    }
+  },
+  "bm25_server_total_ms": {
+    "p50": 4.0,
+    "p95": 8.0
+  },
+  "bm25": {
+    "p50": 5.62,
+    "p95": 10.28,
+    "mean": 6.59,
+    "max": 13.86,
+    "n": 30,
+    "digest": "9b6e5437401e69e9",
+    "sample": [
+      20379,
+      27418,
+      31122,
+      35127,
+      49871,
+      11485,
+      17349,
+      44434,
+      17945,
+      10506
+    ]
+  },
+  "bm25_mid_server_total_ms": {
+    "p50": 36.0,
+    "p95": 65.65
+  },
+  "bm25_mid": {
+    "p50": 38.86,
+    "p95": 68.0,
+    "mean": 43.61,
+    "max": 72.09,
+    "n": 30,
+    "digest": "db367cb13b6351c8",
+    "sample": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ]
+  },
+  "bm25_common_server_total_ms": {
+    "p50": 189.0,
+    "p95": 203.1
+  },
+  "bm25_common": {
+    "p50": 191.31,
+    "p95": 205.73,
+    "mean": 188.38,
+    "max": 209.77,
+    "n": 30,
+    "digest": "2b59dfea341d34e0",
+    "sample": [
+      11485,
+      17349,
+      44434,
+      10506,
+      11601,
+      181,
+      289,
+      425,
+      536,
+      635
+    ]
+  }
+}

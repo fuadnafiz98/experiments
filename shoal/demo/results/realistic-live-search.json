@@ -1,0 +1,1974 @@
+{
+ "startedAt": "2026-12-23T10:24:10.681Z",
+ "mode": "live",
+ "embedModel": "openai/text-embedding-3-small",
+ "messages": 20001,
+ "ownWords": {
+  "texts": 60,
+  "words": 333,
+  "withoutSharedWord": 44
+ },
+ "label": "search",
+ "outcomes": [
+  {
+   "id": "dead-key-cards",
+   "chapter": "Search box",
+   "title": "Other words for everything",
+   "remembers": "Nobody got in after the electricity failed.",
+   "live": false,
+   "ask": "\"couldnt get in the building key cards dead after the blackout\"",
+   "outcome": "The conversation about badge readers among the first five",
+   "expectsNothing": false,
+   "viewer": "Leila Ashgrove",
+   "correct": true,
+   "problems": [],
+   "timings": [
+    {
+     "action": "Search for \"couldnt get in the building key cards dead after the blackout\"",
+     "firstMs": 804.4000000003725,
+     "doneMs": 804.5999999996275,
+     "reefMs": 447,
+     "reef": [
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 16 channels",
+       "rows": 61,
+       "clientMs": 37.1,
+       "serverMs": 32,
+       "exhaustiveSearchCount": 61
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 15 channels",
+       "rows": 39,
+       "clientMs": 23.4,
+       "serverMs": 18,
+       "exhaustiveSearchCount": 39
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 113,
+       "serverMs": 106,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 20
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 16 channels",
+       "rows": 71,
+       "clientMs": 31,
+       "serverMs": 27,
+       "exhaustiveSearchCount": 71
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 15 channels",
+       "rows": 22,
+       "clientMs": 19.9,
+       "serverMs": 16,
+       "exhaustiveSearchCount": 22
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 108.6,
+       "serverMs": 102,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 15
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 16 channels",
+       "rows": 61,
+       "clientMs": 33.5,
+       "serverMs": 29,
+       "exhaustiveSearchCount": 61
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 15 channels",
+       "rows": 29,
+       "clientMs": 21.6,
+       "serverMs": 17,
+       "exhaustiveSearchCount": 29
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 106.1,
+       "serverMs": 100,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 15
+      }
+     ]
+    },
+    {
+     "action": "Search help",
+     "firstMs": 1474.2905419996277,
+     "doneMs": 9686.052493999628,
+     "reefMs": 3843,
+     "reef": [
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 61.8,
+       "serverMs": 55,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 23
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 94.3,
+       "serverMs": 86,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 22
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "multi_query",
+       "description": "order by ts desc + order by ts desc + order by ts desc, filters channel_id In [31 values], statement Fuzzy [1 value]",
+       "rows": 0,
+       "clientMs": 32.4,
+       "serverMs": 27,
+       "exhaustiveSearchCount": 193
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "multi_query",
+       "description": "order by ts desc + order by ts desc + order by ts desc, filters channel_id In [31 values], text Fuzzy [1 value]",
+       "rows": 0,
+       "clientMs": 591.9,
+       "serverMs": 586,
+       "exhaustiveSearchCount": 1324
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 346.5,
+       "serverMs": 340,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 314
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 76.7,
+       "serverMs": 70,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 15
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 134.5,
+       "serverMs": 124,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 122.5,
+       "serverMs": 114,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 126.5,
+       "serverMs": 119,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 20
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 347.8,
+       "serverMs": 342,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 313
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 83.9,
+       "serverMs": 77,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 125.5,
+       "serverMs": 119,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 20
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 118.4,
+       "serverMs": 110,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 140.2,
+       "serverMs": 132,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 24
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 331.6,
+       "serverMs": 326,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 302
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 121.5,
+       "serverMs": 113,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 113.8,
+       "serverMs": 107,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 119.8,
+       "serverMs": 113,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 126.4,
+       "serverMs": 119,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 309.8,
+       "serverMs": 305,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 280
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 93.4,
+       "serverMs": 86,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 116.4,
+       "serverMs": 108,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 136.8,
+       "serverMs": 128,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 144.7,
+       "serverMs": 137,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 19
+      }
+     ],
+     "help": {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "modelMs": 3951,
+      "searches": [
+       "key card access failure after power outage",
+       "building entry system down post blackout",
+       "access control offline after power loss",
+       "door badge readers not working after outage"
+      ]
+     }
+    }
+   ],
+   "foundBy": "help",
+   "attempt": 1,
+   "plain": {
+    "text": null,
+    "hybrid": null
+   }
+  },
+  {
+   "id": "rust-by-the-sea",
+   "chapter": "Quick search",
+   "title": "Typing on a phone",
+   "remembers": "Connectors rusted near the sea.",
+   "live": false,
+   "ask": "\"conectors rusting by teh sea\"",
+   "outcome": "The conversation about corroded connectors among the first five",
+   "expectsNothing": false,
+   "viewer": "Zofia Willowmarsh",
+   "correct": true,
+   "problems": [],
+   "timings": [
+    {
+     "action": "Quick search for \"conectors rusting by teh sea\"",
+     "firstMs": 1139.2999999998137,
+     "doneMs": 1139.3999999994412,
+     "reefMs": 870,
+     "reef": [
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 16 channels",
+       "rows": 0,
+       "clientMs": 81.9,
+       "serverMs": 77,
+       "exhaustiveSearchCount": 0
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 14 channels",
+       "rows": 0,
+       "clientMs": 18.3,
+       "serverMs": 14,
+       "exhaustiveSearchCount": 0
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 214.8,
+       "serverMs": 208,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 22
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 16 channels",
+       "rows": 0,
+       "clientMs": 68.9,
+       "serverMs": 63,
+       "exhaustiveSearchCount": 0
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 14 channels",
+       "rows": 0,
+       "clientMs": 44.1,
+       "serverMs": 39,
+       "exhaustiveSearchCount": 0
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 179.6,
+       "serverMs": 173,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 20
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 16 channels",
+       "rows": 0,
+       "clientMs": 75.8,
+       "serverMs": 71,
+       "exhaustiveSearchCount": 0
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 14 channels",
+       "rows": 0,
+       "clientMs": 32.1,
+       "serverMs": 27,
+       "exhaustiveSearchCount": 0
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 208.6,
+       "serverMs": 198,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 24
+      }
+     ]
+    },
+    {
+     "action": "See all results",
+     "firstMs": 855.1000000005588,
+     "doneMs": 855.2000000001863,
+     "reefMs": 656,
+     "reef": [
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 16 channels",
+       "rows": 0,
+       "clientMs": 293.2,
+       "serverMs": 258,
+       "exhaustiveSearchCount": 0
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 14 channels",
+       "rows": 0,
+       "clientMs": 16.2,
+       "serverMs": 12,
+       "exhaustiveSearchCount": 0
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 115.4,
+       "serverMs": 108,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 18
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 16 channels",
+       "rows": 0,
+       "clientMs": 25,
+       "serverMs": 21,
+       "exhaustiveSearchCount": 0
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 14 channels",
+       "rows": 0,
+       "clientMs": 15.3,
+       "serverMs": 12,
+       "exhaustiveSearchCount": 0
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 108.3,
+       "serverMs": 103,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 16 channels",
+       "rows": 0,
+       "clientMs": 24.2,
+       "serverMs": 18,
+       "exhaustiveSearchCount": 0
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 14 channels",
+       "rows": 0,
+       "clientMs": 15.6,
+       "serverMs": 11,
+       "exhaustiveSearchCount": 0
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 118.7,
+       "serverMs": 113,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 18
+      }
+     ]
+    },
+    {
+     "action": "Search help",
+     "firstMs": 1461.2338730001866,
+     "doneMs": 11200.417974000185,
+     "reefMs": 3602,
+     "reef": [
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 48.4,
+       "serverMs": 42,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 78.4,
+       "serverMs": 72,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "multi_query",
+       "description": "order by ts desc + order by ts desc, filters channel_id In [30 values], statement Fuzzy [1 value]",
+       "rows": 2,
+       "clientMs": 25.1,
+       "serverMs": 19,
+       "exhaustiveSearchCount": 193
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "multi_query",
+       "description": "order by ts desc + order by ts desc, filters channel_id In [30 values], text Fuzzy [1 value]",
+       "rows": 5,
+       "clientMs": 365.3,
+       "serverMs": 359,
+       "exhaustiveSearchCount": 1324
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 48.3,
+       "serverMs": 41,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 97.2,
+       "serverMs": 90,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 26
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 486.3,
+       "serverMs": 478,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 446
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 78.9,
+       "serverMs": 71,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 115.4,
+       "serverMs": 109,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 113.5,
+       "serverMs": 108,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 123.4,
+       "serverMs": 115,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 18
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 299.9,
+       "serverMs": 294,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 269
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 81.3,
+       "serverMs": 75,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 120,
+       "serverMs": 113,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 117.6,
+       "serverMs": 111,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 118.7,
+       "serverMs": 112,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 278.3,
+       "serverMs": 270,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 245
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 76.4,
+       "serverMs": 70,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 110,
+       "serverMs": 104,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 110.8,
+       "serverMs": 105,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 114.9,
+       "serverMs": 108,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 337.6,
+       "serverMs": 332,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 304
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 82.9,
+       "serverMs": 76,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 119.9,
+       "serverMs": 114,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 18
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 110.8,
+       "serverMs": 105,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 114.7,
+       "serverMs": 109,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      }
+     ],
+     "help": {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "modelMs": 5678,
+      "searches": [
+       "connectors rusting by teh sea",
+       "connector corrosion marine environment",
+       "hardware connectors saltwater exposure",
+       "field ops connector rust coastal sites",
+       "manufacturing connector materials corrosion resistance"
+      ]
+     }
+    }
+   ],
+   "foundBy": "help",
+   "attempt": 1,
+   "plain": {
+    "text": null,
+    "hybrid": 13
+   }
+  },
+  {
+   "id": "blind-visitors",
+   "chapter": "Documents",
+   "title": "The write-up about blind people",
+   "remembers": "Somebody checked whether disabled people can work with the site.",
+   "live": false,
+   "ask": "\"writeup where blind people had trouble with our site\"",
+   "outcome": "\"Accessibility review of Shoreline\" among the first five",
+   "expectsNothing": false,
+   "viewer": "Idris Birchanger",
+   "correct": true,
+   "problems": [],
+   "timings": [
+    {
+     "action": "Switch to Documents",
+     "firstMs": 84.20000000018626,
+     "doneMs": 84.40000000037253,
+     "reefMs": 39,
+     "reef": [
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "order by ts desc, filters channel_id In [31 values]",
+       "rows": 20,
+       "clientMs": 8.1,
+       "serverMs": 4,
+       "exhaustiveSearchCount": 1324
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "multi_query",
+       "description": "count by channel_id + count by author_id, month, filters channel_id In [31 values]",
+       "rows": 148,
+       "clientMs": 39.2,
+       "serverMs": 35,
+       "exhaustiveSearchCount": 1324
+      }
+     ]
+    },
+    {
+     "action": "Search for \"writeup where blind people had trouble with our site\"",
+     "firstMs": 454.20000000018626,
+     "doneMs": 454.29999999981374,
+     "reefMs": 126,
+     "reef": [
+      {
+       "namespace": "shoal-documents",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 16 channels",
+       "rows": 487,
+       "clientMs": 31.3,
+       "serverMs": 25,
+       "exhaustiveSearchCount": 487
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 15 channels",
+       "rows": 448,
+       "clientMs": 30.3,
+       "serverMs": 25,
+       "exhaustiveSearchCount": 448
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 82.4,
+       "serverMs": 76,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      }
+     ]
+    },
+    {
+     "action": "Search help",
+     "firstMs": 1080.441050999816,
+     "doneMs": 7205.496569999817,
+     "reefMs": 2535,
+     "reef": [
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 52.6,
+       "serverMs": 47,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 20
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 87.5,
+       "serverMs": 79,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "multi_query",
+       "description": "order by ts desc + order by ts desc + order by ts desc, filters channel_id In [31 values], statement Fuzzy [1 value]",
+       "rows": 7,
+       "clientMs": 28.5,
+       "serverMs": 24,
+       "exhaustiveSearchCount": 193
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "multi_query",
+       "description": "order by ts desc + order by ts desc + order by ts desc, filters channel_id In [31 values], text Fuzzy [1 value]",
+       "rows": 20,
+       "clientMs": 485.5,
+       "serverMs": 479,
+       "exhaustiveSearchCount": 1324
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 509.2,
+       "serverMs": 503,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 470
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 82.5,
+       "serverMs": 74,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 390.3,
+       "serverMs": 384,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 360
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 87.8,
+       "serverMs": 80,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 18
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 357.1,
+       "serverMs": 349,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 317
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 90.3,
+       "serverMs": 83,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 22
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 361.3,
+       "serverMs": 355,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 326
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 85.1,
+       "serverMs": 78,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      }
+     ],
+     "help": {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "modelMs": 3218,
+      "searches": [
+       "accessibility audit findings screen reader issues",
+       "customer complaint blind user cannot navigate dashboard",
+       "design review accessibility barriers visually impaired users",
+       "support ticket screen reader compatibility problems web app"
+      ]
+     }
+    }
+   ],
+   "foundBy": "help",
+   "attempt": 1,
+   "plain": {
+    "text": null,
+    "hybrid": null
+   }
+  },
+  {
+   "id": "refund-thing",
+   "chapter": "Nothing there",
+   "title": "Two words, never discussed",
+   "remembers": "Something about refunds. Nobody ever wrote about it.",
+   "live": false,
+   "ask": "\"refund thing\"",
+   "outcome": "It says that there is nothing on this",
+   "expectsNothing": true,
+   "viewer": "Jarek Kestrelly",
+   "correct": true,
+   "problems": [],
+   "timings": [
+    {
+     "action": "Search for \"refund thing\"",
+     "firstMs": 726.3999999994412,
+     "doneMs": 726.3999999994412,
+     "reefMs": 389,
+     "reef": [
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 16 channels",
+       "rows": 75,
+       "clientMs": 22,
+       "serverMs": 18,
+       "exhaustiveSearchCount": 75
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 15 channels",
+       "rows": 24,
+       "clientMs": 16,
+       "serverMs": 11,
+       "exhaustiveSearchCount": 24
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 111.6,
+       "serverMs": 106,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 16 channels",
+       "rows": 56,
+       "clientMs": 21.3,
+       "serverMs": 17,
+       "exhaustiveSearchCount": 56
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 15 channels",
+       "rows": 27,
+       "clientMs": 13.5,
+       "serverMs": 10,
+       "exhaustiveSearchCount": 27
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 106,
+       "serverMs": 100,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 16 channels",
+       "rows": 52,
+       "clientMs": 20.7,
+       "serverMs": 17,
+       "exhaustiveSearchCount": 52
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 15 channels",
+       "rows": 26,
+       "clientMs": 13.7,
+       "serverMs": 10,
+       "exhaustiveSearchCount": 26
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 104.8,
+       "serverMs": 100,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      }
+     ]
+    },
+    {
+     "action": "Search help",
+     "firstMs": 1019.0593609994467,
+     "doneMs": 8643.627907999442,
+     "reefMs": 3805,
+     "reef": [
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 56,
+       "serverMs": 50,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 15
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 78.1,
+       "serverMs": 72,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 18
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "order by ts desc, filters channel_id In [31 values], statement Fuzzy [1 value]",
+       "rows": 0,
+       "clientMs": 13.5,
+       "serverMs": 10,
+       "exhaustiveSearchCount": 193
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "order by ts desc, filters channel_id In [31 values], text Fuzzy [1 value]",
+       "rows": 0,
+       "clientMs": 201,
+       "serverMs": 196,
+       "exhaustiveSearchCount": 1324
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 604.9,
+       "serverMs": 599,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 566
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 81.6,
+       "serverMs": 75,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 21
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 126.3,
+       "serverMs": 119,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 20
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 123.6,
+       "serverMs": 116,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 146.5,
+       "serverMs": 140,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 20
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 372.3,
+       "serverMs": 366,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 337
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 102.8,
+       "serverMs": 96,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 134.1,
+       "serverMs": 124,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 21
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 138.7,
+       "serverMs": 128,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 20
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 112.3,
+       "serverMs": 106,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 20
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 331.5,
+       "serverMs": 326,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 299
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 77.2,
+       "serverMs": 71,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 118.4,
+       "serverMs": 111,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 135.8,
+       "serverMs": 129,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 20
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 168.1,
+       "serverMs": 162,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 19
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 377.2,
+       "serverMs": 372,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 339
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 99.2,
+       "serverMs": 93,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 19
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 129.5,
+       "serverMs": 124,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 107.6,
+       "serverMs": 102,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 15
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 125.1,
+       "serverMs": 118,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      }
+     ],
+     "help": {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "modelMs": 3000,
+      "searches": [
+       "customer refund request process",
+       "vendor credit memo supplier",
+       "expense reimbursement policy approval",
+       "product return warranty claim"
+      ]
+     }
+    },
+    {
+     "action": "Search help",
+     "firstMs": 8645.823106999444,
+     "doneMs": 8645.999579999443,
+     "reefMs": 3805,
+     "reef": [
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 56,
+       "serverMs": 50,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 15
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 78.1,
+       "serverMs": 72,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 18
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "order by ts desc, filters channel_id In [31 values], statement Fuzzy [1 value]",
+       "rows": 0,
+       "clientMs": 13.5,
+       "serverMs": 10,
+       "exhaustiveSearchCount": 193
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "order by ts desc, filters channel_id In [31 values], text Fuzzy [1 value]",
+       "rows": 0,
+       "clientMs": 201,
+       "serverMs": 196,
+       "exhaustiveSearchCount": 1324
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 604.9,
+       "serverMs": 599,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 566
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 81.6,
+       "serverMs": 75,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 21
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 126.3,
+       "serverMs": 119,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 20
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 123.6,
+       "serverMs": 116,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 146.5,
+       "serverMs": 140,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 20
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 372.3,
+       "serverMs": 366,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 337
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 102.8,
+       "serverMs": 96,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 134.1,
+       "serverMs": 124,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 21
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 138.7,
+       "serverMs": 128,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 20
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 112.3,
+       "serverMs": 106,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 20
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 331.5,
+       "serverMs": 326,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 299
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 77.2,
+       "serverMs": 71,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 118.4,
+       "serverMs": 111,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 135.8,
+       "serverMs": 129,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 20
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 168.1,
+       "serverMs": 162,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 19
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 377.2,
+       "serverMs": 372,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 339
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 99.2,
+       "serverMs": 93,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 19
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 129.5,
+       "serverMs": 124,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 107.6,
+       "serverMs": 102,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 15
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 125.1,
+       "serverMs": 118,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      }
+     ],
+     "help": {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "modelMs": 3000,
+      "searches": [
+       "customer refund request process",
+       "vendor credit memo supplier",
+       "expense reimbursement policy approval",
+       "product return warranty claim"
+      ]
+     }
+    }
+   ],
+   "foundBy": null,
+   "attempt": 0,
+   "plain": null
+  },
+  {
+   "id": "spare-thingies",
+   "chapter": "Agent, vague questions",
+   "title": "Hearsay from the pond",
+   "remembers": "Somebody said there is hardly any stock.",
+   "live": false,
+   "ask": "\"ok this is gonna sound dumb but i was at the pond with the new ppl and someone said we keep hardly any of the spare pressure thingies, i thought we had loads? whats the actual number\"",
+   "outcome": "Says 17 weeks, with the source",
+   "expectsNothing": false,
+   "viewer": "Juno Mossgrave",
+   "correct": true,
+   "problems": [],
+   "timings": [
+    {
+     "action": "Ask: ok this is gonna sound dumb but i was at the pond with the new ppl and someone said we keep hardly any of the spare pressure thingies, i thought we had loads? whats the actual number",
+     "firstMs": 575.7000000001863,
+     "doneMs": 39259.299999999814,
+     "reefMs": 3552,
+     "reef": [
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 53.6,
+       "serverMs": 41,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 15
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 76.5,
+       "serverMs": 70,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 131.1,
+       "serverMs": 121,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 124.6,
+       "serverMs": 116,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 122,
+       "serverMs": 117,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 19
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+       "rows": 7,
+       "clientMs": 6.4,
+       "serverMs": 2,
+       "exhaustiveSearchCount": 7
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 498.7,
+       "serverMs": 488,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 386
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 124,
+       "serverMs": 116,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 114.2,
+       "serverMs": 108,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 508.9,
+       "serverMs": 500,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 346
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 119.7,
+       "serverMs": 109,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 20
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 112.9,
+       "serverMs": 106,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 493.5,
+       "serverMs": 488,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 407
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 105.2,
+       "serverMs": 101,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 21
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 96.1,
+       "serverMs": 91,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 15
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 583.7,
+       "serverMs": 569,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 459
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 145.7,
+       "serverMs": 139,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 25
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 133.1,
+       "serverMs": 126,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 20
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 16 channels",
+       "rows": 62,
+       "clientMs": 42.2,
+       "serverMs": 29,
+       "exhaustiveSearchCount": 62
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 14 channels",
+       "rows": 36,
+       "clientMs": 19.2,
+       "serverMs": 14,
+       "exhaustiveSearchCount": 36
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 16 channels",
+       "rows": 61,
+       "clientMs": 37.5,
+       "serverMs": 31,
+       "exhaustiveSearchCount": 61
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 14 channels",
+       "rows": 38,
+       "clientMs": 20.3,
+       "serverMs": 14,
+       "exhaustiveSearchCount": 38
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 16 channels",
+       "rows": 56,
+       "clientMs": 43.3,
+       "serverMs": 38,
+       "exhaustiveSearchCount": 56
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 14 channels",
+       "rows": 29,
+       "clientMs": 26.5,
+       "serverMs": 18,
+       "exhaustiveSearchCount": 29
+      }
+     ],
+     "agent": {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "modelMs": 35429,
+      "modelCalls": 6,
+      "failedCalls": 0
+     }
+    }
+   ],
+   "foundBy": "agent",
+   "attempt": 1,
+   "plain": {
+    "text": null,
+    "hybrid": null
+   }
+  }
+ ]
+}

@@ -1,0 +1,6 @@
+{
+  "docs": 20000,
+  "batch": 1000,
+  "seconds": 12.343,
+  "rows_per_second": 1620.4
+}

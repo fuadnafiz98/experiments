@@ -1,0 +1,270 @@
+[
+ {
+  "id": "S5",
+  "also_shows": ["S4", "S1"],
+  "area": "schema and namespaces",
+  "title": "Attribute added later is null for older documents",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "v": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 2, "later": "x"}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": true},
+    "expect": {"status": 200, "body": [["rows", "equals", [{"id": 1, "v": 1}, {"id": 2, "later": "x"}]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"v": {"type": "int"}}, "upsert_rows": [{"id": 3, "v": 3}]},
+    "expect": {"status": 200}
+   }
+  ]
+ },
+ {
+  "id": "S8",
+  "area": "schema and namespaces",
+  "title": "type is required for a new attribute",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"a": {"filterable": true}}, "upsert_rows": [{"id": 1}]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "type"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"a": "int32"}, "upsert_rows": [{"id": 1}]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   }
+  ]
+ },
+ {
+  "id": "S126",
+  "also_shows": ["S127", "S134", "A332", "A341", "S53"],
+  "area": "schema and namespaces",
+  "title": "Change filterable in place",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": "hello world"}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"a": {"type": "string", "filterable": false}}},
+    "expect": {"status": 200, "body": [["rows_affected", "equals", 0]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["a", "Eq", "hello world"]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "filterable"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"a": {"type": "string", "filterable": true, "full_text_search": true}}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["a", "Eq", "hello world"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["a", "BM25", "hello"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]},
+    "wait": true
+   }
+  ]
+ },
+ {
+  "id": "S128",
+  "also_shows": ["S129", "S130", "W105"],
+  "area": "schema and namespaces",
+  "title": "Change regex in place",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": "hello world"}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"a": {"type": "string", "regex": true, "glob": true, "fuzzy": true}}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["a", "Regex", "^hel+o"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["a", "IGlob", "HELLO*"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "filters": ["a", "Fuzzy", "helo world", {"max_edit_distance": [{"min_query_chars": 9, "distance": 1}]}]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"a": {"type": "string", "regex": false}}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["a", "Regex", "^hel+o"]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "regex"]]}
+   }
+  ]
+ },
+ {
+  "id": "S59",
+  "area": "schema and namespaces",
+  "title": "Omitting filterable on an existing attribute keeps its setting",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": "hello"}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"a": {"type": "string", "full_text_search": true}}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["a", "Eq", "hello"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["schema.a.filterable", "equals", true]]}
+   }
+  ]
+ },
+ {
+  "id": "S138",
+  "also_shows": ["D51", "D52"],
+  "area": "schema and namespaces",
+  "title": "Type change returns HTTP 400",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "v": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"v": "string"}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"v": {"type": "string"}}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"v": null}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": true},
+    "expect": {"status": 200, "body": [["rows.0.v", "equals", 1]]}
+   }
+  ]
+ },
+ {
+  "id": "A348",
+  "also_shows": ["A349"],
+  "area": "service",
+  "title": "Schema endpoint (Aug 2024)",
+  "url": "https://turbopuffer.com/docs/roadmap",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "t": "hi"}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces/ns/schema",
+    "expect": {"status": 200, "body": [["t.type", "equals", "string"], ["id.type", "equals", "uint"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v1/namespaces/ns/schema",
+    "body": {"t": {"type": "string", "filterable": false}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces/ns/schema",
+    "expect": {"status": 200, "body": [["t.filterable", "equals", false]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["t", "Eq", "hi"]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "filterable"]]}
+   }
+  ]
+ }
+]

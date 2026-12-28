@@ -1,0 +1,443 @@
+[
+ {
+  "id": "S147",
+  "also_shows": ["S149", "S151", "S152", "S153", "S155", "S156", "S157", "S158", "S121", "A58", "A166", "A300"],
+  "area": "schema and namespaces",
+  "title": "GET /v2/namespaces/:namespace/metadata",
+  "url": "https://turbopuffer.com/docs/metadata",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {
+     "status": 200,
+     "body": [
+      ["schema.vector.ann.distance_metric", "equals", "cosine_distance"],
+      ["approx_row_count", "equals", 2],
+      ["approx_logical_bytes", "at_least", 1],
+      ["created_at", "matches", "^20..-.*Z$"],
+      ["last_write_at", "absent", false],
+      ["updated_at", "absent", false],
+      ["encryption", "equals", {"mode": "default"}],
+      ["index.status", "absent", false],
+      ["pinning", "absent", true],
+      ["read_only", "absent", true],
+      ["sharding", "absent", true],
+      ["branching", "absent", true]
+     ]
+    }
+   },
+   {"method": "GET", "path": "/v2/namespaces/nope/metadata", "expect": {"status": 404}}
+  ]
+ },
+ {
+  "id": "S185",
+  "also_shows": ["S174", "S186", "S187", "S188", "A47", "A48", "A49", "A261"],
+  "area": "schema and namespaces",
+  "title": "read_only: true rejects document writes",
+  "url": "https://turbopuffer.com/docs/update-metadata",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "PATCH",
+    "path": "/v1/namespaces/ns/metadata",
+    "body": {"read_only": true},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 9, "vector": [1, 1]}]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "read-only"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"n": "int"}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "read-only"]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["read_only", "equals", true]]}
+   },
+   {
+    "method": "PATCH",
+    "path": "/v1/namespaces/ns/metadata",
+    "body": {"pinning": {"replicas": 1}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"n": ["Count"]}},
+    "expect": {"status": 200, "body": [["aggregations.n", "equals", 2]]}
+   },
+   {
+    "method": "PATCH",
+    "path": "/v1/namespaces/ns/metadata",
+    "body": {"read_only": false},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["read_only", "absent", true]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 9, "vector": [1, 1]}]},
+    "expect": {"status": 200}
+   }
+  ]
+ },
+ {
+  "id": "S180",
+  "also_shows": [
+   "S166",
+   "S167",
+   "S170",
+   "S181",
+   "S182",
+   "S183",
+   "S230",
+   "S231",
+   "S232",
+   "S233",
+   "S234",
+   "S235",
+   "S236",
+   "S243",
+   "S244",
+   "D12"
+  ],
+  "area": "schema and namespaces",
+  "title": "pinning object",
+  "url": "https://turbopuffer.com/docs/update-metadata",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "PATCH",
+    "path": "/v1/namespaces/ns/metadata",
+    "body": {"pinning": {"replicas": 2}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {
+     "status": 200,
+     "body": [["pinning.replicas", "equals", 2], ["pinning.status.utilization", "absent", false]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/copy",
+    "body": {"copy_from_namespace": "ns"},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/copy/metadata",
+    "expect": {"status": 200, "body": [["pinning", "absent", true]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/branch",
+    "body": {"branch_from_namespace": "ns"},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/branch/metadata",
+    "expect": {"status": 200, "body": [["pinning", "absent", true]]}
+   },
+   {
+    "method": "PATCH",
+    "path": "/v1/namespaces/ns/metadata",
+    "body": {"pinning": null},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["pinning", "absent", true]]}
+   },
+   {
+    "method": "PATCH",
+    "path": "/v1/namespaces/ns/metadata",
+    "body": {"pinning": true},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["pinning.replicas", "equals", 1]]}
+   },
+   {
+    "method": "PATCH",
+    "path": "/v1/namespaces/ns/metadata",
+    "body": {"pinning": false},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["pinning", "absent", true]]}
+   },
+   {
+    "method": "PATCH",
+    "path": "/v1/namespaces/ns/metadata",
+    "body": {"pinning": {}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["pinning.replicas", "equals", 1]]}
+   }
+  ]
+ },
+ {
+  "id": "S178",
+  "area": "schema and namespaces",
+  "title": "PATCH /v1/namespaces/:namespace/metadata",
+  "url": "https://turbopuffer.com/docs/update-metadata",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "PATCH",
+    "path": "/v1/namespaces/none/metadata",
+    "body": {"read_only": true},
+    "expect": {"status": 404}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "PATCH",
+    "path": "/v1/namespaces/ns/metadata",
+    "body": {},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "PATCH",
+    "path": "/v1/namespaces/ns/metadata",
+    "body": {"nope": 1},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   }
+  ]
+ },
+ {
+  "id": "S199",
+  "also_shows": ["S202", "S203", "S205", "S206", "D28", "A313", "A352", "A359"],
+  "area": "schema and namespaces",
+  "title": "GET /v1/namespaces",
+  "url": "https://turbopuffer.com/docs/namespaces",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/a-1",
+    "body": {"upsert_rows": [{"id": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/p-1",
+    "body": {"upsert_rows": [{"id": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/p-2",
+    "body": {"upsert_rows": [{"id": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/p-3",
+    "body": {"upsert_rows": [{"id": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces",
+    "expect": {"status": 200, "body": [["namespaces.*.id", "equals", ["a-1", "p-1", "p-2", "p-3"]]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces?prefix=p-&page_size=2",
+    "expect": {
+     "status": 200,
+     "body": [["namespaces.*.id", "equals", ["p-1", "p-2"]], ["next_cursor", "absent", false]]
+    },
+    "save": {"cursor": "next_cursor"}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces?prefix=p-&page_size=2&cursor=${cursor}",
+    "expect": {"status": 200, "body": [["namespaces.*.id", "equals", ["p-3"]]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces?prefix=zz",
+    "expect": {"status": 200, "body": [["namespaces", "equals", []]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces?page_size=0",
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "page_size"]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces?page_size=1001",
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "page_size"]]}
+   },
+   {"method": "GET", "path": "/v1/namespaces?page_size=1000", "expect": {"status": 200}}
+  ]
+ },
+ {
+  "id": "S212",
+  "also_shows": ["S214", "S215", "S216", "V92"],
+  "area": "schema and namespaces",
+  "title": "DELETE /v2/namespaces/:namespace",
+  "url": "https://turbopuffer.com/docs/delete-namespace",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": "text"}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "DELETE",
+    "path": "/v2/namespaces/ns",
+    "expect": {"status": 200, "body": [["status", "equals", "OK"]]}
+   },
+   {"method": "GET", "path": "/v2/namespaces/ns/metadata", "expect": {"status": 404}},
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 404}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": 5}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["schema.a.type", "equals", "int"]]}
+   },
+   {
+    "method": "DELETE",
+    "path": "/v2/namespaces/bad%20name",
+    "expect": {
+     "status": 400,
+     "body": [["status", "equals", "error"], ["error", "contains", "namespace name"]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "S221",
+  "also_shows": ["S225", "Q202", "A145", "A323", "S223", "S224"],
+  "area": "schema and namespaces",
+  "title": "GET /v1/namespaces/:namespace/hint_cache_warm",
+  "url": "https://turbopuffer.com/docs/warm-cache",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": {"$rows": [100, {"id": "$n", "vector": ["$n", 1]}]}
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/metrics",
+    "expect": {"status": 200, "body": [["", "matches", "\nreef_vector_cache_bytes 0\n"]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces/ns/hint_cache_warm",
+    "expect": {
+     "status": 202,
+     "body": [["status", "equals", "ACCEPTED"], ["message", "equals", "cache warm hint accepted"]]
+    }
+   },
+   {
+    "method": "GET",
+    "path": "/metrics",
+    "wait": true,
+    "expect": {"status": 200, "body": [["", "matches", "\nreef_vector_cache_bytes [1-9]"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "ANN", [1, 1]], "limit": 1},
+    "expect": {"status": 200, "body": [["rows", "length", 1]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces/none/hint_cache_warm",
+    "expect": {"status": 404}
+   }
+  ]
+ }
+]

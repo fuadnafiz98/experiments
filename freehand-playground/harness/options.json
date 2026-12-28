@@ -1,0 +1,27 @@
+{
+  "tasks": {
+    "inspect": {
+      "title": "Explain the project",
+      "description": "Read the sample function and its tests.",
+      "prompt": "Describe what the slug function does and what the tests expect.",
+      "commands": ["ls -1", "cat slug.py", "cat tests/test_slug.py"]
+    },
+    "test": {
+      "title": "Run the tests",
+      "description": "Find the failing cases in the sample project.",
+      "prompt": "Run the test suite. Explain the failures without editing the project.",
+      "commands": ["python3 -I tests/test_slug.py"]
+    },
+    "fix": {
+      "title": "Fix the slug function",
+      "description": "Run the tests, apply an example fix, and run them again.",
+      "prompt": "Inspect the slug function, reproduce the failing tests, apply the provided sample fix, and run the tests again.",
+      "commands": ["cat slug.py", "python3 -I tests/test_slug.py", "cp reference/slug.py slug.py", "python3 -I tests/test_slug.py"]
+    }
+  },
+  "models": {
+    "openrouter/free": "Automatic (free)",
+    "google/gemma-4-26b-a4b-it:free": "Gemma 4 26B (free)",
+    "nvidia/nemotron-3.5-lightning:free": "Nemotron Lightning (free)"
+  }
+}

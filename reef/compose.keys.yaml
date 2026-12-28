@@ -1,0 +1,9 @@
+services:
+  search:
+    environment:
+      REEF_KEYS_FILE: /run/secrets/reef-keys
+    secrets:
+      - reef-keys
+secrets:
+  reef-keys:
+    file: "${REEF_KEYS_FILE:?Provide the path to the read-only local keyring}"

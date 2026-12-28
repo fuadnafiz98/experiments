@@ -1,0 +1,268 @@
+{
+  "started_at": "2026-12-18T08:42:04+00:00",
+  "host": {
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "cores": 3,
+    "ram_gb": 9.73,
+    "python": "3.12.14",
+    "numpy": "2.3.5",
+    "sqlite": "3.53.1",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "git_commit": null,
+    "reef_dirty": null,
+    "reef_env": {
+      "REEF_INDEX": "1"
+    }
+  },
+  "config": {
+    "docs": 10000,
+    "dims": 384,
+    "queries": 10,
+    "counts": {
+      "bm25": 6,
+      "order_by": 6,
+      "aggregate": 6,
+      "restart": 5
+    },
+    "seed": 0,
+    "batch": 1000,
+    "threads": 4,
+    "duration": 10.0,
+    "writer_batch": 10,
+    "workloads": [
+      "ingest",
+      "ann",
+      "knn",
+      "ann_filter_cat",
+      "ann_filter_tenant",
+      "bm25",
+      "order_by",
+      "aggregate",
+      "point_writes",
+      "restart"
+    ],
+    "workdir": "/tmp/reef-bench-_5w_omow",
+    "clusters": 100,
+    "generate_s": 0.12
+  },
+  "results": {
+    "startup": {
+      "healthz_s": 0.402,
+      "server_peak_rss_mb": 56.5,
+      "server_rss_mb": 56.5
+    },
+    "ingest": {
+      "docs": 10000,
+      "batch_size": 1000,
+      "request_mb": 76.19,
+      "docs_per_s": 1130.5,
+      "mb_per_s": 8.61,
+      "wall_docs_per_s": 873.6,
+      "batch": {
+        "queries": 10,
+        "cold_ms": 700.34,
+        "p50_ms": 922.8,
+        "p95_ms": 1134.73,
+        "p99_ms": 1155.7,
+        "mean_ms": 905.07,
+        "qps": 1.13
+      },
+      "db_bytes": 130527232,
+      "db_mb": 124.48,
+      "server_peak_rss_mb": 174.4,
+      "server_rss_mb": 163.5,
+      "workload_s": 11.46
+    },
+    "ann": {
+      "queries": 10,
+      "cold_ms": 47.97,
+      "p50_ms": 37.39,
+      "p95_ms": 44.19,
+      "p99_ms": 44.87,
+      "mean_ms": 37.49,
+      "qps": 25.93,
+      "recall_at_10": 1.0,
+      "recall_at_100": 0.99,
+      "top100": {
+        "queries": 2,
+        "cold_ms": 50.99,
+        "p50_ms": 62.6,
+        "p95_ms": 62.6,
+        "p99_ms": 62.6,
+        "mean_ms": 62.6,
+        "qps": 17.57
+      },
+      "server_peak_rss_mb": 174.4,
+      "server_rss_mb": 162.8,
+      "workload_s": 0.57
+    },
+    "knn": {
+      "queries": 10,
+      "cold_ms": 65.92,
+      "p50_ms": 53.39,
+      "p95_ms": 57.25,
+      "p99_ms": 57.48,
+      "mean_ms": 52.97,
+      "qps": 18.42,
+      "recall_at_10": 1.0,
+      "recall_at_100": 1.0,
+      "top100": {
+        "queries": 2,
+        "cold_ms": 73.48,
+        "p50_ms": 69.11,
+        "p95_ms": 69.11,
+        "p99_ms": 69.11,
+        "mean_ms": 69.11,
+        "qps": 13.98
+      },
+      "server_peak_rss_mb": 195.9,
+      "server_rss_mb": 166.8,
+      "workload_s": 0.74
+    },
+    "ann_filter_cat": {
+      "queries": 10,
+      "cold_ms": 68.47,
+      "p50_ms": 72.25,
+      "p95_ms": 171.22,
+      "p99_ms": 188.15,
+      "mean_ms": 89.22,
+      "qps": 11.47,
+      "recall_at_10": 0.97,
+      "selectivity": 0.04935,
+      "recall_at_100": 0.91,
+      "top100": {
+        "queries": 2,
+        "cold_ms": 662.44,
+        "p50_ms": 998.62,
+        "p95_ms": 998.62,
+        "p99_ms": 998.62,
+        "mean_ms": 998.62,
+        "qps": 1.2
+      },
+      "server_peak_rss_mb": 197.3,
+      "server_rss_mb": 169.6,
+      "workload_s": 2.59
+    },
+    "ann_filter_tenant": {
+      "queries": 10,
+      "cold_ms": 293.49,
+      "p50_ms": 311.51,
+      "p95_ms": 541.86,
+      "p99_ms": 647.78,
+      "mean_ms": 285.34,
+      "qps": 3.49,
+      "recall_at_10": 0.87,
+      "selectivity": 0.01029,
+      "recall_at_100": 1.0,
+      "top100": {
+        "queries": 2,
+        "cold_ms": 1905.53,
+        "p50_ms": 1627.68,
+        "p95_ms": 1627.68,
+        "p99_ms": 1627.68,
+        "mean_ms": 1627.68,
+        "qps": 0.57
+      },
+      "server_peak_rss_mb": 273.4,
+      "server_rss_mb": 180.7,
+      "workload_s": 6.45
+    },
+    "bm25": {
+      "queries": 6,
+      "cold_ms": 2603.03,
+      "p50_ms": 3457.68,
+      "p95_ms": 3856.96,
+      "p99_ms": 3897.3,
+      "mean_ms": 3292.28,
+      "qps": 0.31,
+      "mean_hits": 10.0,
+      "server_peak_rss_mb": 292.2,
+      "server_rss_mb": 201.9,
+      "workload_s": 19.07
+    },
+    "order_by": {
+      "queries": 6,
+      "cold_ms": 2152.66,
+      "p50_ms": 2056.01,
+      "p95_ms": 2190.78,
+      "p99_ms": 2208.79,
+      "mean_ms": 2027.7,
+      "qps": 0.49,
+      "exact_fraction": 1.0,
+      "server_peak_rss_mb": 292.2,
+      "server_rss_mb": 210.7,
+      "workload_s": 12.29
+    },
+    "aggregate": {
+      "queries": 6,
+      "cold_ms": 1842.95,
+      "p50_ms": 1970.79,
+      "p95_ms": 2307.54,
+      "p99_ms": 2329.04,
+      "mean_ms": 1902.74,
+      "qps": 0.53,
+      "exact_fraction": 1.0,
+      "server_peak_rss_mb": 292.2,
+      "server_rss_mb": 215.7,
+      "workload_s": 11.36
+    },
+    "point_writes": {
+      "upsert": {
+        "queries": 10,
+        "cold_ms": 51.92,
+        "p50_ms": 6.0,
+        "p95_ms": 6.95,
+        "p99_ms": 7.0,
+        "mean_ms": 6.27,
+        "qps": 92.14
+      },
+      "patch_rows": {
+        "queries": 10,
+        "cold_ms": 7.06,
+        "p50_ms": 5.5,
+        "p95_ms": 9.28,
+        "p99_ms": 10.12,
+        "mean_ms": 6.21,
+        "qps": 158.63
+      },
+      "delete": {
+        "queries": 10,
+        "cold_ms": 7.51,
+        "p50_ms": 4.98,
+        "p95_ms": 7.11,
+        "p99_ms": 7.45,
+        "mean_ms": 5.47,
+        "qps": 176.0
+      },
+      "patch_by_filter": {
+        "queries": 10,
+        "cold_ms": 2054.52,
+        "p50_ms": 2132.17,
+        "p95_ms": 2408.04,
+        "p99_ms": 2421.38,
+        "mean_ms": 2151.76,
+        "qps": 0.47
+      },
+      "server_peak_rss_mb": 292.2,
+      "server_rss_mb": 231.5,
+      "workload_s": 21.66
+    },
+    "restart": {
+      "stop_s": 0.214,
+      "healthz_s": 0.552,
+      "first_query_ms": 90.8,
+      "recall_at_10": 1.0,
+      "queries": 5,
+      "cold_ms": 90.8,
+      "p50_ms": 34.95,
+      "p95_ms": 37.17,
+      "p99_ms": 37.32,
+      "mean_ms": 34.99,
+      "qps": 21.66,
+      "server_peak_rss_mb": 83.0,
+      "server_rss_mb": 69.4,
+      "workload_s": 1.04
+    }
+  },
+  "total_s": 87.98
+}

@@ -1,0 +1,9 @@
+export const cases = [
+  { id: "notice", title: "Signed renewal notice", question: "How many days before renewal is notice due under the signed agreement?", gold: ["01-agreement"], expected: "60 days", pattern: /\b60\s*(?:calendar\s*)?days\b/i },
+  { id: "direct", title: "Production invoice base", question: "What is the eligible monthly invoice base for the Meridian production credit under the service agreement?", gold: ["01-agreement"], expected: "$240,000", pattern: /\b240,?000\b/ },
+  { id: "class", title: "Join two tables", question: "What operational class applies to the Meridian production rollout?", gold: ["02-register", "03-codebook"], expected: "violet", pattern: /\bviolet\b/i },
+  { id: "cutoff", title: "Resolve a superseded rule", question: "What is the minimum uninterrupted impact in minutes for the Meridian production rollout to qualify for credit under the operative rule?", gold: ["02-register", "03-codebook", "04-addendum"], expected: "35 minutes", pattern: /\b35\s*minutes?\b/i },
+  { id: "rate", title: "Find the applicable rate", question: "What credit percentage applies to Meridian production if the incident qualifies?", gold: ["02-register", "03-codebook", "04-addendum", "05-billing"], expected: "7.5%", pattern: /\b7\.5\s*(?:%|percent)/i },
+  { id: "credit", title: "Calculate the payable credit", question: "What dollar credit is payable for the recorded Meridian production incident? Cite the facts used to qualify and calculate it.", gold: ["01-agreement", "02-register", "03-codebook", "04-addendum", "05-billing"], expected: "$18,000", pattern: /\b18,?000\b/ },
+  { id: "unknown", title: "Missing evidence", question: "What is the vendor bank routing number for a Meridian production credit?", gold: [], expected: "Insufficient evidence", pattern: /insufficient evidence/i },
+];

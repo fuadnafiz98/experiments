@@ -1,0 +1,104 @@
+{
+  "started_at": "2026-12-18T13:41:45+00:00",
+  "host": {
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "cores": 3,
+    "ram_gb": 9.73,
+    "python": "3.12.14",
+    "numpy": "2.3.5",
+    "sqlite": "3.53.1",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "git_commit": null,
+    "reef_dirty": null,
+    "reef_env": {}
+  },
+  "config": {
+    "docs": 10000,
+    "dims": 384,
+    "queries": 6,
+    "counts": {},
+    "seed": 0,
+    "batch": 1000,
+    "threads": 4,
+    "duration": 10.0,
+    "writer_batch": 10,
+    "workloads": [
+      "ingest",
+      "bm25",
+      "bm25_filter",
+      "hybrid"
+    ],
+    "workdir": "/tmp/reef-bench-b3e3cfcq",
+    "clusters": 100,
+    "generate_s": 0.22
+  },
+  "results": {
+    "startup": {
+      "healthz_s": 0.909,
+      "server_peak_rss_mb": 57.0,
+      "server_rss_mb": 57.0
+    },
+    "ingest": {
+      "docs": 10000,
+      "batch_size": 1000,
+      "request_mb": 76.19,
+      "docs_per_s": 91.3,
+      "mb_per_s": 0.7,
+      "wall_docs_per_s": 89.3,
+      "batch": {
+        "queries": 10,
+        "cold_ms": 1453.73,
+        "p50_ms": 13027.23,
+        "p95_ms": 18407.42,
+        "p99_ms": 19098.25,
+        "mean_ms": 12013.87,
+        "qps": 0.09
+      },
+      "db_bytes": 155422720,
+      "db_mb": 148.22,
+      "server_peak_rss_mb": 170.6,
+      "server_rss_mb": 160.8,
+      "workload_s": 111.95
+    },
+    "bm25": {
+      "queries": 6,
+      "cold_ms": 15.09,
+      "p50_ms": 34.7,
+      "p95_ms": 74.45,
+      "p99_ms": 75.05,
+      "mean_ms": 40.78,
+      "qps": 27.37,
+      "mean_hits": 10.0,
+      "server_peak_rss_mb": 170.6,
+      "server_rss_mb": 158.5,
+      "workload_s": 0.22
+    },
+    "bm25_filter": {
+      "queries": 6,
+      "cold_ms": 55.45,
+      "p50_ms": 54.88,
+      "p95_ms": 66.27,
+      "p99_ms": 67.48,
+      "mean_ms": 44.79,
+      "qps": 21.46,
+      "mean_hits": 10.0,
+      "server_peak_rss_mb": 170.6,
+      "server_rss_mb": 158.5,
+      "workload_s": 0.28
+    },
+    "hybrid": {
+      "queries": 6,
+      "cold_ms": 83.93,
+      "p50_ms": 76.56,
+      "p95_ms": 104.98,
+      "p99_ms": 105.63,
+      "mean_ms": 79.88,
+      "qps": 12.41,
+      "mean_hits": 10.0,
+      "server_peak_rss_mb": 170.6,
+      "server_rss_mb": 157.7,
+      "workload_s": 0.49
+    }
+  },
+  "total_s": 114.26
+}

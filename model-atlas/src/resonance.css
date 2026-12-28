@@ -1,0 +1,49 @@
+.atlas-console.dark.res-mode {
+  --primary:#dac3ff;--primary-foreground:#1c0c35;--secondary:#35244e;
+  --background:#0b0813;--border:#362d47;--input:#443658;--ring:#b692ff;
+  --foreground:#f9f3ff;--muted-foreground:#b5aaca;
+  background:radial-gradient(ellipse at 50% 46%,#211436,transparent 65%),var(--background);
+}
+.resonance {max-width:1640px;margin:auto;padding:1.75rem 5vw;color:var(--foreground)}
+.res-head,.res-fields,.res-strip,.res-tools {display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.res-head h2 {font-size:clamp(2rem,3.8vw,4rem);line-height:1.05;letter-spacing:-.055em}
+.res-head p,.res-note,.res-tools,.res-strip {color:var(--muted-foreground);font-size:.875rem}
+.res-head p {margin-top:.4rem}
+.res-fields label {display:grid;gap:.45rem;color:var(--muted-foreground);font-size:.8rem;min-width:0}
+.res-fields input {width:6rem;color:var(--foreground)}
+.res-fields select {color:var(--foreground)}
+.res-fields [data-slot=native-select-wrapper] {max-width:min(76vw,22rem)}
+.res-strip {border-top:1px solid var(--border);padding-top:.8rem;margin-top:1.4rem}
+.res-positive {color:#68ffda}
+.res-negative {color:#ff806b}
+.res-stage {position:relative;background:radial-gradient(#b893ff20 .7px, transparent .9px) center/21px 21px}
+.res-stage canvas {display:block;width:100%;height:clamp(375px,52vh,670px);touch-action:pan-y;cursor:grab}
+.res-stage canvas:active {cursor:grabbing}
+.res-score,.res-tools {position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap}
+.res-score {top:2%;text-align:center;pointer-events:none}
+.res-score span,.res-analysis h3 {color:#ccb3ec;letter-spacing:.11em;text-transform:uppercase;font: .74rem var(--font-mono)}
+.res-score strong {display:block;font:clamp(1.75rem,2.7vw,3rem) var(--font-mono);line-height:1.3}
+.res-score small {color:var(--muted-foreground)}
+.res-tools {bottom:3%;font-size:.8rem}
+.res-analysis {display:grid;grid-template-columns:1.55fr 1fr;border-block:1px solid var(--border)}
+.res-analysis>div {padding:1.25rem 0}
+.res-analysis>div+div {padding-left:2vw;border-left:1px solid var(--border)}
+.res-ranks {display:flex;flex-wrap:wrap;margin-top:.85rem;gap:.35rem}
+.res-ranks button {display:grid;height:auto;gap:.38rem;padding:.65rem .85rem}
+.res-ranks b,.res-product {font: .8rem var(--font-mono)}
+.res-product {margin:.75rem 0}
+.res-note {margin:1rem auto 0;font-size:.8rem;line-height:1.6}
+@media(max-width:1000px){
+  .res-analysis {grid-template-columns:1fr}
+  .res-analysis>div+div {padding-left:0;border-left:none;border-top:1px solid var(--border)}
+  .res-stage canvas {height:45vw}
+  .res-stage {padding:5.5rem 0 3.4rem}
+  .res-tools {width:max-content}
+}
+@media(max-width:620px){
+  .res-fields {display:grid;grid-template-columns:1fr 1fr;width:100%;gap:.6rem}
+  .res-fields label:first-child {grid-column:span 2}
+  .res-fields input,.res-fields [data-slot=native-select-wrapper] {width:100%;max-width:100%}
+  .res-ranks button {padding:.52rem .45rem}
+  .res-strip {gap:.4rem}
+}

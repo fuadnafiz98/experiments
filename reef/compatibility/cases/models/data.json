@@ -1,0 +1,237 @@
+[
+ {
+  "id": "D22",
+  "also_shows": ["D41", "D31"],
+  "area": "models and copies",
+  "title": "Full data isolation of a copy",
+  "url": "https://turbopuffer.com/docs/backups",
+  "classification": "done",
+  "environment": {"REEF_REGION": "local-1"},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": 1}, {"id": 2, "a": 2}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/backup",
+    "body": {"copy_from_namespace": "ns"},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/branch",
+    "body": {"branch_from_namespace": "ns"},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": 9}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"deletes": [2]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/backup/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["a"]},
+    "expect": {"status": 200, "body": [["rows.*.a", "equals", [1, 2]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/branch/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["a"]},
+    "expect": {"status": 200, "body": [["rows.*.a", "equals", [1, 2]]]}
+   },
+   {
+    "method": "DELETE",
+    "path": "/v2/namespaces/ns",
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/backup/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+   },
+   {
+    "sdk": "namespace.copy_from",
+    "namespace": "recovered",
+    "arguments": {"source_namespace": "backup", "source_region": "local-1"},
+    "expect": {"status": 200, "body": [["rows_affected", "equals", 2]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/recovered/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["a"]},
+    "expect": {"status": 200, "body": [["rows.*.a", "equals", [1, 2]]]}
+   }
+  ]
+ },
+ {
+  "id": "D29",
+  "also_shows": ["D30"],
+  "area": "models and copies",
+  "title": "SDK copy_from(source_namespace, source_region) in the scheduled backup script",
+  "url": "https://turbopuffer.com/docs/backups",
+  "classification": "done",
+  "environment": {"REEF_REGION": "local-1"},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.copy_from",
+    "namespace": "backup-ns-1000000000",
+    "arguments": {"source_namespace": "ns", "source_region": "local-1"},
+    "expect": {"status": 200, "body": [["status", "equals", "OK"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 2}]},
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.copy_from",
+    "namespace": "backup-ns-2000000000",
+    "arguments": {"source_namespace": "ns", "source_region": "local-1"},
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "client.namespaces",
+    "arguments": {"prefix": "backup-ns-"},
+    "expect": {"status": 200, "body": [["*.id", "equals", ["backup-ns-1000000000", "backup-ns-2000000000"]]]}
+   },
+   {
+    "sdk": "namespace.delete_all",
+    "namespace": "backup-ns-1000000000",
+    "expect": {"status": 200, "body": [["status", "equals", "OK"]]}
+   },
+   {
+    "sdk": "client.namespaces",
+    "arguments": {"prefix": "backup-ns-"},
+    "expect": {"status": 200, "body": [["*.id", "equals", ["backup-ns-2000000000"]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/backup-ns-2000000000/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+   }
+  ]
+ },
+ {
+  "id": "D47",
+  "also_shows": ["D48", "D49"],
+  "area": "models and copies",
+  "title": "Concurrent write: new document appears only if its ID sorts after the last page",
+  "url": "https://turbopuffer.com/docs/export",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {"id": 10, "a": 0},
+      {"id": 20, "a": 0},
+      {"id": 30, "a": 0},
+      {"id": 40, "a": 0},
+      {"id": 50, "a": 0}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 2, "include_attributes": ["a"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [10, 20]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [{"id": 11, "a": 0}, {"id": 99, "a": 0}, {"id": 20, "a": 7}],
+     "deletes": [10, 40]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "filters": ["id", "Gt", 20],
+     "include_attributes": ["a"]
+    },
+    "expect": {
+     "status": 200,
+     "body": [["rows.*.id", "equals", [30, 50, 99]], ["rows.*.a", "equals", [0, 0, 0]]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "D50",
+  "area": "models and copies",
+  "title": "Consistent snapshot: branch, export the branch, delete it",
+  "url": "https://turbopuffer.com/docs/export",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": 1}, {"id": 2, "a": 1}, {"id": 3, "a": 1}, {"id": 4, "a": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/snapshot",
+    "body": {"branch_from_namespace": "ns"},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/snapshot/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 2, "include_attributes": ["a"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"patch_by_filter": {"filters": ["a", "Eq", 1], "patch": {"a": 2}}, "deletes": [4]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/snapshot/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 2, "filters": ["id", "Gt", 2], "include_attributes": ["a"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [3, 4]], ["rows.*.a", "equals", [1, 1]]]}
+   },
+   {
+    "method": "DELETE",
+    "path": "/v2/namespaces/snapshot",
+    "expect": {"status": 200, "body": [["status", "equals", "OK"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["a"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2, 3]], ["rows.*.a", "equals", [2, 2, 2]]]}
+   }
+  ]
+ }
+]

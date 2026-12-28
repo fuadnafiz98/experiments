@@ -1,0 +1,331 @@
+[
+ {
+  "id": "F68",
+  "also_shows": ["S65", "Q222"],
+  "area": "filters",
+  "title": "The glob schema option builds a trigram index for leading wildcards",
+  "url": "https://turbopuffer.com/docs/filtering#param-Glob",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"name": {"type": "string", "filterable": false, "glob": true}},
+     "upsert_rows": {"$rows": [3000, {"id": "$n", "name": "kelp forest"}]}
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {"id": 20, "name": "the turbo reef"},
+      {"id": 2500, "name": "a TURBO boat"},
+      {"id": 2600, "name": "tarpon"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["name", "Glob", "*rbo*"]},
+    "expect": {
+     "status": 200,
+     "headers": [["x-reef-plan", "matches", "^(candidates|count-index)$"]],
+     "body": [["rows.*.id", "equals", [20]]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["name", "Glob", "*?URB[NO]*"]},
+    "expect": {
+     "status": 200,
+     "headers": [["x-reef-plan", "matches", "^(candidates|count-index)$"]],
+     "body": [["rows.*.id", "equals", [2500]]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"n": ["Count"]}, "filters": ["name", "Glob", "*rbo re*"]},
+    "expect": {
+     "status": 200,
+     "headers": [["x-reef-plan", "matches", "^(candidates|count-index)$"]],
+     "body": [["aggregations.n", "equals", 1]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "F72",
+  "area": "filters",
+  "title": "IGlob uses the trigram index with glob on, otherwise a full scan",
+  "url": "https://turbopuffer.com/docs/filtering#param-IGlob",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"name": {"type": "string", "filterable": false, "glob": true}},
+     "upsert_rows": {"$rows": [3000, {"id": "$n", "name": "kelp forest"}]}
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {"id": 20, "name": "the turbo reef"},
+      {"id": 2500, "name": "a TURBO boat"},
+      {"id": 2600, "name": "tarpon"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["name", "IGlob", "*tUrBo*"]},
+    "expect": {
+     "status": 200,
+     "headers": [["x-reef-plan", "matches", "^(candidates|count-index)$"]],
+     "body": [["rows.*.id", "equals", [20, 2500]]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"n": ["Count"]}, "filters": ["name", "IGlob", "*RBO*"]},
+    "expect": {
+     "status": 200,
+     "headers": [["x-reef-plan", "matches", "^(candidates|count-index)$"]],
+     "body": [["aggregations.n", "equals", 2]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "F77",
+  "also_shows": ["S61", "Q223"],
+  "area": "filters",
+  "title": "Regex narrows candidates with a trigram index",
+  "url": "https://turbopuffer.com/docs/filtering#param-Regex",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"name": {"type": "string", "filterable": false, "regex": true}},
+     "upsert_rows": {"$rows": [3000, {"id": "$n", "name": "kelp forest"}]}
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {"id": 20, "name": "the turbo reef"},
+      {"id": 2500, "name": "a TURBO boat"},
+      {"id": 2600, "name": "tarpon"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["name", "Regex", "tur.o (reef|kelp)"]},
+    "expect": {
+     "status": 200,
+     "headers": [["x-reef-plan", "matches", "^(candidates|count-index)$"]],
+     "body": [["rows.*.id", "equals", [20]]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["name", "Regex", "(?i)turbo"]},
+    "expect": {
+     "status": 200,
+     "headers": [["x-reef-plan", "matches", "^(candidates|count-index)$"]],
+     "body": [["rows.*.id", "equals", [20, 2500]]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"n": ["Count"]}, "filters": ["name", "Regex", "^tar.*n$"]},
+    "expect": {
+     "status": 200,
+     "headers": [["x-reef-plan", "matches", "^(candidates|count-index)$"]],
+     "body": [["aggregations.n", "equals", 1]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "F88",
+  "also_shows": ["S68"],
+  "area": "filters",
+  "title": "Fuzzy uses a trigram index",
+  "url": "https://turbopuffer.com/docs/filtering#how-it-works",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"name": {"type": "string", "filterable": false, "fuzzy": true}},
+     "upsert_rows": {"$rows": [3000, {"id": "$n", "name": "kelp forest"}]}
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {"id": 20, "name": "the turbo reef"},
+      {"id": 2500, "name": "a TURBO boat"},
+      {"id": 2600, "name": "tarpon"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "filters": [
+      "name",
+      "Fuzzy",
+      "turbi reef",
+      {"max_edit_distance": [{"min_query_chars": 6, "distance": 1}], "case_sensitive": true}
+     ]
+    },
+    "expect": {
+     "status": 200,
+     "headers": [["x-reef-plan", "matches", "^(candidates|count-index)$"]],
+     "body": [["rows.*.id", "equals", [20]]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "filters": [
+      "name",
+      "Fuzzy",
+      "turbo boot",
+      {"max_edit_distance": [{"min_query_chars": 6, "distance": 1}], "case_sensitive": false}
+     ]
+    },
+    "expect": {
+     "status": 200,
+     "headers": [["x-reef-plan", "matches", "^(candidates|count-index)$"]],
+     "body": [["rows.*.id", "equals", [2500]]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "aggregate_by": {"n": ["Count"]},
+     "filters": [
+      "name",
+      "Fuzzy",
+      "tarpan",
+      {"max_edit_distance": [{"min_query_chars": 6, "distance": 1}], "case_sensitive": true}
+     ]
+    },
+    "expect": {
+     "status": 200,
+     "headers": [["x-reef-plan", "matches", "^(candidates|count-index)$"]],
+     "body": [["aggregations.n", "equals", 1]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "F108",
+  "area": "filters",
+  "title": "Unanchored patterns need 3 consecutive literals for the trigram index, shorter ones scan",
+  "url": "https://turbopuffer.com/docs/filtering#how-it-works",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"name": {"type": "string", "filterable": false, "glob": true, "regex": true}},
+     "upsert_rows": {"$rows": [3000, {"id": "$n", "name": "kelp forest"}]}
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {"id": 20, "name": "the turbo reef"},
+      {"id": 2500, "name": "a TURBO boat"},
+      {"id": 2600, "name": "tarpon"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["name", "Glob", "*rbo*"]},
+    "expect": {
+     "status": 200,
+     "headers": [["x-reef-plan", "matches", "^(candidates|count-index)$"]],
+     "body": [["rows.*.id", "equals", [20]]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["name", "Glob", "*rb*"]},
+    "expect": {
+     "status": 200,
+     "headers": [["x-reef-plan", "matches", "^scan$"]],
+     "body": [["rows.*.id", "equals", [20]]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["name", "Regex", "rp.n"]},
+    "expect": {
+     "status": 200,
+     "headers": [["x-reef-plan", "matches", "^scan$"]],
+     "body": [["rows.*.id", "equals", [2600]]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["name", "Regex", "rpo"]},
+    "expect": {
+     "status": 200,
+     "headers": [["x-reef-plan", "matches", "^(candidates|count-index)$"]],
+     "body": [["rows.*.id", "equals", [2600]]]
+    }
+   }
+  ]
+ }
+]

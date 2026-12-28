@@ -1,0 +1,9 @@
+services:
+  search:
+    environment:
+      REEF_ACCESS_FILE: /run/secrets/access
+    secrets:
+      - access
+secrets:
+  access:
+    file: "${REEF_ACCESS_FILE:?Set REEF_ACCESS_FILE to the access grants file}"

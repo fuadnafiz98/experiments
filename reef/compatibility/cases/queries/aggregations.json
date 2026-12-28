@@ -1,0 +1,715 @@
+[
+ {
+  "id": "Q71",
+  "also_shows": ["Q74", "Q75", "Q128", "A319"],
+  "area": "queries",
+  "title": "aggregate_by",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {"id": 1, "c": "a", "n": 1, "p": true},
+      {"id": 2, "c": "b", "n": 2, "p": false},
+      {"id": 3, "c": "c", "p": true},
+      {"id": 4, "c": "a", "n": 4, "p": false},
+      {"id": 5, "c": "b", "n": 5, "p": true},
+      {"id": 6, "c": "c", "n": 6, "p": false}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"c": ["Count"]}},
+    "expect": {"status": 200, "body": [["aggregations.c", "equals", 6]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"c": ["Count", "n"]}},
+    "expect": {"status": 200, "body": [["aggregations.c", "equals", 5]]}
+   }
+  ]
+ },
+ {
+  "id": "Q76",
+  "also_shows": ["A293", "Q225"],
+  "area": "queries",
+  "title": "Aggregate Sum (int, uint, float)",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"u": "uint", "d": "datetime"},
+     "upsert_rows": [
+      {"id": 1, "i": 1, "u": 2, "f": 1.5, "s": "b", "d": "2024-01-01T00:00:00Z"},
+      {"id": 2, "i": 2, "u": 4, "f": 2.5, "s": "a", "d": "2024-01-02T00:00:00Z"},
+      {"id": 3, "i": 6, "u": 9, "s": "b", "d": "2024-01-03T00:00:00Z"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"i": ["Sum", "i"], "u": ["Sum", "u"], "f": ["Sum", "f"]}},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["aggregations.i", "equals", 9],
+      ["aggregations.u", "equals", 15],
+      ["aggregations.f", "equals", 4.0]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"s": ["Sum", "s"]}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   }
+  ]
+ },
+ {
+  "id": "Q77",
+  "also_shows": ["Q78", "Q79", "Q80", "A238", "A239", "A240", "A237"],
+  "area": "queries",
+  "title": "Aggregate Avg",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"u": "uint", "d": "datetime"},
+     "upsert_rows": [
+      {"id": 1, "i": 1, "u": 2, "f": 1.5, "s": "b", "d": "2024-01-01T00:00:00Z"},
+      {"id": 2, "i": 2, "u": 4, "f": 2.5, "s": "a", "d": "2024-01-02T00:00:00Z"},
+      {"id": 3, "i": 6, "u": 9, "s": "b", "d": "2024-01-03T00:00:00Z"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "aggregate_by": {
+      "i": ["Avg", "i"],
+      "f": ["Avg", "f"],
+      "lo": ["Min", "d"],
+      "hi": ["Max", "s"],
+      "m": ["Max", "i"],
+      "p": ["ApproxPercentile", "i", 0.5]
+     }
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["aggregations.i", "close", 3],
+      ["aggregations.f", "close", 2],
+      ["aggregations.lo", "equals", "2024-01-01T00:00:00.000000000Z"],
+      ["aggregations.hi", "equals", "b"],
+      ["aggregations.m", "equals", 6],
+      ["aggregations.p", "close", 2]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"p": ["ApproxPercentile", "i", 1.5]}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   }
+  ]
+ },
+ {
+  "id": "Q81",
+  "also_shows": ["Q82", "A231"],
+  "area": "queries",
+  "title": "Aggregate Distinct (sorted, non-null)",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"u": "uint", "d": "datetime"},
+     "upsert_rows": [
+      {"id": 1, "i": 1, "u": 2, "f": 1.5, "s": "b", "d": "2024-01-01T00:00:00Z"},
+      {"id": 2, "i": 2, "u": 4, "f": 2.5, "s": "a", "d": "2024-01-02T00:00:00Z"},
+      {"id": 3, "i": 6, "u": 9, "s": "b", "d": "2024-01-03T00:00:00Z"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "aggregate_by": {"d": ["Distinct", "s"], "c": ["CountDistinct", "s"], "f": ["CountDistinct", "f"]}
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["aggregations.d", "equals", ["a", "b"]],
+      ["aggregations.c", "equals", 2],
+      ["aggregations.f", "equals", 2]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "Q84",
+  "area": "queries",
+  "title": "Avg, Min, Max, ApproxPercentile omitted if all values are null",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"u": "uint", "d": "datetime"},
+     "upsert_rows": [
+      {"id": 1, "i": 1, "u": 2, "f": 1.5, "s": "b", "d": "2024-01-01T00:00:00Z"},
+      {"id": 2, "i": 2, "u": 4, "f": 2.5, "s": "a", "d": "2024-01-02T00:00:00Z"},
+      {"id": 3, "i": 6, "u": 9, "s": "b", "d": "2024-01-03T00:00:00Z"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "aggregate_by": {
+      "s": ["Sum", "i"],
+      "a": ["Avg", "f"],
+      "m": ["Min", "f"],
+      "x": ["Max", "f"],
+      "p": ["ApproxPercentile", "f", 0.5]
+     },
+     "filters": ["id", "Eq", 3]
+    },
+    "expect": {"status": 200, "body": [["aggregations", "equals", {"s": 6}]]}
+   }
+  ]
+ },
+ {
+  "id": "Q87",
+  "also_shows": ["Q226", "A264"],
+  "area": "queries",
+  "title": "Up to 8 aggregate functions",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {"id": 1, "c": "a", "n": 1, "p": true},
+      {"id": 2, "c": "b", "n": 2, "p": false},
+      {"id": 3, "c": "c", "p": true},
+      {"id": 4, "c": "a", "n": 4, "p": false},
+      {"id": 5, "c": "b", "n": 5, "p": true},
+      {"id": 6, "c": "c", "n": 6, "p": false}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "aggregate_by": {
+      "n0": ["Count"],
+      "n1": ["Count"],
+      "n2": ["Count"],
+      "n3": ["Count"],
+      "n4": ["Count"],
+      "n5": ["Count"],
+      "n6": ["Count"],
+      "n7": ["Count"]
+     }
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "aggregate_by": {
+      "n0": ["Count"],
+      "n1": ["Count"],
+      "n2": ["Count"],
+      "n3": ["Count"],
+      "n4": ["Count"],
+      "n5": ["Count"],
+      "n6": ["Count"],
+      "n7": ["Count"],
+      "n8": ["Count"]
+     }
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "eight"]]}
+   }
+  ]
+ },
+ {
+  "id": "Q72",
+  "also_shows": ["Q73", "Q89"],
+  "area": "queries",
+  "title": "aggregate_by cannot be combined with rank_by",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {"id": 1, "c": "a", "n": 1, "p": true},
+      {"id": 2, "c": "b", "n": 2, "p": false},
+      {"id": 3, "c": "c", "p": true},
+      {"id": 4, "c": "a", "n": 4, "p": false},
+      {"id": 5, "c": "b", "n": 5, "p": true},
+      {"id": 6, "c": "c", "n": 6, "p": false}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"n": ["Count"]}, "rank_by": ["id", "asc"], "limit": 1},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"n": ["Count"]}, "include_attributes": ["c"]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 1, "group_by": ["c"]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "aggregate_by"]]}
+   }
+  ]
+ },
+ {
+  "id": "Q88",
+  "also_shows": ["Q129", "Q227", "Q230", "A241", "A305", "Q91"],
+  "area": "queries",
+  "title": "group_by with attributes",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {"id": 1, "c": "a", "n": 1, "p": true},
+      {"id": 2, "c": "b", "n": 2, "p": false},
+      {"id": 3, "c": "c", "p": true},
+      {"id": 4, "c": "a", "n": 4, "p": false},
+      {"id": 5, "c": "b", "n": 5, "p": true},
+      {"id": 6, "c": "c", "n": 6, "p": false}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"n": ["Count"]}, "group_by": ["c"], "limit": 10},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["aggregation_groups", "equals", [{"c": "a", "n": 2}, {"c": "b", "n": 2}, {"c": "c", "n": 2}]]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "aggregate_by": {"n": ["Count"]},
+     "group_by": ["c", "p"],
+     "limit": 10,
+     "filters": ["c", "Eq", "a"]
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      [
+       "aggregation_groups",
+       "equals",
+       [{"c": "a", "p": false, "n": 1}, {"c": "a", "p": true, "n": 1}]
+      ]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"n": ["Count"]}, "group_by": ["c"], "limit": 1, "offset": 1},
+    "expect": {
+     "status": 200,
+     "body": [["aggregation_groups", "equals", [{"c": "b", "n": 2}]], ["aggregations", "absent", true]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "Q228",
+  "also_shows": ["Q229", "Q232"],
+  "area": "queries",
+  "title": "ForEachUnique on an array attribute",
+  "url": "https://turbopuffer.com/docs/aggregations",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {"id": 1, "t": ["e", "m"], "p": true},
+      {"id": 2, "t": ["e", "e"], "p": false},
+      {"id": 3, "p": true}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"n": ["Count"]}, "group_by": [{"tag": ["ForEachUnique", "t"]}], "limit": 10},
+    "expect": {
+     "status": 200,
+     "body": [
+      [
+       "aggregation_groups",
+       "equals",
+       [{"tag": null, "n": 1}, {"tag": "e", "n": 2}, {"tag": "m", "n": 1}]
+      ]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "aggregate_by": {"n": ["Count"]},
+     "group_by": [{"tag": ["ForEachUnique", "t"]}, "p"],
+     "limit": 10
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      [
+       "aggregation_groups",
+       "equals",
+       [
+        {"tag": null, "p": true, "n": 1},
+        {"tag": "e", "p": false, "n": 1},
+        {"tag": "e", "p": true, "n": 1},
+        {"tag": "m", "p": true, "n": 1}
+       ]
+      ]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "Q231",
+  "also_shows": ["Q83", "Q90", "Q233", "Q237", "Q252"],
+  "area": "queries",
+  "title": "Expression example (Avg of Sub by hour)",
+  "url": "https://turbopuffer.com/docs/aggregations",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"a": "datetime", "b": "datetime"},
+     "upsert_rows": [
+      {"id": 1, "a": "2024-05-21T10:05:07Z", "b": "2024-05-21T10:06:07Z"},
+      {"id": 2, "a": "2024-05-21T11:00:00Z", "b": "2024-05-21T11:00:10Z"},
+      {"id": 3, "x": 1}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "aggregate_by": {"n": ["Count"], "avg": ["Avg", ["Sub", "b", "a"]]},
+     "group_by": [{"hour": ["DateTrunc", "hour", "a"]}],
+     "limit": 10
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      [
+       "aggregation_groups",
+       "equals",
+       [
+        {"hour": null, "n": 1},
+        {"hour": "2024-05-21T10:00:00.000000000Z", "n": 1, "avg": 60000.0},
+        {"hour": "2024-05-21T11:00:00.000000000Z", "n": 1, "avg": 10000.0}
+       ]
+      ]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "Q234",
+  "also_shows": ["Q244", "Q245"],
+  "area": "queries",
+  "title": "DatePart",
+  "url": "https://turbopuffer.com/docs/aggregations",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"a": "datetime", "b": "datetime"},
+     "upsert_rows": [
+      {"id": 1, "a": "2024-05-21T10:05:07Z", "b": "2024-05-21T10:06:07Z"},
+      {"id": 2, "a": "2024-05-21T11:00:00Z", "b": "2024-05-21T11:00:10Z"},
+      {"id": 3, "x": 1}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"v": ["Distinct", ["DatePart", "second", "a"]]}},
+    "expect": {"status": 200, "body": [["aggregations.v", "equals", [0, 7]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"v": ["Distinct", ["DatePart", "minute", "a"]]}},
+    "expect": {"status": 200, "body": [["aggregations.v", "equals", [0, 5]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"v": ["Distinct", ["DatePart", "hour", "a"]]}},
+    "expect": {"status": 200, "body": [["aggregations.v", "equals", [10, 11]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"v": ["Distinct", ["DatePart", "day", "a"]]}},
+    "expect": {"status": 200, "body": [["aggregations.v", "equals", [21]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"v": ["Distinct", ["DatePart", "month", "a"]]}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"v": ["Distinct", ["DateTrunc", "hour", "x"]]}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   }
+  ]
+ },
+ {
+  "id": "Q235",
+  "also_shows": ["Q236", "Q238", "Q239", "Q240", "Q241"],
+  "area": "queries",
+  "title": "Add",
+  "url": "https://turbopuffer.com/docs/aggregations",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"u": "uint"},
+     "upsert_rows": [
+      {"id": 1, "i": -7, "u": 3, "f": 2.5},
+      {"id": 2, "i": 1, "u": 10, "f": 0.5},
+      {"id": 3, "i": 7, "u": 8, "f": -2.5}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"v": ["Distinct", ["Add", "i", 1]]}},
+    "expect": {"status": 200, "body": [["aggregations.v", "equals", [-6, 2, 8]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"v": ["Distinct", ["Sub", "i", 2]]}},
+    "expect": {"status": 200, "body": [["aggregations.v", "equals", [-9, -1, 5]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"v": ["Distinct", ["Mul", "i", 2]]}},
+    "expect": {"status": 200, "body": [["aggregations.v", "equals", [-14, 2, 14]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"v": ["Distinct", ["Div", "i", 2]]}},
+    "expect": {"status": 200, "body": [["aggregations.v", "equals", [-3, 0, 3]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"v": ["Distinct", ["Least", "i", 2]]}},
+    "expect": {"status": 200, "body": [["aggregations.v", "equals", [-7, 1, 2]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"v": ["Distinct", ["Greatest", "i", 2]]}},
+    "expect": {"status": 200, "body": [["aggregations.v", "equals", [2, 7]]]}
+   }
+  ]
+ },
+ {
+  "id": "Q250",
+  "also_shows": ["Q243", "Q246", "Q248", "Q249", "Q251"],
+  "area": "queries",
+  "title": "Cast rounds halfway cases away from zero",
+  "url": "https://turbopuffer.com/docs/aggregations",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"u": "uint"},
+     "upsert_rows": [
+      {"id": 1, "i": -7, "u": 3, "f": 2.5},
+      {"id": 2, "i": 1, "u": 10, "f": 0.5},
+      {"id": 3, "i": 7, "u": 8, "f": -2.5}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"v": ["Distinct", ["Cast", "int", "f"]]}},
+    "expect": {"status": 200, "body": [["aggregations.v", "equals", [-3, 1, 3]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"v": ["Distinct", ["Add", "i", ["Cast", "int", "u"]]]}},
+    "expect": {"status": 200, "body": [["aggregations.v", "equals", [-4, 11, 15]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"v": ["Distinct", ["Add", "i", "f"]]}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"v": ["Distinct", ["Cast", "int", 5]]}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"v": ["Distinct", ["Div", "i", ["Greatest", "i", 1]]]}},
+    "expect": {"status": 200, "body": [["aggregations.v", "equals", [-7, 1]]]}
+   }
+  ]
+ },
+ {
+  "id": "Q254",
+  "also_shows": ["Q255", "Q256", "Q257", "Q258"],
+  "area": "queries",
+  "title": "400 on division by zero",
+  "url": "https://turbopuffer.com/docs/aggregations",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"u": "uint"},
+     "upsert_rows": [
+      {"id": 1, "i": -7, "u": 3, "f": 2.5},
+      {"id": 2, "i": 1, "u": 10, "f": 0.5},
+      {"id": 3, "i": 7, "u": 8, "f": -2.5}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"v": ["Distinct", ["Div", "i", 0]]}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"v": ["Distinct", ["Mul", "i", 9223372036854775807]]}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"v": ["Distinct", ["Sub", "u", 5]]}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"v": ["Distinct", ["Cast", "uint", "i"]]}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 4, "s": "x"}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"v": ["Distinct", ["Add", "s", 1]]}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   }
+  ]
+ }
+]

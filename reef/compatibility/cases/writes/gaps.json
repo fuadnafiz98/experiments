@@ -1,0 +1,231 @@
+[
+ {
+  "id": "W5",
+  "also_shows": ["A6"],
+  "area": "writes",
+  "title": "Requires the write role",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "partial",
+  "difference": "Deliberate difference: a key with only the write role is refused for conditional writes, filter writes and returned ids, because their counts disclose document contents.",
+  "roles": {"reader": ["read"], "writer": ["write"], "lister": ["list"], "editor": ["read", "write"]},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "role": "writer",
+    "body": {"upsert_rows": [{"id": 1, "a": 2}], "upsert_condition": ["a", "Lt", {"$ref_new": "a"}]},
+    "documented": {"status": 200},
+    "observed": {"status": 403, "body": [["error", "contains", "read permission required"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "role": "writer",
+    "body": {"delete_by_filter": ["a", "Eq", 7]},
+    "documented": {"status": 200},
+    "observed": {"status": 403}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "role": "writer",
+    "body": {"deletes": [9], "return_affected_ids": true},
+    "documented": {"status": 200},
+    "observed": {"status": 403}
+   }
+  ]
+ },
+ {
+  "id": "W159",
+  "area": "writes",
+  "title": "async: requires the write role",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "partial",
+  "difference": "Deliberate difference: a copy also needs the read role on its source.",
+  "roles": {"reader": ["read"], "writer": ["write"], "lister": ["list"], "editor": ["read", "write"]},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/copy",
+    "role": "writer",
+    "headers": {"Prefer": "respond-async"},
+    "body": {"copy_from_namespace": "ns"},
+    "documented": {"status": 202},
+    "observed": {"status": 403}
+   }
+  ]
+ },
+ {
+  "id": "W42",
+  "area": "writes",
+  "title": "$ref_new in place of a literal inside a list",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "partial",
+  "difference": "A reference as one element of a list is refused; the page shows no list form.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": 1, "b": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [{"id": 1, "a": 2, "b": 1}],
+     "upsert_condition": ["b", "In", [{"$ref_new": "b"}]]
+    },
+    "documented": {"status": 200, "body": [["rows_upserted", "equals", 1]]},
+    "observed": {"status": 400, "body": [["error", "contains", "Invalid filter literal"]]}
+   }
+  ]
+ },
+ {
+  "id": "W116",
+  "area": "writes",
+  "title": "encryption.encryption_context (SDK type for AWS, not on the page)",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "missing",
+  "difference": "encryption_context is refused, because Reef calls no cloud key service.",
+  "encryption_key_names": ["key-1"],
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [{"id": 1}],
+     "encryption": {"mode": "customer-managed", "key_name": "key-1", "encryption_context": {"team": "a"}}
+    },
+    "documented": {"status": 200},
+    "observed": {"status": 400, "body": [["error", "contains", "encryption"]]}
+   }
+  ]
+ },
+ {
+  "id": "W117",
+  "area": "writes",
+  "title": "encryption set on an existing namespace: later writes are encrypted, earlier data unaffected",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "missing",
+  "difference": "Encryption can only be set by the first write or a copy; the write page and the encryption guide contradict each other about it.",
+  "encryption_key_names": ["key-1"],
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 2}], "encryption": {"mode": "customer-managed", "key_name": "key-1"}},
+    "documented": {"status": 200},
+    "observed": {"status": 400, "body": [["error", "contains", "new namespace"]]}
+   }
+  ]
+ },
+ {
+  "id": "W137",
+  "also_shows": ["W180"],
+  "area": "writes",
+  "title": "billing.billable_logical_bytes_written",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "partial",
+  "difference": "f16 vectors are counted at 2 bytes and i8 vectors at 1 byte per dimension instead of 4.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"vector": {"type": "[100]f16", "ann": true}},
+     "upsert_rows": [{"id": 1, "vector": {"$repeat": [[0.5], 100]}}]
+    },
+    "documented": {"status": 200, "body": [["billing.billable_logical_bytes_written", "at_least", 400]]},
+    "observed": {"status": 200, "body": [["billing.billable_logical_bytes_written", "at_most", 399]]}
+   }
+  ]
+ },
+ {
+  "id": "W138",
+  "area": "writes",
+  "title": "billing.query.billable_logical_bytes_queried",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "partial",
+  "difference": "The bytes queried are a plain local estimate without the minimum of 1.28 GB.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"delete_by_filter": ["a", "Eq", 1]},
+    "documented": {
+     "status": 200,
+     "body": [["billing.query.billable_logical_bytes_queried", "at_least", 1280000000]]
+    },
+    "observed": {
+     "status": 200,
+     "body": [["billing.query.billable_logical_bytes_queried", "at_most", 1279999999]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "W172",
+  "area": "writes",
+  "title": "Operation result.success with the fields of a write response",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "partial",
+  "difference": "The result of an asynchronous copy has no performance field.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/copy",
+    "headers": {"Prefer": "respond-async"},
+    "body": {"copy_from_namespace": "ns"},
+    "expect": {"status": 202},
+    "save": {"token": "token"}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces/copy/operations/${token}",
+    "expect": {"status": 200, "body": [["status", "equals", "finished"]]},
+    "wait": true
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces/copy/operations/${token}",
+    "documented": {"status": 200, "body": [["result.success.performance", "absent", false]]},
+    "observed": {
+     "status": 200,
+     "body": [["result.success.status", "equals", "OK"], ["result.success.performance", "absent", true]]
+    }
+   }
+  ]
+ }
+]

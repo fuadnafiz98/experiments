@@ -1,0 +1,1322 @@
+[
+ {
+  "repeat": 0,
+  "probe": "delete_channel",
+  "searching": false,
+  "rows": 436,
+  "seconds": 1.012,
+  "posts_before": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 7.2,
+   "p95_ms": 13.8,
+   "slowest_ms": 82.6
+  },
+  "posts_during": {
+   "answered": 2,
+   "failed": [],
+   "median_ms": 478.6,
+   "p95_ms": 902.0,
+   "slowest_ms": 949.1
+  },
+  "searches_before": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "searches_during": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "phases": {
+   "wait_lock": 0.003,
+   "scan": 0.814,
+   "apply": 0.851,
+   "index_attributes": 0.012,
+   "index_ordered": 0.003,
+   "index_text": 0.022,
+   "index_vectors": 0.009,
+   "index": 0.047,
+   "commit": 0.061,
+   "locked": 1.003
+  }
+ },
+ {
+  "repeat": 0,
+  "probe": "delete_channel",
+  "searching": true,
+  "rows": 436,
+  "seconds": 1.764,
+  "posts_before": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 11.9,
+   "p95_ms": 18.0,
+   "slowest_ms": 38.4
+  },
+  "posts_during": {
+   "answered": 2,
+   "failed": [],
+   "median_ms": 886.6,
+   "p95_ms": 1672.0,
+   "slowest_ms": 1759.2
+  },
+  "searches_before": {
+   "answered": 119,
+   "failed": [],
+   "median_ms": 13.5,
+   "p95_ms": 38.7,
+   "slowest_ms": 108.9
+  },
+  "searches_during": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 23.5,
+   "p95_ms": 404.7,
+   "slowest_ms": 509.3
+  },
+  "phases": {
+   "wait_lock": 0.009,
+   "scan": 1.244,
+   "apply": 1.285,
+   "index_attributes": 0.06,
+   "index_ordered": 0.023,
+   "index_text": 0.118,
+   "index_vectors": 0.134,
+   "index": 0.334,
+   "commit": 0.023,
+   "locked": 1.747
+  }
+ },
+ {
+  "repeat": 0,
+  "probe": "patch_channel",
+  "searching": false,
+  "rows": 436,
+  "seconds": 1.4,
+  "posts_before": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 7.1,
+   "p95_ms": 15.2,
+   "slowest_ms": 85.6
+  },
+  "posts_during": {
+   "answered": 1,
+   "failed": [],
+   "median_ms": 1448.7,
+   "p95_ms": 1448.7,
+   "slowest_ms": 1448.7
+  },
+  "searches_before": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "searches_during": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "phases": {
+   "wait_lock": 0.0,
+   "scan": 0.88,
+   "apply": 0.952,
+   "index_attributes": 0.034,
+   "index_ordered": 0.006,
+   "index_text": 0.193,
+   "index_vectors": 0.011,
+   "index": 0.244,
+   "commit": 0.054,
+   "locked": 1.393
+  }
+ },
+ {
+  "repeat": 0,
+  "probe": "patch_channel",
+  "searching": true,
+  "rows": 436,
+  "seconds": 2.889,
+  "posts_before": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 12.5,
+   "p95_ms": 32.9,
+   "slowest_ms": 35.7
+  },
+  "posts_during": {
+   "answered": 1,
+   "failed": [],
+   "median_ms": 2958.9,
+   "p95_ms": 2958.9,
+   "slowest_ms": 2958.9
+  },
+  "searches_before": {
+   "answered": 125,
+   "failed": [],
+   "median_ms": 12.8,
+   "p95_ms": 22.8,
+   "slowest_ms": 102.3
+  },
+  "searches_during": {
+   "answered": 32,
+   "failed": [],
+   "median_ms": 53.8,
+   "p95_ms": 374.4,
+   "slowest_ms": 635.3
+  },
+  "phases": {
+   "wait_lock": 0.001,
+   "scan": 1.285,
+   "apply": 1.378,
+   "index_attributes": 0.208,
+   "index_ordered": 0.146,
+   "index_text": 0.83,
+   "index_vectors": 0.038,
+   "index": 1.223,
+   "commit": 0.021,
+   "locked": 2.882
+  }
+ },
+ {
+  "repeat": 0,
+  "probe": "delete_older",
+  "searching": false,
+  "rows": 3375,
+  "seconds": 1.424,
+  "posts_before": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 8.0,
+   "p95_ms": 14.7,
+   "slowest_ms": 89.4
+  },
+  "posts_during": {
+   "answered": 2,
+   "failed": [],
+   "median_ms": 674.3,
+   "p95_ms": 1277.2,
+   "slowest_ms": 1344.2
+  },
+  "searches_before": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "searches_during": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "phases": {
+   "wait_lock": 0.0,
+   "scan": 0.814,
+   "apply": 0.879,
+   "index_attributes": 0.069,
+   "index_ordered": 0.017,
+   "index_text": 0.132,
+   "index_vectors": 0.038,
+   "index": 0.256,
+   "commit": 0.098,
+   "locked": 1.368
+  }
+ },
+ {
+  "repeat": 0,
+  "probe": "delete_older",
+  "searching": true,
+  "rows": 3375,
+  "seconds": 3.959,
+  "posts_before": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 10.6,
+   "p95_ms": 16.6,
+   "slowest_ms": 39.8
+  },
+  "posts_during": {
+   "answered": 2,
+   "failed": [],
+   "median_ms": 1979.2,
+   "p95_ms": 3752.6,
+   "slowest_ms": 3949.7
+  },
+  "searches_before": {
+   "answered": 118,
+   "failed": [],
+   "median_ms": 13.5,
+   "p95_ms": 25.9,
+   "slowest_ms": 99.6
+  },
+  "searches_during": {
+   "answered": 101,
+   "failed": [],
+   "median_ms": 24.0,
+   "p95_ms": 107.6,
+   "slowest_ms": 576.1
+  },
+  "phases": {
+   "wait_lock": 0.009,
+   "scan": 1.281,
+   "apply": 1.346,
+   "index_attributes": 0.376,
+   "index_ordered": 0.236,
+   "index_text": 0.95,
+   "index_vectors": 0.306,
+   "index": 1.869,
+   "commit": 0.062,
+   "locked": 3.858
+  }
+ },
+ {
+  "repeat": 0,
+  "probe": "ascii_folding",
+  "searching": false,
+  "rows": 6750,
+  "seconds": 3.228,
+  "posts_before": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 7.2,
+   "p95_ms": 13.0,
+   "slowest_ms": 83.5
+  },
+  "posts_during": {
+   "answered": 1,
+   "failed": [],
+   "median_ms": 3246.6,
+   "p95_ms": 3246.6,
+   "slowest_ms": 3246.6
+  },
+  "searches_before": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "searches_during": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "phases": {
+   "wait_lock": 0.0,
+   "apply": 0.0,
+   "index_attributes": 0.0,
+   "index_ordered": 0.0,
+   "index_text": 3.204,
+   "index_vectors": 0.0,
+   "index": 3.204,
+   "commit": 0.017,
+   "locked": 3.222
+  }
+ },
+ {
+  "repeat": 0,
+  "probe": "ascii_folding",
+  "searching": true,
+  "rows": 6750,
+  "seconds": 12.186,
+  "posts_before": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 12.0,
+   "p95_ms": 16.8,
+   "slowest_ms": 39.1
+  },
+  "posts_during": {
+   "answered": 1,
+   "failed": [],
+   "median_ms": 12262.6,
+   "p95_ms": 12262.6,
+   "slowest_ms": 12262.6
+  },
+  "searches_before": {
+   "answered": 123,
+   "failed": [],
+   "median_ms": 13.0,
+   "p95_ms": 27.7,
+   "slowest_ms": 103.5
+  },
+  "searches_during": {
+   "answered": 172,
+   "failed": [],
+   "median_ms": 73.9,
+   "p95_ms": 95.6,
+   "slowest_ms": 108.8
+  },
+  "phases": {
+   "wait_lock": 0.0,
+   "apply": 0.0,
+   "index_attributes": 0.0,
+   "index_ordered": 0.0,
+   "index_text": 12.163,
+   "index_vectors": 0.003,
+   "index": 12.166,
+   "commit": 0.012,
+   "locked": 12.18
+  }
+ },
+ {
+  "repeat": 0,
+  "probe": "batches",
+  "searching": false,
+  "rows": 5120,
+  "seconds": 8.523,
+  "rows_per_second": 600.7,
+  "batches": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 369.9,
+   "p95_ms": 511.3,
+   "slowest_ms": 1256.5
+  },
+  "searches_during": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "phases": {
+   "wait_lock": 0.0,
+   "apply": 0.357,
+   "index_attributes": 0.314,
+   "index_ordered": 0.046,
+   "index_text": 1.795,
+   "index_vectors": 0.355,
+   "index": 2.524,
+   "commit": 0.737,
+   "locked": 4.728
+  }
+ },
+ {
+  "repeat": 0,
+  "probe": "batches",
+  "searching": true,
+  "rows": 5120,
+  "seconds": 20.611,
+  "rows_per_second": 248.4,
+  "batches": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 941.3,
+   "p95_ms": 1237.4,
+   "slowest_ms": 2143.0
+  },
+  "searches_during": {
+   "answered": 322,
+   "failed": [],
+   "median_ms": 56.3,
+   "p95_ms": 209.1,
+   "slowest_ms": 268.6
+  },
+  "phases": {
+   "wait_lock": 0.0,
+   "apply": 0.615,
+   "index_attributes": 2.559,
+   "index_ordered": 0.468,
+   "index_text": 8.603,
+   "index_vectors": 1.886,
+   "index": 13.525,
+   "commit": 0.462,
+   "locked": 16.45
+  }
+ },
+ {
+  "repeat": 1,
+  "probe": "delete_channel",
+  "searching": false,
+  "rows": 436,
+  "seconds": 1.037,
+  "posts_before": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 6.8,
+   "p95_ms": 16.2,
+   "slowest_ms": 87.4
+  },
+  "posts_during": {
+   "answered": 2,
+   "failed": [],
+   "median_ms": 480.1,
+   "p95_ms": 903.7,
+   "slowest_ms": 950.8
+  },
+  "searches_before": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "searches_during": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "phases": {
+   "wait_lock": 0.009,
+   "scan": 0.824,
+   "apply": 0.862,
+   "index_attributes": 0.013,
+   "index_ordered": 0.003,
+   "index_text": 0.023,
+   "index_vectors": 0.009,
+   "index": 0.047,
+   "commit": 0.064,
+   "locked": 1.023
+  }
+ },
+ {
+  "repeat": 1,
+  "probe": "delete_channel",
+  "searching": true,
+  "rows": 436,
+  "seconds": 1.793,
+  "posts_before": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 11.4,
+   "p95_ms": 18.3,
+   "slowest_ms": 21.1
+  },
+  "posts_during": {
+   "answered": 1,
+   "failed": [],
+   "median_ms": 1889.8,
+   "p95_ms": 1889.8,
+   "slowest_ms": 1889.8
+  },
+  "searches_before": {
+   "answered": 130,
+   "failed": [],
+   "median_ms": 12.7,
+   "p95_ms": 20.3,
+   "slowest_ms": 104.9
+  },
+  "searches_during": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 23.3,
+   "p95_ms": 462.1,
+   "slowest_ms": 490.8
+  },
+  "phases": {
+   "wait_lock": 0.001,
+   "scan": 1.252,
+   "apply": 1.296,
+   "index_attributes": 0.06,
+   "index_ordered": 0.024,
+   "index_text": 0.218,
+   "index_vectors": 0.048,
+   "index": 0.351,
+   "commit": 0.026,
+   "locked": 1.784
+  }
+ },
+ {
+  "repeat": 1,
+  "probe": "patch_channel",
+  "searching": false,
+  "rows": 436,
+  "seconds": 1.317,
+  "posts_before": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 7.7,
+   "p95_ms": 15.7,
+   "slowest_ms": 100.8
+  },
+  "posts_during": {
+   "answered": 1,
+   "failed": [],
+   "median_ms": 1349.8,
+   "p95_ms": 1349.8,
+   "slowest_ms": 1349.8
+  },
+  "searches_before": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "searches_during": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "phases": {
+   "wait_lock": 0.0,
+   "scan": 0.819,
+   "apply": 0.906,
+   "index_attributes": 0.033,
+   "index_ordered": 0.006,
+   "index_text": 0.168,
+   "index_vectors": 0.011,
+   "index": 0.218,
+   "commit": 0.05,
+   "locked": 1.311
+  }
+ },
+ {
+  "repeat": 1,
+  "probe": "patch_channel",
+  "searching": true,
+  "rows": 436,
+  "seconds": 2.845,
+  "posts_before": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 11.8,
+   "p95_ms": 33.7,
+   "slowest_ms": 36.8
+  },
+  "posts_during": {
+   "answered": 1,
+   "failed": [],
+   "median_ms": 2864.1,
+   "p95_ms": 2864.1,
+   "slowest_ms": 2864.1
+  },
+  "searches_before": {
+   "answered": 127,
+   "failed": [],
+   "median_ms": 12.7,
+   "p95_ms": 35.0,
+   "slowest_ms": 104.2
+  },
+  "searches_during": {
+   "answered": 34,
+   "failed": [],
+   "median_ms": 59.7,
+   "p95_ms": 273.2,
+   "slowest_ms": 499.1
+  },
+  "phases": {
+   "wait_lock": 0.0,
+   "scan": 1.16,
+   "apply": 1.264,
+   "index_attributes": 0.251,
+   "index_ordered": 0.06,
+   "index_text": 0.865,
+   "index_vectors": 0.028,
+   "index": 1.204,
+   "commit": 0.025,
+   "locked": 2.836
+  }
+ },
+ {
+  "repeat": 1,
+  "probe": "delete_older",
+  "searching": false,
+  "rows": 3375,
+  "seconds": 1.368,
+  "posts_before": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 6.8,
+   "p95_ms": 13.9,
+   "slowest_ms": 86.4
+  },
+  "posts_during": {
+   "answered": 2,
+   "failed": [],
+   "median_ms": 687.2,
+   "p95_ms": 1284.1,
+   "slowest_ms": 1350.4
+  },
+  "searches_before": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "searches_during": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "phases": {
+   "wait_lock": 0.0,
+   "scan": 0.791,
+   "apply": 0.85,
+   "index_attributes": 0.061,
+   "index_ordered": 0.016,
+   "index_text": 0.138,
+   "index_vectors": 0.039,
+   "index": 0.255,
+   "commit": 0.117,
+   "locked": 1.344
+  }
+ },
+ {
+  "repeat": 1,
+  "probe": "delete_older",
+  "searching": true,
+  "rows": 3375,
+  "seconds": 3.898,
+  "posts_before": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 11.6,
+   "p95_ms": 20.3,
+   "slowest_ms": 34.5
+  },
+  "posts_during": {
+   "answered": 1,
+   "failed": [],
+   "median_ms": 3950.7,
+   "p95_ms": 3950.7,
+   "slowest_ms": 3950.7
+  },
+  "searches_before": {
+   "answered": 132,
+   "failed": [],
+   "median_ms": 12.4,
+   "p95_ms": 27.0,
+   "slowest_ms": 93.2
+  },
+  "searches_during": {
+   "answered": 111,
+   "failed": [],
+   "median_ms": 22.2,
+   "p95_ms": 77.0,
+   "slowest_ms": 492.7
+  },
+  "phases": {
+   "wait_lock": 0.0,
+   "scan": 1.218,
+   "apply": 1.283,
+   "index_attributes": 0.476,
+   "index_ordered": 0.155,
+   "index_text": 0.94,
+   "index_vectors": 0.313,
+   "index": 1.885,
+   "commit": 0.071,
+   "locked": 3.788
+  }
+ },
+ {
+  "repeat": 1,
+  "probe": "ascii_folding",
+  "searching": false,
+  "rows": 6750,
+  "seconds": 3.254,
+  "posts_before": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 6.9,
+   "p95_ms": 12.6,
+   "slowest_ms": 87.2
+  },
+  "posts_during": {
+   "answered": 2,
+   "failed": [],
+   "median_ms": 1629.2,
+   "p95_ms": 3082.5,
+   "slowest_ms": 3244.0
+  },
+  "searches_before": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "searches_during": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "phases": {
+   "wait_lock": 0.0,
+   "apply": 0.0,
+   "index_attributes": 0.0,
+   "index_ordered": 0.0,
+   "index_text": 3.224,
+   "index_vectors": 0.0,
+   "index": 3.225,
+   "commit": 0.012,
+   "locked": 3.239
+  }
+ },
+ {
+  "repeat": 1,
+  "probe": "ascii_folding",
+  "searching": true,
+  "rows": 6750,
+  "seconds": 12.111,
+  "posts_before": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 9.4,
+   "p95_ms": 27.1,
+   "slowest_ms": 46.5
+  },
+  "posts_during": {
+   "answered": 2,
+   "failed": [],
+   "median_ms": 6042.2,
+   "p95_ms": 11459.4,
+   "slowest_ms": 12061.3
+  },
+  "searches_before": {
+   "answered": 126,
+   "failed": [],
+   "median_ms": 12.9,
+   "p95_ms": 22.2,
+   "slowest_ms": 102.6
+  },
+  "searches_during": {
+   "answered": 176,
+   "failed": [],
+   "median_ms": 73.4,
+   "p95_ms": 88.0,
+   "slowest_ms": 108.7
+  },
+  "phases": {
+   "wait_lock": 0.012,
+   "apply": 0.0,
+   "index_attributes": 0.0,
+   "index_ordered": 0.0,
+   "index_text": 12.066,
+   "index_vectors": 0.002,
+   "index": 12.069,
+   "commit": 0.009,
+   "locked": 12.079
+  }
+ },
+ {
+  "repeat": 1,
+  "probe": "batches",
+  "searching": false,
+  "rows": 5120,
+  "seconds": 8.241,
+  "rows_per_second": 621.3,
+  "batches": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 372.0,
+   "p95_ms": 458.6,
+   "slowest_ms": 1093.9
+  },
+  "searches_during": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "phases": {
+   "wait_lock": 0.0,
+   "apply": 0.354,
+   "index_attributes": 0.31,
+   "index_ordered": 0.044,
+   "index_text": 1.782,
+   "index_vectors": 0.356,
+   "index": 2.503,
+   "commit": 0.761,
+   "locked": 4.692
+  }
+ },
+ {
+  "repeat": 1,
+  "probe": "batches",
+  "searching": true,
+  "rows": 5120,
+  "seconds": 21.282,
+  "rows_per_second": 240.6,
+  "batches": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 968.7,
+   "p95_ms": 1224.0,
+   "slowest_ms": 2216.7
+  },
+  "searches_during": {
+   "answered": 328,
+   "failed": [],
+   "median_ms": 59.6,
+   "p95_ms": 204.7,
+   "slowest_ms": 258.9
+  },
+  "phases": {
+   "wait_lock": 0.002,
+   "apply": 0.548,
+   "index_attributes": 2.563,
+   "index_ordered": 0.516,
+   "index_text": 8.934,
+   "index_vectors": 1.944,
+   "index": 13.965,
+   "commit": 0.566,
+   "locked": 17.065
+  }
+ },
+ {
+  "repeat": 2,
+  "probe": "delete_channel",
+  "searching": false,
+  "rows": 436,
+  "seconds": 1.084,
+  "posts_before": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 7.8,
+   "p95_ms": 13.6,
+   "slowest_ms": 86.4
+  },
+  "posts_during": {
+   "answered": 1,
+   "failed": [],
+   "median_ms": 1149.0,
+   "p95_ms": 1149.0,
+   "slowest_ms": 1149.0
+  },
+  "searches_before": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "searches_during": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "phases": {
+   "wait_lock": 0.0,
+   "scan": 0.84,
+   "apply": 0.887,
+   "index_attributes": 0.02,
+   "index_ordered": 0.003,
+   "index_text": 0.025,
+   "index_vectors": 0.01,
+   "index": 0.058,
+   "commit": 0.065,
+   "locked": 1.077
+  }
+ },
+ {
+  "repeat": 2,
+  "probe": "delete_channel",
+  "searching": true,
+  "rows": 436,
+  "seconds": 1.759,
+  "posts_before": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 11.9,
+   "p95_ms": 27.5,
+   "slowest_ms": 29.4
+  },
+  "posts_during": {
+   "answered": 1,
+   "failed": [],
+   "median_ms": 1901.1,
+   "p95_ms": 1901.1,
+   "slowest_ms": 1901.1
+  },
+  "searches_before": {
+   "answered": 114,
+   "failed": [],
+   "median_ms": 13.8,
+   "p95_ms": 27.0,
+   "slowest_ms": 121.3
+  },
+  "searches_during": {
+   "answered": 19,
+   "failed": [],
+   "median_ms": 24.7,
+   "p95_ms": 415.4,
+   "slowest_ms": 570.3
+  },
+  "phases": {
+   "wait_lock": 0.0,
+   "scan": 1.237,
+   "apply": 1.281,
+   "index_attributes": 0.057,
+   "index_ordered": 0.02,
+   "index_text": 0.203,
+   "index_vectors": 0.056,
+   "index": 0.337,
+   "commit": 0.034,
+   "locked": 1.748
+  }
+ },
+ {
+  "repeat": 2,
+  "probe": "patch_channel",
+  "searching": false,
+  "rows": 436,
+  "seconds": 1.312,
+  "posts_before": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 7.2,
+   "p95_ms": 12.0,
+   "slowest_ms": 81.0
+  },
+  "posts_during": {
+   "answered": 1,
+   "failed": [],
+   "median_ms": 1346.4,
+   "p95_ms": 1346.4,
+   "slowest_ms": 1346.4
+  },
+  "searches_before": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "searches_during": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "phases": {
+   "wait_lock": 0.0,
+   "scan": 0.796,
+   "apply": 0.866,
+   "index_attributes": 0.036,
+   "index_ordered": 0.006,
+   "index_text": 0.181,
+   "index_vectors": 0.012,
+   "index": 0.235,
+   "commit": 0.056,
+   "locked": 1.305
+  }
+ },
+ {
+  "repeat": 2,
+  "probe": "patch_channel",
+  "searching": true,
+  "rows": 436,
+  "seconds": 2.946,
+  "posts_before": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 12.8,
+   "p95_ms": 39.4,
+   "slowest_ms": 42.8
+  },
+  "posts_during": {
+   "answered": 1,
+   "failed": [],
+   "median_ms": 2953.4,
+   "p95_ms": 2953.4,
+   "slowest_ms": 2953.4
+  },
+  "searches_before": {
+   "answered": 119,
+   "failed": [],
+   "median_ms": 13.7,
+   "p95_ms": 22.6,
+   "slowest_ms": 131.5
+  },
+  "searches_during": {
+   "answered": 37,
+   "failed": [],
+   "median_ms": 49.8,
+   "p95_ms": 312.7,
+   "slowest_ms": 603.9
+  },
+  "phases": {
+   "wait_lock": 0.0,
+   "scan": 1.293,
+   "apply": 1.388,
+   "index_attributes": 0.235,
+   "index_ordered": 0.044,
+   "index_text": 0.899,
+   "index_vectors": 0.037,
+   "index": 1.215,
+   "commit": 0.063,
+   "locked": 2.936
+  }
+ },
+ {
+  "repeat": 2,
+  "probe": "delete_older",
+  "searching": false,
+  "rows": 3375,
+  "seconds": 1.488,
+  "posts_before": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 7.9,
+   "p95_ms": 13.8,
+   "slowest_ms": 89.9
+  },
+  "posts_during": {
+   "answered": 2,
+   "failed": [],
+   "median_ms": 746.7,
+   "p95_ms": 1396.5,
+   "slowest_ms": 1468.7
+  },
+  "searches_before": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "searches_during": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "phases": {
+   "wait_lock": 0.0,
+   "scan": 0.869,
+   "apply": 0.935,
+   "index_attributes": 0.068,
+   "index_ordered": 0.017,
+   "index_text": 0.136,
+   "index_vectors": 0.039,
+   "index": 0.261,
+   "commit": 0.129,
+   "locked": 1.462
+  }
+ },
+ {
+  "repeat": 2,
+  "probe": "delete_older",
+  "searching": true,
+  "rows": 3375,
+  "seconds": 4.057,
+  "posts_before": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 11.7,
+   "p95_ms": 14.9,
+   "slowest_ms": 16.1
+  },
+  "posts_during": {
+   "answered": 1,
+   "failed": [],
+   "median_ms": 4148.3,
+   "p95_ms": 4148.3,
+   "slowest_ms": 4148.3
+  },
+  "searches_before": {
+   "answered": 117,
+   "failed": [],
+   "median_ms": 13.4,
+   "p95_ms": 27.2,
+   "slowest_ms": 105.1
+  },
+  "searches_during": {
+   "answered": 107,
+   "failed": [],
+   "median_ms": 22.5,
+   "p95_ms": 104.0,
+   "slowest_ms": 574.0
+  },
+  "phases": {
+   "wait_lock": 0.0,
+   "scan": 1.265,
+   "apply": 1.333,
+   "index_attributes": 0.489,
+   "index_ordered": 0.153,
+   "index_text": 0.965,
+   "index_vectors": 0.379,
+   "index": 1.986,
+   "commit": 0.058,
+   "locked": 3.963
+  }
+ },
+ {
+  "repeat": 2,
+  "probe": "ascii_folding",
+  "searching": false,
+  "rows": 6750,
+  "seconds": 3.193,
+  "posts_before": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 7.0,
+   "p95_ms": 18.0,
+   "slowest_ms": 86.0
+  },
+  "posts_during": {
+   "answered": 1,
+   "failed": [],
+   "median_ms": 3248.0,
+   "p95_ms": 3248.0,
+   "slowest_ms": 3248.0
+  },
+  "searches_before": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "searches_during": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "phases": {
+   "wait_lock": 0.0,
+   "apply": 0.0,
+   "index_attributes": 0.0,
+   "index_ordered": 0.0,
+   "index_text": 3.169,
+   "index_vectors": 0.001,
+   "index": 3.169,
+   "commit": 0.016,
+   "locked": 3.188
+  }
+ },
+ {
+  "repeat": 2,
+  "probe": "ascii_folding",
+  "searching": true,
+  "rows": 6750,
+  "seconds": 12.201,
+  "posts_before": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 11.2,
+   "p95_ms": 29.8,
+   "slowest_ms": 37.4
+  },
+  "posts_during": {
+   "answered": 1,
+   "failed": [],
+   "median_ms": 12267.9,
+   "p95_ms": 12267.9,
+   "slowest_ms": 12267.9
+  },
+  "searches_before": {
+   "answered": 120,
+   "failed": [],
+   "median_ms": 13.2,
+   "p95_ms": 23.9,
+   "slowest_ms": 103.8
+  },
+  "searches_during": {
+   "answered": 180,
+   "failed": [],
+   "median_ms": 72.3,
+   "p95_ms": 88.1,
+   "slowest_ms": 104.9
+  },
+  "phases": {
+   "wait_lock": 0.0,
+   "apply": 0.0,
+   "index_attributes": 0.001,
+   "index_ordered": 0.0,
+   "index_text": 12.179,
+   "index_vectors": 0.001,
+   "index": 12.182,
+   "commit": 0.009,
+   "locked": 12.193
+  }
+ },
+ {
+  "repeat": 2,
+  "probe": "batches",
+  "searching": false,
+  "rows": 5120,
+  "seconds": 8.575,
+  "rows_per_second": 597.1,
+  "batches": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 396.1,
+   "p95_ms": 472.3,
+   "slowest_ms": 1079.3
+  },
+  "searches_during": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "phases": {
+   "wait_lock": 0.0,
+   "apply": 0.365,
+   "index_attributes": 0.318,
+   "index_ordered": 0.05,
+   "index_text": 1.901,
+   "index_vectors": 0.369,
+   "index": 2.645,
+   "commit": 0.806,
+   "locked": 4.908
+  }
+ },
+ {
+  "repeat": 2,
+  "probe": "batches",
+  "searching": true,
+  "rows": 5120,
+  "seconds": 21.343,
+  "rows_per_second": 239.9,
+  "batches": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 975.0,
+   "p95_ms": 1259.8,
+   "slowest_ms": 2302.5
+  },
+  "searches_during": {
+   "answered": 300,
+   "failed": [],
+   "median_ms": 64.7,
+   "p95_ms": 213.6,
+   "slowest_ms": 278.2
+  },
+  "phases": {
+   "wait_lock": 0.01,
+   "apply": 0.634,
+   "index_attributes": 2.634,
+   "index_ordered": 0.463,
+   "index_text": 9.022,
+   "index_vectors": 1.89,
+   "index": 14.023,
+   "commit": 0.454,
+   "locked": 16.898
+  }
+ }
+]

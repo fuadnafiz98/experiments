@@ -1,0 +1,566 @@
+[
+ {
+  "id": "W148",
+  "area": "writes",
+  "title": "Example: row-based write",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {
+       "id": 1,
+       "vector": [0.1, 0.1],
+       "my-string": "one",
+       "my-uint": 12,
+       "my-bool": true,
+       "my-string-array": ["a", "b"]
+      },
+      {"id": 2, "vector": [0.2, 0.2], "my-string-array": ["b", "d"]}
+     ],
+     "patch_rows": [{"id": 3, "my-bool": true}],
+     "deletes": [4]
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows_affected", "equals", 2],
+      ["rows_upserted", "equals", 2],
+      ["rows_patched", "equals", 0],
+      ["rows_deleted", "equals", 0]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": true},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.*.id", "equals", [1, 2]],
+      ["rows.0.my-string", "equals", "one"],
+      ["rows.0.my-uint", "equals", 12],
+      ["rows.0.my-bool", "equals", true],
+      ["rows.*.my-string-array", "equals", [["a", "b"], ["b", "d"]]]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "W149",
+  "area": "writes",
+  "title": "Example: configuring the schema",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {
+       "id": "769c134d-07b8-4225-954a-b6cc5ffc320c",
+       "vector": [0.1, 0.1],
+       "text": "the fox is quick and brown",
+       "string": "fox",
+       "permissions": ["ee1f7c89-a3aa-43c1-8941-c987ee03e7bc", "95cdf8be-98a9-4061-8eeb-2702b6bbcb9e"]
+      }
+     ],
+     "distance_metric": "cosine_distance",
+     "schema": {
+      "id": "uuid",
+      "text": {"type": "string", "full_text_search": true},
+      "permissions": {"type": "[]uuid"}
+     }
+    },
+    "expect": {"status": 200, "body": [["rows_upserted", "equals", 1]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {
+     "status": 200,
+     "body": [
+      ["schema.id.type", "equals", "uuid"],
+      ["schema.text.full_text_search.tokenizer", "equals", "word_v4"],
+      ["schema.permissions.type", "equals", "[]uuid"],
+      ["schema.string.type", "equals", "string"]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["text", "BM25", "quick fox"],
+     "limit": 1,
+     "filters": ["permissions", "Contains", "95cdf8be-98a9-4061-8eeb-2702b6bbcb9e"]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", ["769c134d-07b8-4225-954a-b6cc5ffc320c"]]]}
+   }
+  ]
+ },
+ {
+  "id": "W150",
+  "area": "writes",
+  "title": "Example: column-based write",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_columns": {
+      "id": [1, 2, 3, 4],
+      "vector": [[0.1, 0.1], [0.2, 0.2], [0.3, 0.3], [0.4, 0.4]],
+      "my-string": ["one", null, "three", "four"],
+      "my-uint": [12, null, 84, 39],
+      "my-bool": [true, null, false, true],
+      "my-string-array": [["a", "b"], ["b", "d"], [], ["c"]]
+     },
+     "patch_columns": {"id": [5, 6], "my-bool": [true, false]},
+     "deletes": [7, 8],
+     "distance_metric": "cosine_distance"
+    },
+    "expect": {
+     "status": 200,
+     "body": [["rows_upserted", "equals", 4], ["rows_patched", "equals", 0], ["rows_deleted", "equals", 0]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["my-string-array"]},
+    "expect": {
+     "status": 200,
+     "body": [["rows.*.id", "equals", [1, 2, 3, 4]], ["rows.2.my-string-array", "equals", []]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "include_attributes": ["my-string"],
+     "filters": ["my-string", "Eq", null]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2]]]}
+   }
+  ]
+ },
+ {
+  "id": "W151",
+  "area": "writes",
+  "title": "Example: conditional write (version check)",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {
+       "id": 101,
+       "vector": [0.2, 0.8],
+       "title": "LISP Guide for Beginners (draft_v2)",
+       "version": 2
+      },
+      {"id": 102, "vector": [0.4, 0.4], "title": "AI for Practitioners (final)", "version": 5}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_condition": ["version", "Lt", {"$ref_new": "version"}],
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 101, "vector": [0.2, 0.8], "title": "LISP Guide for Beginners (final)", "version": 3},
+      {"id": 102, "vector": [0.4, 0.4], "title": "AI for Practitioners (draft_v4)", "version": 4},
+      {"id": 103, "vector": [0.6, 0.8], "title": "Database Internals (draft_v1)", "version": 1}
+     ]
+    },
+    "expect": {"status": 200, "body": [["rows_affected", "equals", 2]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["version"]},
+    "expect": {
+     "status": 200,
+     "body": [["rows.*.id", "equals", [101, 102, 103]], ["rows.*.version", "equals", [3, 5, 1]]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "W153",
+  "area": "writes",
+  "title": "Example: read back with order_by",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "sdk": "namespace.write",
+    "arguments": {"upsert_rows": [{"id": 2, "a": "b"}, {"id": 1, "a": "a"}]},
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"order_by": ["id", "asc"], "limit": 10, "include_attributes": true},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]], ["rows.*.a", "equals", ["a", "b"]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"order_by": ["id", "asc"], "rank_by": ["id", "asc"], "limit": 10},
+    "expect": {
+     "status": 422,
+     "body": [["error", "contains", "duplicate field"], ["raised", "equals", "UnprocessableEntityError"]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "W155",
+  "area": "writes",
+  "title": "Example: delete by ID",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1}, {"id": 2}]},
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.write",
+    "arguments": {"deletes": [2, 3]},
+    "expect": {"status": 200, "body": [["rows_deleted", "equals", 1]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   }
+  ]
+ },
+ {
+  "id": "W156",
+  "area": "writes",
+  "title": "Example: delete by filter with And, IGlob, Lte",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 101, "vector": [0.2, 0.8], "title": "LISP Guide for Beginners", "views": 10},
+      {"id": 102, "vector": [0.4, 0.4], "title": "AI for Practitioners", "views": 2500}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"delete_by_filter": ["And", [["title", "IGlob", "*guide*"], ["views", "Lte", 1000]]]},
+    "expect": {"status": 200, "body": [["rows_affected", "equals", 1], ["rows_deleted", "equals", 1]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [102]]]}
+   }
+  ]
+ },
+ {
+  "id": "W157",
+  "area": "writes",
+  "title": "Example: patch by filter with And, Eq, Lte",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {
+       "id": 101,
+       "vector": [0.2, 0.8],
+       "title": "LISP Guide for Beginners",
+       "views": 10,
+       "status": "published"
+      },
+      {
+       "id": 102,
+       "vector": [0.4, 0.4],
+       "title": "AI for Practitioners",
+       "views": 2500,
+       "status": "published"
+      },
+      {"id": 103, "vector": [0.6, 0.3], "title": "Rust Basics", "views": 50, "status": "published"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "patch_by_filter": {
+      "filters": ["And", [["status", "Eq", "published"], ["views", "Lte", 100]]],
+      "patch": {"status": "archived"}
+     }
+    },
+    "expect": {"status": 200, "body": [["rows_affected", "equals", 2], ["rows_patched", "equals", 2]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["status"]},
+    "expect": {"status": 200, "body": [["rows.*.status", "equals", ["archived", "published", "archived"]]]}
+   }
+  ]
+ },
+ {
+  "id": "W191",
+  "area": "writes",
+  "title": "schema on a later write (turn on an index, no type change)",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "t": "red fox"}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "fox"], "limit": 5},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [{"id": 2, "t": "grey fox"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "wait": true,
+    "body": {"rank_by": ["t", "BM25", "fox"], "limit": 5},
+    "expect": {"status": 200, "body": [["rows", "length", 2]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"t": "int"}, "upsert_rows": [{"id": 3}]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "type"]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["schema.t.type", "equals", "string"]]}
+   }
+  ]
+ },
+ {
+  "id": "W211",
+  "area": "writes",
+  "title": "Python example: schema {type:'[1024]f16', ann:true}, batches of 4,096, disable_backpressure",
+  "url": "https://turbopuffer.com/docs/ingestion",
+  "classification": "done",
+  "steps": [
+   {
+    "sdk": "namespace.write",
+    "async": true,
+    "arguments": {
+     "upsert_columns": {
+      "id": [
+       0,
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       9,
+       10,
+       11,
+       12,
+       13,
+       14,
+       15,
+       16,
+       17,
+       18,
+       19,
+       20,
+       21,
+       22,
+       23,
+       24,
+       25,
+       26,
+       27,
+       28,
+       29,
+       30,
+       31,
+       32,
+       33,
+       34,
+       35,
+       36,
+       37,
+       38,
+       39,
+       40,
+       41,
+       42,
+       43,
+       44,
+       45,
+       46,
+       47,
+       48,
+       49,
+       50,
+       51,
+       52,
+       53,
+       54,
+       55,
+       56,
+       57,
+       58,
+       59,
+       60,
+       61,
+       62,
+       63
+      ],
+      "vector": {
+       "$array": [
+        [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+       ]
+      }
+     },
+     "distance_metric": "cosine_distance",
+     "schema": {"vector": {"type": "[8]f16", "ann": true}},
+     "disable_backpressure": true
+    },
+    "expect": {
+     "status": 200,
+     "body": [["rows_upserted", "equals", 64]],
+     "requests": [["0.body.disable_backpressure", "equals", true]]
+    }
+   },
+   {
+    "sdk": "namespace.query",
+    "async": true,
+    "arguments": {"rank_by": ["vector", "ANN", {"$array": [0, 0, 0, 1, 0, 0, 0, 0]}], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.0.id", "equals", 3], ["rows.0.$dist", "close", 0]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {
+     "status": 200,
+     "body": [["schema.vector.type", "equals", "[8]f16"], ["index.status", "equals", "up-to-date"]]
+    }
+   }
+  ]
+ }
+]

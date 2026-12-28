@@ -1,0 +1,122 @@
+{
+  "started_at": "2026-12-19T11:18:43+00:00",
+  "host": {
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "cores": 4,
+    "ram_gb": 15.71,
+    "python": "3.12.3",
+    "numpy": "2.3.5",
+    "sqlite": "3.45.1",
+    "platform": "Linux-6.18.44-fc-v3140-x86_64-with-glibc2.39",
+    "git_commit": "357c7212909a557367419f4426d78215c9216be2",
+    "reef_dirty": true,
+    "reef_env": {}
+  },
+  "config": {
+    "docs": 100000,
+    "dims": 384,
+    "queries": 50,
+    "counts": {},
+    "seed": 0,
+    "corpus": "clustered",
+    "batch": 1000,
+    "threads": 4,
+    "duration": 10.0,
+    "writer_batch": 10,
+    "server_env": {},
+    "workloads": [
+      "ingest",
+      "ann",
+      "ann_filter_cat"
+    ],
+    "workdir": "/dev/shm/reef-bench-_htz77yp",
+    "clusters": 316,
+    "generate_s": 0.58,
+    "engine": "reef"
+  },
+  "results": {
+    "startup": {
+      "healthz_s": 0.377,
+      "server_peak_rss_mb": 68.3,
+      "server_rss_mb": 68.3
+    },
+    "ingest": {
+      "docs": 100000,
+      "batch_size": 1000,
+      "request_mb": 762.14,
+      "docs_per_s": 1062.2,
+      "mb_per_s": 8.1,
+      "wall_docs_per_s": 905.2,
+      "batch": {
+        "queries": 100,
+        "cold_ms": 775.36,
+        "p50_ms": 906.36,
+        "p95_ms": 1012.92,
+        "p99_ms": 1547.85,
+        "mean_ms": 943.08,
+        "qps": 1.06
+      },
+      "db_bytes": 1560387584,
+      "db_mb": 1488.1,
+      "server_peak_rss_mb": 312.1,
+      "server_rss_mb": 178.1,
+      "workload_s": 110.48
+    },
+    "ann": {
+      "queries": 50,
+      "cold_ms": 482.16,
+      "p50_ms": 414.73,
+      "p95_ms": 451.59,
+      "p99_ms": 497.45,
+      "mean_ms": 416.74,
+      "qps": 2.39,
+      "recall_at_10": 1.0,
+      "recall_at_10_min": 1.0,
+      "recall_at_10_below_0_9": 0.0,
+      "recall_at_100": 1.0,
+      "recall_at_100_min": 1.0,
+      "recall_at_100_below_0_9": 0.0,
+      "top100": {
+        "queries": 50,
+        "cold_ms": 430.53,
+        "p50_ms": 415.43,
+        "p95_ms": 447.4,
+        "p99_ms": 453.19,
+        "mean_ms": 414.01,
+        "qps": 2.41
+      },
+      "server_peak_rss_mb": 312.1,
+      "server_rss_mb": 193.3,
+      "workload_s": 43.07
+    },
+    "ann_filter_cat": {
+      "queries": 50,
+      "cold_ms": 496.45,
+      "p50_ms": 468.37,
+      "p95_ms": 517.9,
+      "p99_ms": 544.11,
+      "mean_ms": 474.56,
+      "qps": 2.11,
+      "recall_at_10": 1.0,
+      "recall_at_10_min": 1.0,
+      "recall_at_10_below_0_9": 0.0,
+      "selectivity": 0.05017,
+      "recall_at_100": 1.0,
+      "recall_at_100_min": 1.0,
+      "recall_at_100_below_0_9": 0.0,
+      "top100": {
+        "queries": 50,
+        "cold_ms": 739.51,
+        "p50_ms": 678.23,
+        "p95_ms": 754.05,
+        "p99_ms": 770.63,
+        "mean_ms": 691.63,
+        "qps": 1.44
+      },
+      "server_peak_rss_mb": 312.1,
+      "server_rss_mb": 193.7,
+      "workload_s": 59.14
+    }
+  },
+  "total_s": 213.94
+}

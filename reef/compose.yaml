@@ -1,0 +1,82 @@
+name: reef
+services:
+  search:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      REEF_API_KEY: "${REEF_API_KEY:?Set REEF_API_KEY to a long random secret}"
+      REEF_ALLOW_WEAK_KEY:
+      REEF_READ_KEY:
+      REEF_REGION:
+      REEF_INDEX:
+      REEF_DISABLE_PATHS:
+      REEF_ANN_PROBES:
+      REEF_ANN_EXACT_BELOW:
+      REEF_RECALL_SAMPLE:
+      REEF_RECALL_FLOOR:
+      REEF_VECTOR_CACHE_BYTES:
+      REEF_INDEX_DRAIN_PAUSE_MS:
+      REEF_ATTRIBUTE_POSTING_MAX_BYTES:
+      REEF_BODY_FORMAT:
+      REEF_FILTER_WRITES:
+      REEF_WRITE_WAIT_SECONDS:
+      REEF_WRITE_BYTES_PER_SECOND:
+      REEF_WAL_CHECKPOINT_BYTES:
+      REEF_RECLAIM_PAGES:
+      REEF_MAX_CONCURRENT_QUERIES:
+      REEF_MAX_QUEUED_QUERIES:
+      REEF_QUERY_SHARE:
+      REEF_QUERY_TIMEOUT_SECONDS:
+      REEF_QUERY_MEMORY_BYTES: "${REEF_QUERY_MEMORY_BYTES:-33554432}"
+      REEF_MAX_WRITE_BODY_BYTES:
+      REEF_MAX_QUERY_BODY_BYTES:
+      REEF_MAX_QUERY_JSON_CONTAINERS:
+      REEF_RECALL_MAX_ROWS:
+      REEF_RECALL_MAX_RESULT_BYTES:
+      REEF_MAX_PENDING_RECALLS:
+      REEF_REQUIRE_KNN_FILTERS:
+      REEF_EXTENSIONS:
+      REEF_REFERENCE_STATUS:
+      REEF_HELP_URL:
+      REEF_LEGACY_I8:
+      REEF_LEGACY_SCHEMA:
+      REEF_METRICS_NAMESPACES:
+      REEF_EMBED_URL:
+      REEF_EMBED_MODEL:
+      REEF_EMBED_MODELS:
+      REEF_EMBED_DIMS:
+      REEF_EMBED_TOKEN:
+      REEF_EMBED_TIMEOUT_SECONDS:
+      REEF_EMBED_MAX_BATCH_SIZE:
+      REEF_EMBED_MAX_INPUTS:
+      REEF_EMBED_CONCURRENCY:
+      REEF_EMBED_CACHE_BYTES:
+      REEF_RERANK_URL:
+      REEF_RERANK_MODEL:
+      REEF_RERANK_TOKEN:
+      REEF_RERANK_TIMEOUT_SECONDS:
+      REEF_MODEL_RETRIES:
+      REEF_MODEL_PROXY:
+      REEF_MODEL_ERROR_DETAIL:
+    volumes:
+      - data:/data
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    mem_limit: 4g
+    cpus: 2.0
+    pids_limit: 512
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  data:

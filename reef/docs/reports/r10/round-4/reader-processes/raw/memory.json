@@ -1,0 +1,134 @@
+{
+ "threads limit 8": [
+  {
+   "Rss": 310,
+   "Pss": 284,
+   "Private_Dirty": 283
+  }
+ ],
+ "threads limit 4": [
+  {
+   "Rss": 299,
+   "Pss": 273,
+   "Private_Dirty": 271
+  }
+ ],
+ "2 readers": [
+  {
+   "Rss": 73,
+   "Pss": 47,
+   "Private_Dirty": 46
+  },
+  {
+   "Rss": 12,
+   "Pss": 6,
+   "Private_Dirty": 6
+  },
+  {
+   "Rss": 65,
+   "Pss": 41,
+   "Private_Dirty": 40
+  },
+  {
+   "Rss": 65,
+   "Pss": 41,
+   "Private_Dirty": 40
+  }
+ ],
+ "4 readers": [
+  {
+   "Rss": 73,
+   "Pss": 48,
+   "Private_Dirty": 46
+  },
+  {
+   "Rss": 12,
+   "Pss": 6,
+   "Private_Dirty": 6
+  },
+  {
+   "Rss": 66,
+   "Pss": 43,
+   "Private_Dirty": 42
+  },
+  {
+   "Rss": 65,
+   "Pss": 41,
+   "Private_Dirty": 40
+  },
+  {
+   "Rss": 65,
+   "Pss": 41,
+   "Private_Dirty": 40
+  },
+  {
+   "Rss": 65,
+   "Pss": 41,
+   "Private_Dirty": 40
+  }
+ ],
+ "4 readers, vectors in parent": [
+  {
+   "Rss": 268,
+   "Pss": 242,
+   "Private_Dirty": 241
+  },
+  {
+   "Rss": 12,
+   "Pss": 6,
+   "Private_Dirty": 6
+  },
+  {
+   "Rss": 48,
+   "Pss": 25,
+   "Private_Dirty": 25
+  },
+  {
+   "Rss": 48,
+   "Pss": 25,
+   "Private_Dirty": 24
+  },
+  {
+   "Rss": 48,
+   "Pss": 25,
+   "Private_Dirty": 24
+  },
+  {
+   "Rss": 62,
+   "Pss": 38,
+   "Private_Dirty": 37
+  }
+ ],
+ "4 readers, own vector cache": [
+  {
+   "Rss": 73,
+   "Pss": 47,
+   "Private_Dirty": 46
+  },
+  {
+   "Rss": 12,
+   "Pss": 6,
+   "Private_Dirty": 6
+  },
+  {
+   "Rss": 197,
+   "Pss": 174,
+   "Private_Dirty": 172
+  },
+  {
+   "Rss": 197,
+   "Pss": 174,
+   "Private_Dirty": 173
+  },
+  {
+   "Rss": 197,
+   "Pss": 174,
+   "Private_Dirty": 172
+  },
+  {
+   "Rss": 201,
+   "Pss": 177,
+   "Private_Dirty": 176
+  }
+ ]
+}

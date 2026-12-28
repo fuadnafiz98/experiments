@@ -1,0 +1,168 @@
+[
+ {
+  "id": "A42",
+  "area": "service",
+  "title": "Retry-After header on retryable errors",
+  "url": "https://turbopuffer.com/docs/errors",
+  "classification": "done",
+  "environment": {"REEF_WRITE_BYTES_PER_SECOND": "2000"},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "t": {"$repeat": ["x", 3000]}}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 2}]},
+    "expect": {
+     "status": 429,
+     "headers": [
+      ["retry-after", "matches", "^[0-9]+$"],
+      ["retry-after-ms", "matches", "^[0-9]+$"],
+      ["x-should-retry", "equals", "true"]
+     ],
+     "body": [["status", "equals", "error"]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "A263",
+  "also_shows": ["A272"],
+  "area": "service",
+  "title": "limit.per for full-text search (Aug 2026)",
+  "url": "https://turbopuffer.com/docs/roadmap",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [
+      {"id": 0, "c": "red", "t": "fox", "vector": [0, 0]},
+      {"id": 1, "c": "red", "t": "fox", "vector": [1, 0]},
+      {"id": 2, "c": "red", "t": "fox", "vector": [2, 0]},
+      {"id": 3, "c": "blue", "t": "fox", "vector": [3, 0]},
+      {"id": 4, "c": "blue", "t": "fox", "vector": [4, 0]}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["t", "BM25", "fox"],
+     "limit": {"total": 10, "per": {"attributes": ["c"], "limit": 1}},
+     "include_attributes": ["c"]
+    },
+    "expect": {"status": 200, "body": [["rows", "length", 2], ["rows.*.c", "equals", ["red", "blue"]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["vector", "ANN", [0, 0]],
+     "limit": {"total": 10, "per": {"attributes": ["c"], "limit": 1}}
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [0, 3]]]}
+   }
+  ]
+ },
+ {
+  "id": "A358",
+  "area": "service",
+  "title": "Row-based upsert (Feb 2024)",
+  "url": "https://turbopuffer.com/docs/roadmap",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": "x"}, {"id": 2, "b": 2}]},
+    "expect": {"status": 200, "body": [["rows_upserted", "equals", 2]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": true},
+    "expect": {"status": 200, "body": [["rows", "equals", [{"id": 1, "a": "x"}, {"id": 2, "b": 2}]]]}
+   }
+  ]
+ },
+ {
+  "id": "Q168",
+  "area": "queries",
+  "title": "Tools read the namespace schema to choose attributes",
+  "url": "https://turbopuffer.com/docs/parallel",
+  "classification": "done",
+  "roles": {"reader": ["read"]},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [{"id": 1, "t": "a", "n": 1, "vector": [1, 0]}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "role": "reader",
+    "expect": {
+     "status": 200,
+     "body": [
+      ["schema.t.full_text_search.tokenizer", "equals", "word_v4"],
+      ["schema.n.type", "equals", "int"],
+      ["schema.vector.type", "equals", "[2]f32"]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "A168",
+  "also_shows": ["K12"],
+  "area": "service",
+  "title": "Sending the same encryption again on later writes",
+  "url": "https://turbopuffer.com/docs/encryption",
+  "classification": "done",
+  "encryption_key_names": ["key-1"],
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1}], "encryption": {"mode": "customer-managed", "key_name": "key-1"}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 2}], "encryption": {"mode": "customer-managed", "key_name": "key-1"}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {
+     "status": 200,
+     "body": [["encryption", "equals", {"mode": "customer-managed", "key_name": "key-1"}]]
+    }
+   }
+  ]
+ }
+]

@@ -1,0 +1,43 @@
+[
+ {
+  "python": "3.12.3",
+  "sqlite": "3.45.1",
+  "keys": 68000
+ },
+ {
+  "read": "rows",
+  "threads": 1,
+  "reads_per_second": 54.2,
+  "voluntary_switches_per_read": 0.2
+ },
+ {
+  "read": "rows",
+  "threads": 2,
+  "reads_per_second": 9.5,
+  "voluntary_switches_per_read": 14627.7
+ },
+ {
+  "read": "rows",
+  "threads": 4,
+  "reads_per_second": 0.6,
+  "voluntary_switches_per_read": 210493.6
+ },
+ {
+  "read": "one_value",
+  "threads": 1,
+  "reads_per_second": 189.9,
+  "voluntary_switches_per_read": 0.2
+ },
+ {
+  "read": "one_value",
+  "threads": 2,
+  "reads_per_second": 237.3,
+  "voluntary_switches_per_read": 2.2
+ },
+ {
+  "read": "one_value",
+  "threads": 4,
+  "reads_per_second": 255.6,
+  "voluntary_switches_per_read": 10.9
+ }
+]

@@ -1,0 +1,1415 @@
+[
+ {
+  "id": "Q1",
+  "also_shows": ["Q143"],
+  "area": "queries",
+  "title": "POST /v2/namespaces/:namespace/query",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {
+      "t": {"type": "string", "full_text_search": true},
+      "title": {"type": "string", "full_text_search": true},
+      "s": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}}
+     },
+     "upsert_rows": [
+      {
+       "id": 1,
+       "vector": [1, 0],
+       "t": "the quick brown fox",
+       "title": "fox",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.1, "d1": 1}
+      },
+      {
+       "id": 2,
+       "vector": [2, 0],
+       "t": "quick jumping fox",
+       "title": "jumping",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.2, "d1": 1}
+      },
+      {
+       "id": 3,
+       "vector": [3, 0],
+       "t": "slow turtle",
+       "title": "turtle",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.3, "d1": 1}
+      },
+      {
+       "id": 4,
+       "vector": [4, 0],
+       "t": "lazy dog",
+       "title": "dog",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.4, "d1": 1}
+      },
+      {
+       "id": 5,
+       "vector": [5, 0],
+       "t": "a fox in a long sentence about many other things",
+       "title": "other",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.5, "d1": 1}
+      },
+      {
+       "id": 6,
+       "vector": [6, 0],
+       "t": "bird",
+       "title": "bird",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.6, "d1": 1}
+      }
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "ANN", [1, 0]], "limit": 2},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.*.id", "equals", [1, 2]],
+      ["rows.*.$dist", "equals", [0.0, 1.0]],
+      ["rows.0.vector", "absent", true],
+      ["billing.billable_logical_bytes_queried", "at_least", 1],
+      ["billing.billable_logical_bytes_returned", "at_least", 1],
+      ["performance.server_total_ms", "at_least", 0]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/unknown/query",
+    "body": {"rank_by": ["vector", "ANN", [1, 0]], "limit": 10},
+    "expect": {"status": 404, "body": [["status", "equals", "error"], ["error", "contains", "unknown"]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["vector", "ANN", [1, 0]], "limit": 1},
+    "expect": {"status": 200, "body": [["rows", "equals", [{"id": 1, "$dist": 0.0}]]]}
+   }
+  ]
+ },
+ {
+  "id": "Q2",
+  "also_shows": ["Q162"],
+  "area": "queries",
+  "title": "API key with read role is enough to query",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "environment": {"REEF_READ_KEY": "only-reads"},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "role": "only-reads",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "role": "only-reads",
+    "body": {"upsert_rows": [{"id": 2}]},
+    "expect": {
+     "status": 403,
+     "body": [["status", "equals", "error"], ["error", "contains", "write permission required"]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "role": "unknown",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 401, "body": [["status", "equals", "error"]]}
+   }
+  ]
+ },
+ {
+  "id": "Q6",
+  "area": "queries",
+  "title": "rank_by required unless aggregate_by is set",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {
+      "t": {"type": "string", "full_text_search": true},
+      "title": {"type": "string", "full_text_search": true},
+      "s": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}}
+     },
+     "upsert_rows": [
+      {
+       "id": 1,
+       "vector": [1, 0],
+       "t": "the quick brown fox",
+       "title": "fox",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.1, "d1": 1}
+      },
+      {
+       "id": 2,
+       "vector": [2, 0],
+       "t": "quick jumping fox",
+       "title": "jumping",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.2, "d1": 1}
+      },
+      {
+       "id": 3,
+       "vector": [3, 0],
+       "t": "slow turtle",
+       "title": "turtle",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.3, "d1": 1}
+      },
+      {
+       "id": 4,
+       "vector": [4, 0],
+       "t": "lazy dog",
+       "title": "dog",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.4, "d1": 1}
+      },
+      {
+       "id": 5,
+       "vector": [5, 0],
+       "t": "a fox in a long sentence about many other things",
+       "title": "other",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.5, "d1": 1}
+      },
+      {
+       "id": 6,
+       "vector": [6, 0],
+       "t": "bird",
+       "title": "bird",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.6, "d1": 1}
+      }
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"limit": 2},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "rank_by"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"n": ["Count"]}},
+    "expect": {"status": 200, "body": [["aggregations.n", "equals", 6]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 2},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+   }
+  ]
+ },
+ {
+  "id": "Q7",
+  "also_shows": ["Q8", "Q194"],
+  "area": "queries",
+  "title": "rank_by ANN",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {
+      "t": {"type": "string", "full_text_search": true},
+      "title": {"type": "string", "full_text_search": true},
+      "s": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}}
+     },
+     "upsert_rows": [
+      {
+       "id": 1,
+       "vector": [1, 0],
+       "t": "the quick brown fox",
+       "title": "fox",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.1, "d1": 1}
+      },
+      {
+       "id": 2,
+       "vector": [2, 0],
+       "t": "quick jumping fox",
+       "title": "jumping",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.2, "d1": 1}
+      },
+      {
+       "id": 3,
+       "vector": [3, 0],
+       "t": "slow turtle",
+       "title": "turtle",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.3, "d1": 1}
+      },
+      {
+       "id": 4,
+       "vector": [4, 0],
+       "t": "lazy dog",
+       "title": "dog",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.4, "d1": 1}
+      },
+      {
+       "id": 5,
+       "vector": [5, 0],
+       "t": "a fox in a long sentence about many other things",
+       "title": "other",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.5, "d1": 1}
+      },
+      {
+       "id": 6,
+       "vector": [6, 0],
+       "t": "bird",
+       "title": "bird",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.6, "d1": 1}
+      }
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "ANN", [3.2, 0]], "limit": 3},
+    "expect": {
+     "status": 200,
+     "body": [["rows.*.id", "equals", [3, 4, 2]], ["rows.*.$dist", "close", [0.04, 0.64, 1.44]]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "kNN", [1, 0]], "filters": ["id", "Gte", 2], "limit": 2},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2, 3]], ["rows.*.$dist", "close", [1, 4]]]}
+   }
+  ]
+ },
+ {
+  "id": "Q10",
+  "also_shows": ["Q16"],
+  "area": "queries",
+  "title": "rank_by BM25",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {
+      "t": {"type": "string", "full_text_search": true},
+      "title": {"type": "string", "full_text_search": true},
+      "s": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}}
+     },
+     "upsert_rows": [
+      {
+       "id": 1,
+       "vector": [1, 0],
+       "t": "the quick brown fox",
+       "title": "fox",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.1, "d1": 1}
+      },
+      {
+       "id": 2,
+       "vector": [2, 0],
+       "t": "quick jumping fox",
+       "title": "jumping",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.2, "d1": 1}
+      },
+      {
+       "id": 3,
+       "vector": [3, 0],
+       "t": "slow turtle",
+       "title": "turtle",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.3, "d1": 1}
+      },
+      {
+       "id": 4,
+       "vector": [4, 0],
+       "t": "lazy dog",
+       "title": "dog",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.4, "d1": 1}
+      },
+      {
+       "id": 5,
+       "vector": [5, 0],
+       "t": "a fox in a long sentence about many other things",
+       "title": "other",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.5, "d1": 1}
+      },
+      {
+       "id": 6,
+       "vector": [6, 0],
+       "t": "bird",
+       "title": "bird",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.6, "d1": 1}
+      }
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "fox jumping"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2, 1, 5]], ["rows", "length", 3]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["s", "SparseKNN", {"unknown": 1}], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+   }
+  ]
+ },
+ {
+  "id": "Q14",
+  "area": "queries",
+  "title": "rank_by SparseKNN",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {
+      "t": {"type": "string", "full_text_search": true},
+      "title": {"type": "string", "full_text_search": true},
+      "s": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}}
+     },
+     "upsert_rows": [
+      {
+       "id": 1,
+       "vector": [1, 0],
+       "t": "the quick brown fox",
+       "title": "fox",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.1, "d1": 1}
+      },
+      {
+       "id": 2,
+       "vector": [2, 0],
+       "t": "quick jumping fox",
+       "title": "jumping",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.2, "d1": 1}
+      },
+      {
+       "id": 3,
+       "vector": [3, 0],
+       "t": "slow turtle",
+       "title": "turtle",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.3, "d1": 1}
+      },
+      {
+       "id": 4,
+       "vector": [4, 0],
+       "t": "lazy dog",
+       "title": "dog",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.4, "d1": 1}
+      },
+      {
+       "id": 5,
+       "vector": [5, 0],
+       "t": "a fox in a long sentence about many other things",
+       "title": "other",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.5, "d1": 1}
+      },
+      {
+       "id": 6,
+       "vector": [6, 0],
+       "t": "bird",
+       "title": "bird",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.6, "d1": 1}
+      }
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["s", "SparseKNN", {"d0": 1, "d1": 0.2}], "limit": 3},
+    "expect": {
+     "status": 200,
+     "body": [["rows.*.id", "equals", [6, 5, 4]], ["rows.*.$dist", "close", [0.8, 0.7, 0.6]]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "Q11",
+  "also_shows": ["Q12", "Q13"],
+  "area": "queries",
+  "title": "BM25 combined with Sum",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {
+      "title": {"type": "string", "full_text_search": true},
+      "t": {"type": "string", "full_text_search": true}
+     },
+     "upsert_rows": [
+      {"id": 1, "title": "cat", "t": "dog dog", "n": 1},
+      {"id": 2, "title": "cat cat", "t": "bird", "n": 2},
+      {"id": 3, "title": "fish", "t": "cat", "n": 2}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["title", "BM25", "cat"], "limit": 10, "filters": ["id", "Eq", 1]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["Sum", [["title", "BM25", "cat"], ["n", "Eq", 2]]],
+     "limit": 10,
+     "compute_attributes": {"b": ["title", "BM25", "cat"]}
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2, 3, 1]], ["rows.1.$dist", "close", 1.0]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["Max", [["Product", 5, ["title", "BM25", "cat"]], ["Product", 9, ["t", "BM25", "cat"]]]],
+     "limit": 1
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [3]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["Sum", [["Product", 9, ["title", "BM25", "cat"]], ["t", "BM25", "cat"]]],
+     "limit": 10
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2, 1, 3]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["Sum", [["title", "BM25", "cat"], ["Product", 9, ["t", "BM25", "cat"]]]],
+     "limit": 1
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [3]]]}
+   }
+  ]
+ },
+ {
+  "id": "Q15",
+  "also_shows": ["Q23", "Q24", "Q25", "Q27"],
+  "area": "queries",
+  "title": "rank_by attribute order",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {"at": "datetime"},
+     "upsert_rows": [
+      {"id": 1, "at": "2024-02-01T00:00:00Z", "vector": [1, 0]},
+      {"id": 2, "at": "2024-04-01T00:00:00Z", "vector": [2, 0]},
+      {"id": 3, "at": "2024-01-01T00:00:00Z", "vector": [3, 0]},
+      {"id": 4, "at": "2024-03-01T00:00:00Z", "vector": [4, 0]}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["at", "desc"], "limit": 2},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2, 4]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"order_by": ["at", "desc"], "limit": 2},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2, 4]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"order_by": ["id", "desc"], "limit": 2},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [4, 3]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"order_by": ["vector", "ANN", [3, 0]], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [3]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"queries": [{"order_by": ["id", "asc"], "limit": 1}, {"order_by": ["at", "asc"], "limit": 1}]},
+    "expect": {
+     "status": 200,
+     "body": [["results.0.rows.*.id", "equals", [1]], ["results.1.rows.*.id", "equals", [3]]]
+    }
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {
+     "order_by": ["at", "desc"],
+     "filters": ["at", "Lt", {"$datetime": "2024-04-01T00:00:00+00:00"}],
+     "limit": 1000
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [4, 1, 3]]]}
+   }
+  ]
+ },
+ {
+  "id": "Q26",
+  "area": "queries",
+  "title": "rank_by and order_by together -> 422 'duplicate field rank_by'",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {
+      "t": {"type": "string", "full_text_search": true},
+      "title": {"type": "string", "full_text_search": true},
+      "s": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}}
+     },
+     "upsert_rows": [
+      {
+       "id": 1,
+       "vector": [1, 0],
+       "t": "the quick brown fox",
+       "title": "fox",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.1, "d1": 1}
+      },
+      {
+       "id": 2,
+       "vector": [2, 0],
+       "t": "quick jumping fox",
+       "title": "jumping",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.2, "d1": 1}
+      },
+      {
+       "id": 3,
+       "vector": [3, 0],
+       "t": "slow turtle",
+       "title": "turtle",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.3, "d1": 1}
+      },
+      {
+       "id": 4,
+       "vector": [4, 0],
+       "t": "lazy dog",
+       "title": "dog",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.4, "d1": 1}
+      },
+      {
+       "id": 5,
+       "vector": [5, 0],
+       "t": "a fox in a long sentence about many other things",
+       "title": "other",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.5, "d1": 1}
+      },
+      {
+       "id": 6,
+       "vector": [6, 0],
+       "t": "bird",
+       "title": "bird",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.6, "d1": 1}
+      }
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "order_by": ["id", "asc"], "limit": 2},
+    "expect": {"status": 422, "body": [["error", "equals", "duplicate field rank_by"]]}
+   }
+  ]
+ },
+ {
+  "id": "Q28",
+  "also_shows": ["Q29"],
+  "area": "queries",
+  "title": "top_k as alias of limit.total",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {
+      "t": {"type": "string", "full_text_search": true},
+      "title": {"type": "string", "full_text_search": true},
+      "s": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}}
+     },
+     "upsert_rows": [
+      {
+       "id": 1,
+       "vector": [1, 0],
+       "t": "the quick brown fox",
+       "title": "fox",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.1, "d1": 1}
+      },
+      {
+       "id": 2,
+       "vector": [2, 0],
+       "t": "quick jumping fox",
+       "title": "jumping",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.2, "d1": 1}
+      },
+      {
+       "id": 3,
+       "vector": [3, 0],
+       "t": "slow turtle",
+       "title": "turtle",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.3, "d1": 1}
+      },
+      {
+       "id": 4,
+       "vector": [4, 0],
+       "t": "lazy dog",
+       "title": "dog",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.4, "d1": 1}
+      },
+      {
+       "id": 5,
+       "vector": [5, 0],
+       "t": "a fox in a long sentence about many other things",
+       "title": "other",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.5, "d1": 1}
+      },
+      {
+       "id": 6,
+       "vector": [6, 0],
+       "t": "bird",
+       "title": "bird",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.6, "d1": 1}
+      }
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "top_k": 4},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2, 3, 4]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "top_k": 4, "limit": 4},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "top_k"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "top_k": 10000},
+    "expect": {"status": 200, "body": [["rows", "length", 6]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "top_k": 10001},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "10000"]]}
+   }
+  ]
+ },
+ {
+  "id": "Q30",
+  "also_shows": ["Q33", "Q157"],
+  "area": "queries",
+  "title": "offset",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {
+      "t": {"type": "string", "full_text_search": true},
+      "title": {"type": "string", "full_text_search": true},
+      "s": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}}
+     },
+     "upsert_rows": [
+      {
+       "id": 1,
+       "vector": [1, 0],
+       "t": "the quick brown fox",
+       "title": "fox",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.1, "d1": 1}
+      },
+      {
+       "id": 2,
+       "vector": [2, 0],
+       "t": "quick jumping fox",
+       "title": "jumping",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.2, "d1": 1}
+      },
+      {
+       "id": 3,
+       "vector": [3, 0],
+       "t": "slow turtle",
+       "title": "turtle",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.3, "d1": 1}
+      },
+      {
+       "id": 4,
+       "vector": [4, 0],
+       "t": "lazy dog",
+       "title": "dog",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.4, "d1": 1}
+      },
+      {
+       "id": 5,
+       "vector": [5, 0],
+       "t": "a fox in a long sentence about many other things",
+       "title": "other",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.5, "d1": 1}
+      },
+      {
+       "id": 6,
+       "vector": [6, 0],
+       "t": "bird",
+       "title": "bird",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.6, "d1": 1}
+      }
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 2, "offset": 2},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [3, 4]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "ANN", [0, 0]], "limit": 2, "offset": 2},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [3, 4]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "fox"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows", "length", 3]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "fox"], "limit": 1, "offset": 2},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [5]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 5000, "offset": 4999},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 5000, "offset": 5000},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "4999"]]}
+   }
+  ]
+ },
+ {
+  "id": "Q31",
+  "also_shows": ["Q32"],
+  "area": "queries",
+  "title": "offset skips groups in key order",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {
+      "t": {"type": "string", "full_text_search": true},
+      "title": {"type": "string", "full_text_search": true},
+      "s": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}}
+     },
+     "upsert_rows": [
+      {
+       "id": 1,
+       "vector": [1, 0],
+       "t": "the quick brown fox",
+       "title": "fox",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.1, "d1": 1}
+      },
+      {
+       "id": 2,
+       "vector": [2, 0],
+       "t": "quick jumping fox",
+       "title": "jumping",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.2, "d1": 1}
+      },
+      {
+       "id": 3,
+       "vector": [3, 0],
+       "t": "slow turtle",
+       "title": "turtle",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.3, "d1": 1}
+      },
+      {
+       "id": 4,
+       "vector": [4, 0],
+       "t": "lazy dog",
+       "title": "dog",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.4, "d1": 1}
+      },
+      {
+       "id": 5,
+       "vector": [5, 0],
+       "t": "a fox in a long sentence about many other things",
+       "title": "other",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.5, "d1": 1}
+      },
+      {
+       "id": 6,
+       "vector": [6, 0],
+       "t": "bird",
+       "title": "bird",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.6, "d1": 1}
+      }
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"n": ["Count"]}, "group_by": ["c"], "top_k": 1, "offset": 1},
+    "expect": {"status": 200, "body": [["aggregation_groups", "equals", [{"c": "y", "n": 2}]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"n": ["Count"]}, "offset": 1},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "group_by"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"n": ["Count"]}, "group_by": ["c"], "top_k": 2, "offset": 9999},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   }
+  ]
+ },
+ {
+  "id": "Q34",
+  "also_shows": ["Q35"],
+  "area": "queries",
+  "title": "filters",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {
+      "t": {"type": "string", "full_text_search": true},
+      "title": {"type": "string", "full_text_search": true},
+      "s": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}}
+     },
+     "upsert_rows": [
+      {
+       "id": 1,
+       "vector": [1, 0],
+       "t": "the quick brown fox",
+       "title": "fox",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.1, "d1": 1}
+      },
+      {
+       "id": 2,
+       "vector": [2, 0],
+       "t": "quick jumping fox",
+       "title": "jumping",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.2, "d1": 1}
+      },
+      {
+       "id": 3,
+       "vector": [3, 0],
+       "t": "slow turtle",
+       "title": "turtle",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.3, "d1": 1}
+      },
+      {
+       "id": 4,
+       "vector": [4, 0],
+       "t": "lazy dog",
+       "title": "dog",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.4, "d1": 1}
+      },
+      {
+       "id": 5,
+       "vector": [5, 0],
+       "t": "a fox in a long sentence about many other things",
+       "title": "other",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.5, "d1": 1}
+      },
+      {
+       "id": 6,
+       "vector": [6, 0],
+       "t": "bird",
+       "title": "bird",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.6, "d1": 1}
+      }
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "ANN", [0, 0]], "limit": 2, "filters": ["a", "Eq", 0]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [3, 6]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "filters": ["And", [["a", "Eq", 0], ["c", "Eq", "x"], ["id", "Lt", 6]]]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [3]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["nothing", "Eq", 1]},
+    "expect": {
+     "status": 200,
+     "headers": [["x-reef-warnings", "contains", "nothing"]],
+     "body": [["rows.*.id", "equals", []]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "Q17",
+  "area": "queries",
+  "title": "Late interaction query (query type list; private beta)",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {
+      "m": {
+       "type": "[][2]f32",
+       "ann": {"distance_metric": "euclidean_squared", "late_interaction": true}
+      }
+     },
+     "upsert_rows": [{"id": 1, "m": [[1, 0], [0, 1]]}, {"id": 2, "m": [[5, 5]]}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["m", "ANN", [[1.1, 0], [0, 1.3]]], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.0.id", "equals", 1], ["rows.0.$dist", "close", 0.1]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["m", "kNN", [[1.1, 0], [0, 1.3]]], "filters": ["id", "Eq", 1], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]], ["rows.*.$dist", "close", [0.1]]]}
+   }
+  ]
+ },
+ {
+  "id": "Q144",
+  "area": "queries",
+  "title": "Example: filters with datetime and bool",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"at": "datetime"},
+     "upsert_rows": [
+      {"id": 1, "at": "2024-01-01T00:00:00Z", "public": true},
+      {"id": 5, "at": "2024-03-03T00:00:00Z", "public": true},
+      {"id": 6, "at": "2024-03-03T00:00:00Z", "public": false}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {
+     "filters": ["And", [["at", "Gte", {"$datetime": "2024-03-01T00:00:00+00:00"}], ["public", "Eq", true]]],
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "include_attributes": ["at"]
+    },
+    "expect": {
+     "status": 200,
+     "body": [["rows.*.id", "equals", [5]], ["rows.0.at", "matches", "^2024-03-03T00:00:00"]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "Q211",
+  "area": "queries",
+  "title": "Return only the attributes you need",
+  "url": "https://turbopuffer.com/docs/performance",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "filterable": false}},
+     "upsert_rows": [{"id": 1, "t": {"$repeat": ["x", 1000]}}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200, "body": [["billing.billable_logical_bytes_returned", "at_most", 100]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["t"]},
+    "expect": {"status": 200, "body": [["billing.billable_logical_bytes_returned", "at_least", 1000]]}
+   }
+  ]
+ },
+ {
+  "id": "Q151",
+  "also_shows": ["T144"],
+  "area": "queries",
+  "title": "Example: hybrid multi-query (curl and SDK)",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"attr1": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "attr1": "quick fox"},
+      {"id": 2, "vector": [0, 1], "attr1": "lazy dog"},
+      {"id": 3, "vector": [0.5, 0.5], "attr1": "quick dog"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.multi_query",
+    "arguments": {
+     "queries": [
+      {"rank_by": ["vector", "ANN", [1.0, 0.0]], "limit": 1},
+      {"rank_by": ["attr1", "BM25", "quick fox"], "limit": 1}
+     ]
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["results", "length", 2],
+      ["results.0.rows.*.id", "equals", [1]],
+      ["results.1.rows.*.id", "equals", [1]]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "Q154",
+  "also_shows": ["Q112", "Q113", "K48"],
+  "area": "queries",
+  "title": "Example: weighted RRF (curl and SDK)",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"attr1": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "attr1": "quick fox"},
+      {"id": 2, "vector": [0, 1], "attr1": "lazy dog"},
+      {"id": 3, "vector": [0.5, 0.5], "attr1": "quick dog"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.multi_query",
+    "arguments": {
+     "queries": [
+      {"rank_by": ["vector", "ANN", [1.0, 0.0]], "limit": 10},
+      {"rank_by": ["attr1", "BM25", "quick fox"], "limit": 10}
+     ],
+     "rerank_by": ["RRF", {"weights": [2, 1]}]
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["results", "length", 1],
+      ["results.0.rows.*.id", "equals", [1, 3, 2]],
+      ["results.0.rows.0.$dist", "close", 0.04918032786885246],
+      ["results.0.rows.1.$dist", "close", 0.04838709677419355],
+      ["results.0.rows.2.$dist", "close", 0.031746031746031744]
+     ]
+    }
+   },
+   {
+    "sdk": "namespace.multi_query",
+    "arguments": {
+     "queries": [
+      {"rank_by": ["vector", "ANN", [1.0, 0.0]], "limit": 10},
+      {"rank_by": ["attr1", "BM25", "quick fox"], "limit": 10}
+     ],
+     "rerank_by": ["RRF"],
+     "limit": 1
+    },
+    "expect": {"status": 200, "body": [["results.0.rows.*.id", "equals", [1]]]}
+   },
+   {
+    "sdk": "namespace.multi_query",
+    "arguments": {
+     "queries": [
+      {"rank_by": ["vector", "ANN", [1.0, 0.0]], "limit": 10},
+      {"rank_by": ["attr1", "BM25", "quick fox"], "limit": 10}
+     ],
+     "rerank_by": ["RRF"],
+     "limit": 2,
+     "offset": 1
+    },
+    "expect": {"status": 200, "body": [["results.0.rows.*.id", "equals", [3, 2]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "queries": [
+      {"rank_by": ["vector", "ANN", [1.0, 0.0]], "limit": 10},
+      {"rank_by": ["attr1", "BM25", "quick fox"], "limit": 10}
+     ],
+     "limit": 1
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "rerank_by"]]}
+   },
+   {
+    "sdk": "namespace.multi_query",
+    "arguments": {
+     "queries": [
+      {"rank_by": ["vector", "ANN", [1.0, 0.0]], "limit": 10},
+      {"rank_by": ["attr1", "BM25", "quick fox"], "limit": 10}
+     ],
+     "offset": 1
+    },
+    "expect": {"status": 400, "body": [["raised", "equals", "BadRequestError"]]}
+   },
+   {
+    "sdk": "namespace.multi_query",
+    "arguments": {
+     "queries": [
+      {"rank_by": ["id", "asc"], "limit": 1},
+      {"rank_by": ["id", "asc"], "limit": 1},
+      {"rank_by": ["id", "asc"], "limit": 1},
+      {"rank_by": ["id", "asc"], "limit": 1},
+      {"rank_by": ["id", "asc"], "limit": 1},
+      {"rank_by": ["id", "asc"], "limit": 1},
+      {"rank_by": ["id", "asc"], "limit": 1},
+      {"rank_by": ["id", "asc"], "limit": 1},
+      {"rank_by": ["id", "asc"], "limit": 1},
+      {"rank_by": ["id", "asc"], "limit": 1},
+      {"rank_by": ["id", "asc"], "limit": 1},
+      {"rank_by": ["id", "asc"], "limit": 1},
+      {"rank_by": ["id", "asc"], "limit": 1},
+      {"rank_by": ["id", "asc"], "limit": 1},
+      {"rank_by": ["id", "asc"], "limit": 1},
+      {"rank_by": ["id", "asc"], "limit": 1},
+      {"rank_by": ["id", "asc"], "limit": 1}
+     ]
+    },
+    "expect": {"status": 400, "body": [["raised", "equals", "BadRequestError"]]}
+   }
+  ]
+ }
+]

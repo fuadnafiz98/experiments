@@ -1,0 +1,54 @@
+{
+ "abandoned": 1,
+ "alone": [
+  {
+   "status": 200,
+   "ms": 5.65
+  },
+  {
+   "status": 200,
+   "ms": 5.34
+  },
+  {
+   "status": 200,
+   "ms": 5.62
+  },
+  {
+   "status": 200,
+   "ms": 5.41
+  },
+  {
+   "status": 200,
+   "ms": 5.6
+  }
+ ],
+ "after": [
+  {
+   "status": 200,
+   "ms": 24.15,
+   "busy_seconds_after": 2.1
+  },
+  {
+   "status": 200,
+   "ms": 36.28,
+   "busy_seconds_after": 1.8
+  },
+  {
+   "status": 200,
+   "ms": 27.79,
+   "busy_seconds_after": 1.8
+  },
+  {
+   "status": 200,
+   "ms": 28.19,
+   "busy_seconds_after": 2.1
+  },
+  {
+   "status": 200,
+   "ms": 32.65,
+   "busy_seconds_after": 1.8
+  }
+ ],
+ "alone_p50_ms": 5.6,
+ "after_p50_ms": 28.19
+}

@@ -1,0 +1,85 @@
+[
+ {
+  "id": "A5",
+  "area": "service",
+  "title": "Role admin calls every endpoint",
+  "url": "https://turbopuffer.com/docs/api-overview",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"distance_metric": "cosine_distance", "upsert_rows": [{"id": 1, "vector": [1, 0]}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200, "body": [["plan_text", "matches", ".+"]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["approx_row_count", "equals", 1]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces/ns/schema",
+    "expect": {"status": 200, "body": [["id.type", "equals", "uint"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v1/namespaces/ns/schema",
+    "body": {"a": "int"},
+    "expect": {"status": 200, "body": [["a.type", "equals", "int"]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces/ns/hint_cache_warm",
+    "expect": {"status": 202}
+   },
+   {
+    "method": "POST",
+    "path": "/v1/namespaces/ns/_debug/recall",
+    "body": {"num": 1},
+    "expect": {"status": 200, "body": [["avg_recall", "equals", 1.0]]}
+   },
+   {
+    "method": "PATCH",
+    "path": "/v1/namespaces/ns/metadata",
+    "body": {"read_only": false},
+    "expect": {"status": 200, "body": [["schema.id.type", "equals", "uint"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/copy/async",
+    "save": {"token": "token"},
+    "body": {"copy_from_namespace": "ns"},
+    "expect": {"status": 202}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces/copy/operations/${token}",
+    "wait": true,
+    "expect": {"status": 200, "body": [["status", "equals", "finished"]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces",
+    "expect": {"status": 200, "body": [["namespaces.*.id", "equals", ["copy", "ns"]]]}
+   },
+   {
+    "method": "DELETE",
+    "path": "/v2/namespaces/ns",
+    "expect": {"status": 200, "body": [["status", "equals", "OK"]]}
+   }
+  ]
+ }
+]

@@ -1,0 +1,115 @@
+diff -ru -x __pycache__ -N tree/reef/api.py pool/reef/api.py
+--- tree/reef/api.py	2026-12-24 17:53:08.000000000 +0000
++++ pool/reef/api.py	2026-12-24 18:08:21.713377416 +0000
+@@ -571,6 +571,15 @@
+         response.headers.update(getattr(exc, "headers", {}))
+         return response
+ 
++    from .reader_pool import Pool
++    count = int(os.environ.get("REEF_READ_PROCESSES", "0"))
++    pool = Pool(store.path, count) if count else None
++    vectors_here = os.environ.get("VECTORS_IN_PARENT") == "1"
++
++    def is_local(body):
++        rank = body.get("rank_by")
++        return not (vectors_here and isinstance(rank, list) and rank[1:2] in (["ANN"], ["kNN"]))
++
+     health_probe = HealthProbe(store.path)
+     app.state.health_probe = health_probe
+     app.state.query_limit = store.query_limit
+@@ -826,6 +835,29 @@
+         That is a function that calls the reranking model and returns the Response, or, with
+         `repeat`, None when the schema now asks for vectors that `resolved` lacks.
+         """
++        if pool is not None and is_local(body):
++            ready = time.monotonic()
++            answer, size, total, examined, paths, model_stats, updated, unknown = pool.ask(name, body, 30.0)
++            performance = {
++                "server_total_ms": elapsed(start),
++                "query_execution_ms": elapsed(ready),
++                **model_stats,
++                "approx_namespace_size": total,
++                "last_included_write_at": updated,
++                "cache_hit_ratio": 0.0,
++                "cache_temperature": "cold",
++                "exhaustive_search_count": examined,
++            }
++            billing = {
++                "billable_logical_bytes_queried": size,
++                "billable_logical_bytes_returned": len(answer),
++            }
++            accounts = encode({"billing": billing, "performance": performance})
++            for path in paths:
++                metrics.inc("reef_query_plans_total", path=path)
++            return Response(
++                answer[:-1] + b"," + accounts[1:], media_type="application/json", headers={PLAN_HEADER: ",".join(paths)}
++            )
+         unknown = {}
+         unknown_attributes.set(unknown)
+         with interruptible(), store.transaction() as db:
+diff -ru -x __pycache__ -N tree/reef/reader_pool.py pool/reef/reader_pool.py
+--- tree/reef/reader_pool.py	1970-01-01 00:00:00.000000000 +0000
++++ pool/reef/reader_pool.py	2026-12-24 18:35:29.183947125 +0000
+@@ -0,0 +1,50 @@
++"""Prototype for measuring only: reader processes that answer whole queries."""
++import multiprocessing as mp, os, queue, time
++
++def main(path, conn):
++    from .deadline import interruptible, query_deadline, watch
++    from .models import search
++    from .query import unknown_attributes
++    from .source import IndexedSource
++    from .store import Store, encode
++    store = Store(path, read_only=True)
++    if os.environ.get("READER_CACHE") == "1":
++        store.read_only = False  # Lets the vector cache work; nothing here writes.
++    while True:
++        name, body, seconds = conn.recv()
++        try:
++            unknown = {}
++            unknown_attributes.set(unknown)
++            with query_deadline(seconds), interruptible(), store.transaction() as db, watch(db):
++                info = store.info(db, name)
++                source = IndexedSource(store, db, info)
++                result, stats = search(source, body, info["schema"], info["metric"])
++                answer = encode(result)
++                sizes = source.size, source.count, source.examined
++            conn.send((answer, *sizes, [r.path for r in source.plans],
++                       stats, info.get("last_write_at") or info["updated"], unknown))
++        except Exception as exc:
++            conn.send(exc)
++
++class Pool:
++    def __init__(self, path, count):
++        ctx = mp.get_context("spawn")
++        self.free = queue.LifoQueue()
++        self.pids = []
++        for _ in range(count):
++            here, there = ctx.Pipe()
++            process = ctx.Process(target=main, args=(str(path), there), daemon=True)
++            process.start()
++            self.pids.append(process.pid)
++            self.free.put(here)
++
++    def ask(self, name, body, seconds):
++        conn = self.free.get()
++        try:
++            conn.send((name, body, seconds))
++            answer = conn.recv()
++        finally:
++            self.free.put(conn)
++        if isinstance(answer, Exception):
++            raise answer
++        return answer
+diff -ru -x __pycache__ -N tree/reef/store.py pool/reef/store.py
+--- tree/reef/store.py	2026-12-24 17:53:08.000000000 +0000
++++ pool/reef/store.py	2026-12-24 18:36:22.901183304 +0000
+@@ -595,7 +595,7 @@
+             return
+         self.path.parent.mkdir(parents=True, exist_ok=True)
+         if exclusive:
+-            claim_database(self, self.path)
++            pass  # Measuring copy: several idle servers share one database.
+         with suppress(FileExistsError):
+             # SQLite gives its -wal and -shm files the mode of the database.
+             os.close(os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, NEW_DATABASE_MODE))

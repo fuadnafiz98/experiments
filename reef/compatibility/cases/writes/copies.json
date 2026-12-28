@@ -1,0 +1,521 @@
+[
+ {
+  "id": "W72",
+  "also_shows": ["W75", "D18", "D23", "D44", "A342", "D42"],
+  "area": "writes",
+  "title": "copy_from_namespace as a string",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "v": 1}, {"id": 2, "v": 2}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/copy",
+    "body": {"copy_from_namespace": "ns"},
+    "expect": {
+     "status": 200,
+     "body": [["message", "equals", "namespace cloned successfully"], ["rows_affected", "equals", 2]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/two",
+    "body": {"copy_from_namespace": {"source_namespace": "ns"}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/copy",
+    "body": {"delete_by_filter": ["v", "Eq", 1]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/copy/query",
+    "body": {"aggregate_by": {"n": ["Count"]}},
+    "expect": {"status": 200, "body": [["aggregations.n", "equals", 1]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/two/query",
+    "body": {"aggregate_by": {"n": ["Count"]}},
+    "expect": {"status": 200, "body": [["aggregations.n", "equals", 2]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"n": ["Count"]}},
+    "expect": {"status": 200, "body": [["aggregations.n", "equals", 2]]}
+   }
+  ]
+ },
+ {
+  "id": "W73",
+  "also_shows": ["W74", "W90"],
+  "area": "writes",
+  "title": "copy: destination must be empty",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "v": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/copy",
+    "body": {"upsert_rows": [{"id": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/copy",
+    "body": {"copy_from_namespace": "ns"},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "must be empty"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/branch",
+    "body": {"upsert_rows": [{"id": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/branch",
+    "body": {"branch_from_namespace": "ns"},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "must be empty"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/x",
+    "body": {"copy_from_namespace": "ns", "upsert_rows": [{"id": 5}]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "standalone"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/x",
+    "body": {"copy_from_namespace": "ns", "schema": {"a": "int"}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "standalone"]]}
+   }
+  ]
+ },
+ {
+  "id": "W80",
+  "also_shows": ["W81", "V64", "V65", "V90", "D46", "A86"],
+  "area": "writes",
+  "title": "copy: destination inherits sharding",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "sharding": {"num_shards": 8},
+     "upsert_rows": [{"id": 1, "vector": [1, 0]}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/copy",
+    "body": {"copy_from_namespace": "ns"},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/copy/metadata",
+    "expect": {"status": 200, "body": [["sharding.num_shards", "equals", 8]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/less",
+    "body": {"copy_from_namespace": "ns", "sharding": {"num_shards": 2}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/less/metadata",
+    "expect": {"status": 200, "body": [["sharding.num_shards", "equals", 2]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/flat",
+    "body": {"upsert_rows": [{"id": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/more",
+    "body": {"copy_from_namespace": "flat", "sharding": {"num_shards": 4}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/more/metadata",
+    "expect": {"status": 200, "body": [["sharding.num_shards", "equals", 4]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/more/query",
+    "body": {"aggregate_by": {"n": ["Count"]}},
+    "expect": {"status": 200, "body": [["aggregations.n", "equals", 1]]}
+   }
+  ]
+ },
+ {
+  "id": "W79",
+  "also_shows": ["W78", "A175", "A176", "A177", "D45", "A292", "S159"],
+  "area": "writes",
+  "title": "copy: encryption can be overridden (default to CMEK, CMEK to default, other key)",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "encryption_key_names": ["key-1", "key-2"],
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [{"id": 1, "a": "secret"}],
+     "encryption": {"mode": "customer-managed", "key_name": "key-1"}
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/copy",
+    "body": {"copy_from_namespace": "ns"},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/copy/metadata",
+    "expect": {
+     "status": 200,
+     "body": [["encryption", "equals", {"mode": "customer-managed", "key_name": "key-1"}]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/other",
+    "body": {"copy_from_namespace": "ns", "encryption": {"mode": "customer-managed", "key_name": "key-2"}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/other/metadata",
+    "expect": {"status": 200, "body": [["encryption.key_name", "equals", "key-2"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/plain",
+    "body": {"copy_from_namespace": "ns", "encryption": {"mode": "default"}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/plain/metadata",
+    "expect": {"status": 200, "body": [["encryption", "equals", {"mode": "default"}]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/again",
+    "body": {
+     "copy_from_namespace": "plain",
+     "encryption": {"mode": "customer-managed", "key_name": "key-1"}
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/again/metadata",
+    "expect": {"status": 200, "body": [["encryption.key_name", "equals", "key-1"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/again/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["a"]},
+    "expect": {"status": 200, "body": [["rows.0.a", "equals", "secret"]]}
+   }
+  ]
+ },
+ {
+  "id": "A169",
+  "also_shows": ["A164", "A167", "A170", "A178", "A179", "D14", "A335", "A185"],
+  "area": "service",
+  "title": "Key cannot be changed after the first upsert",
+  "url": "https://turbopuffer.com/docs/encryption",
+  "classification": "done",
+  "encryption_key_names": ["key-1", "key-2"],
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1}], "encryption": {"mode": "customer-managed", "key_name": "key-1"}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 2}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 3}], "encryption": {"mode": "customer-managed", "key_name": "key-2"}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["encryption.key_name", "equals", "key-1"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"n": ["Count"]}},
+    "expect": {"status": 200, "body": [["aggregations.n", "equals", 2]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/branch",
+    "body": {"branch_from_namespace": "ns"},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/branch/metadata",
+    "expect": {"status": 200, "body": [["encryption.key_name", "equals", "key-1"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/b2",
+    "body": {"branch_from_namespace": "ns", "encryption": {"mode": "customer-managed", "key_name": "key-2"}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "standalone"]]}
+   }
+  ]
+ },
+ {
+  "id": "W83",
+  "also_shows": ["W84", "W92", "S190", "S191", "S192", "D10", "D11"],
+  "area": "writes",
+  "title": "copy: destination inherits read_only",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "v": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "PATCH",
+    "path": "/v1/namespaces/ns/metadata",
+    "body": {"read_only": true},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/copy",
+    "body": {"copy_from_namespace": "ns"},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/branch",
+    "body": {"branch_from_namespace": "ns"},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/copy/metadata",
+    "expect": {"status": 200, "body": [["read_only", "equals", true]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/branch/metadata",
+    "expect": {"status": 200, "body": [["read_only", "equals", true]]}
+   },
+   {
+    "method": "PATCH",
+    "path": "/v1/namespaces/branch/metadata",
+    "body": {"read_only": false},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/branch",
+    "body": {"upsert_rows": [{"id": 2, "v": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["read_only", "equals", true]]}
+   }
+  ]
+ },
+ {
+  "id": "W87",
+  "also_shows": ["A22", "A24", "A25", "A26", "A27", "A28", "A30", "A257"],
+  "area": "writes",
+  "title": "Asynchronous copy with Prefer: respond-async",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "v": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/copy",
+    "headers": {"Prefer": "respond-async"},
+    "body": {"copy_from_namespace": "ns"},
+    "expect": {
+     "status": 202,
+     "headers": [
+      ["preference-applied", "equals", "respond-async"],
+      ["location", "matches", "^/v1/namespaces/copy/operations/.+"]
+     ]
+    },
+    "save": {"token": "token"}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces/copy/operations/${token}",
+    "expect": {
+     "status": 200,
+     "body": [
+      ["status", "equals", "finished"],
+      ["result.success.status", "equals", "OK"],
+      ["start_time", "absent", false],
+      ["finish_time", "absent", false]
+     ]
+    },
+    "wait": true
+   },
+   {"method": "GET", "path": "/v1/namespaces/ns/operations/${token}", "expect": {"status": 404}},
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/copy/query",
+    "body": {"aggregate_by": {"n": ["Count"]}},
+    "expect": {"status": 200, "body": [["aggregations.n", "equals", 1]]}
+   }
+  ]
+ },
+ {
+  "id": "W88",
+  "also_shows": ["W91", "D1", "D6", "D7", "D15", "D16", "D17", "S172", "V94", "A140", "A141", "A274", "V96"],
+  "area": "writes",
+  "title": "branch_from_namespace",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "v": 1}, {"id": 2, "v": 2}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/branch",
+    "body": {"branch_from_namespace": "ns"},
+    "expect": {"status": 200, "body": [["message", "equals", "namespace branch successful"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/branch",
+    "body": {"upsert_rows": [{"id": 3, "v": 3}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"deletes": [1], "upsert_rows": [{"id": 9, "v": 9}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/grandchild",
+    "body": {"branch_from_namespace": "branch"},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "DELETE",
+    "path": "/v2/namespaces/ns",
+    "expect": {"status": 200, "body": [["status", "equals", "OK"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/branch/query",
+    "body": {"aggregate_by": {"n": ["Count"]}},
+    "expect": {"status": 200, "body": [["aggregations.n", "equals", 3]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/grandchild/query",
+    "body": {"aggregate_by": {"n": ["Count"]}},
+    "expect": {"status": 200, "body": [["aggregations.n", "equals", 3]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/grandchild/metadata",
+    "expect": {"status": 200, "body": [["branching.parent", "equals", "branch"]]}
+   },
+   {"method": "DELETE", "path": "/v2/namespaces/branch", "expect": {"status": 200}},
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/grandchild/query",
+    "body": {"aggregate_by": {"n": ["Count"]}},
+    "expect": {"status": 200, "body": [["aggregations.n", "equals", 3]]}
+   }
+  ]
+ },
+ {
+  "id": "K10",
+  "area": "SDK",
+  "title": "write: branch_from_namespace (string or {source_namespace})",
+  "url": "https://turbopuffer.com/docs/branching",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/b",
+    "body": {"branch_from_namespace": {"source_namespace": "missing"}},
+    "expect": {"status": 404}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "v": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/b",
+    "body": {"branch_from_namespace": {"source_namespace": "ns"}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/b/query",
+    "body": {"aggregate_by": {"n": ["Count"]}},
+    "expect": {"status": 200, "body": [["aggregations.n", "equals", 1]]}
+   }
+  ]
+ }
+]

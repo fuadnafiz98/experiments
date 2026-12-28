@@ -1,0 +1,30 @@
+{
+ "python": {
+  "VmRSS": 11.4,
+  "RssAnon": 5.0
+ },
+ "reef imported": {
+  "VmRSS": 65.4,
+  "RssAnon": 37.7
+ },
+ "database opened": {
+  "VmRSS": 65.9,
+  "RssAnon": 37.7
+ },
+ "after newest_in34": {
+  "VmRSS": 70.2,
+  "RssAnon": 42.1
+ },
+ "after bm25_word": {
+  "VmRSS": 73.3,
+  "RssAnon": 45.0
+ },
+ "after ann_10": {
+  "VmRSS": 123.1,
+  "RssAnon": 94.2
+ },
+ "after word_count_in34": {
+  "VmRSS": 125.8,
+  "RssAnon": 96.9
+ }
+}

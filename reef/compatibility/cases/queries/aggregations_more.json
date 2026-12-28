@@ -1,0 +1,296 @@
+[
+ {
+  "id": "Q85",
+  "area": "queries",
+  "title": "Sum of only nulls is 0",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"a": "int"}, "upsert_rows": [{"id": 1, "a": null, "b": 1}, {"id": 2}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"s": ["Sum", "a"]}},
+    "expect": {"status": 200, "body": [["aggregations.s", "equals", 0]]}
+   }
+  ]
+ },
+ {
+  "id": "Q86",
+  "area": "queries",
+  "title": "ApproxPercentile error bound ln(max/min)/160",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": {"$rows": [5000, {"id": "$n", "a": "$n"}]}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "aggregate_by": {
+      "p1": ["ApproxPercentile", "a", 0.01],
+      "p50": ["ApproxPercentile", "a", 0.5],
+      "p90": ["ApproxPercentile", "a", 0.9],
+      "p99": ["ApproxPercentile", "a", 0.99]
+     }
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["aggregations.p1", "at_least", 47],
+      ["aggregations.p1", "at_most", 53],
+      ["aggregations.p50", "at_least", 2360],
+      ["aggregations.p50", "at_most", 2640],
+      ["aggregations.p90", "at_least", 4260],
+      ["aggregations.p90", "at_most", 4750],
+      ["aggregations.p99", "at_least", 4680],
+      ["aggregations.p99", "at_most", 5000]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "A128",
+  "area": "service",
+  "title": "Max aggregation groups per query 10k",
+  "url": "https://turbopuffer.com/docs/limits",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": {"$rows": [10001, {"id": "$n", "a": "$n"}]}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"n": ["Count"]}, "group_by": ["a"], "limit": 10000},
+    "expect": {"status": 200, "body": [["aggregation_groups", "length", 10000]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"n": ["Count"]}, "group_by": ["a"], "limit": 10001},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "10000"]]}
+   }
+  ]
+ },
+ {
+  "id": "Q242",
+  "area": "queries",
+  "title": "Least and Greatest of datetimes",
+  "url": "https://turbopuffer.com/docs/aggregations",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"a": "datetime", "b": "datetime"},
+     "upsert_rows": [
+      {"id": 1, "a": "2024-01-02T00:00:00Z", "b": "2023-01-02T00:00:00Z"},
+      {"id": 2, "a": "2024-03-04T00:00:00Z", "b": "2025-03-04T00:00:00Z"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "aggregate_by": {
+      "lo": ["Min", ["Least", "a", "b"]],
+      "hi": ["Max", ["Greatest", "a", "b"]],
+      "lo2": ["Max", ["Least", "a", "b"]]
+     }
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["aggregations.lo", "matches", "^2023-01-02T00:00:00"],
+      ["aggregations.hi", "matches", "^2025-03-04T00:00:00"],
+      ["aggregations.lo2", "matches", "^2024-03-04T00:00:00"]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "Q247",
+  "area": "queries",
+  "title": "A number is converted to the type of the other operand",
+  "url": "https://turbopuffer.com/docs/aggregations",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"i": "int", "f": "float"}, "upsert_rows": [{"id": 1, "i": 2, "f": 1.5}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"x": ["Sum", ["Mul", "f", 2]], "y": ["Sum", ["Mul", "i", 100]]}},
+    "expect": {"status": 200, "body": [["aggregations.x", "equals", 3.0], ["aggregations.y", "equals", 200]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"x": ["Sum", ["Mul", "i", 1.5]]}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   }
+  ]
+ },
+ {
+  "id": "Q253",
+  "area": "queries",
+  "title": "Up to 16 operators, attributes and numbers",
+  "url": "https://turbopuffer.com/docs/aggregations",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"i": "int"}, "upsert_rows": [{"id": 1, "i": 2}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "aggregate_by": {
+      "x": [
+       "Sum",
+       [
+        "Cast",
+        "int",
+        ["Add", ["Add", ["Add", ["Add", ["Add", ["Add", ["Add", "i", 1], 1], 1], 1], 1], 1], 1]
+       ]
+      ]
+     }
+    },
+    "expect": {"status": 200, "body": [["aggregations.x", "equals", 9]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "aggregate_by": {
+      "x": [
+       "Sum",
+       [
+        "Add",
+        ["Add", ["Add", ["Add", ["Add", ["Add", ["Add", ["Add", "i", 1], 1], 1], 1], 1], 1], 1],
+        1
+       ]
+      ]
+     }
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "16"]]}
+   }
+  ]
+ },
+ {
+  "id": "K44",
+  "area": "SDK",
+  "title": "aggregate_by, group_by and aggregate expressions",
+  "url": "https://github.com/turbopuffer/turbopuffer-python",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": "datetime"},
+     "upsert_rows": [
+      {"id": 1, "n": 1, "g": "b", "t": "2024-01-01T05:00:00Z"},
+      {"id": 2, "n": 2, "g": "a", "t": "2024-01-02T05:00:00Z"},
+      {"id": 3, "n": 3, "g": "b", "t": "2024-01-03T05:00:00Z"},
+      {"id": 4, "n": 4, "g": "a", "t": "2024-01-04T05:00:00Z"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {
+     "aggregate_by": {
+      "c": ["Count"],
+      "s": ["Sum", "n"],
+      "lo": ["Min", "n"],
+      "hi": ["Max", "n"],
+      "a": ["Avg", "n"],
+      "p": ["ApproxPercentile", "n", 0.5],
+      "d": ["CountDistinct", "g"],
+      "v": ["Distinct", "g"]
+     }
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["aggregations.c", "equals", 4],
+      ["aggregations.s", "equals", 10],
+      ["aggregations.lo", "equals", 1],
+      ["aggregations.hi", "equals", 4],
+      ["aggregations.a", "close", 2.5],
+      ["aggregations.d", "equals", 2],
+      ["aggregations.v", "equals", ["a", "b"]]
+     ]
+    }
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {
+     "aggregate_by": {
+      "s": ["Sum", ["Mul", "n", 2]],
+      "l": ["Sum", ["Least", "n", 2]],
+      "h": ["Max", ["DatePart", "hour", "t"]],
+      "f": ["Sum", ["Cast", "float", "n"]]
+     },
+     "group_by": ["g"],
+     "limit": 5
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["aggregation_groups.*.g", "equals", ["a", "b"]],
+      ["aggregation_groups.*.s", "equals", [12, 8]],
+      ["aggregation_groups.*.l", "equals", [4, 3]],
+      ["aggregation_groups.*.h", "equals", [5, 5]],
+      ["aggregation_groups.*.f", "equals", [6.0, 4.0]]
+     ]
+    }
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {
+     "aggregate_by": {
+      "c0": ["Count"],
+      "c1": ["Count"],
+      "c2": ["Count"],
+      "c3": ["Count"],
+      "c4": ["Count"],
+      "c5": ["Count"],
+      "c6": ["Count"],
+      "c7": ["Count"],
+      "c8": ["Count"]
+     }
+    },
+    "expect": {"status": 400, "body": [["raised", "equals", "BadRequestError"]]}
+   }
+  ]
+ }
+]

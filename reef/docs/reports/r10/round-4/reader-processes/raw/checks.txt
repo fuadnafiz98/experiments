@@ -1,0 +1,16 @@
+39 shapes, different: []
+load average 9.0390625
+200 bytes to a process and back: 0.014 ms
+10000 bytes to a process and back: 0.020 ms
+1000000 bytes to a process and back: 2.296 ms
+start of a reader to its first answer: 241 ms
+start of a reader to its first answer: 246 ms
+start of a reader to its first answer: 252 ms
+4800 of 4800 answers had the write; paths ['bm25-stream', 'count-index', 'ordered-walk', 'vector-exact']
+bytes of vectors a reader keeps: 86400
+log with four waiting readers: 4247752 bytes, after a checkpoint 0
+ConnectionResetError 9.9 ms after SIGKILL
+ConnectionResetError 9.9 ms after SIGKILL
+EOFError 9.9 ms after SIGKILL
+ConnectionResetError 10.0 ms after SIGKILL
+after a write, quick_check: ok

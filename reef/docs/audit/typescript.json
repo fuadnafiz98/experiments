@@ -1,0 +1,770 @@
+{
+  "K66": {
+    "method": "write",
+    "args": [
+      {
+        "upsert_rows": [
+          {
+            "id": 2,
+            "vector": {
+              "0": 0,
+              "1": 1
+            },
+            "tag": "z"
+          },
+          {
+            "id": 1,
+            "vector": [
+              1,
+              0
+            ],
+            "tag": "a"
+          }
+        ],
+        "distance_metric": "cosine_distance"
+      }
+    ],
+    "response": {
+      "status": "OK",
+      "message": "documents committed successfully",
+      "rows_affected": 2,
+      "rows_upserted": 2,
+      "billing": {
+        "billable_logical_bytes_written": 34
+      },
+      "performance": {
+        "lock_wait_ms": 0,
+        "server_total_ms": 14,
+        "client_total_ms": 76.62189899999998,
+        "client_deserialize_ms": 0.07037400000001526,
+        "client_compress_ms": 0,
+        "client_response_ms": 67.136594,
+        "client_body_read_ms": 1.8960079999999948,
+        "client_decompress_ms": 0
+      }
+    }
+  },
+  "K66.columns": {
+    "method": "write",
+    "args": [
+      {
+        "upsert_columns": {
+          "id": [
+            3
+          ],
+          "vector": [
+            {
+              "0": 1,
+              "1": 1
+            }
+          ],
+          "tag": [
+            "b"
+          ]
+        }
+      }
+    ],
+    "response": {
+      "status": "OK",
+      "message": "documents committed successfully",
+      "rows_affected": 1,
+      "rows_upserted": 1,
+      "billing": {
+        "billable_logical_bytes_written": 17
+      },
+      "performance": {
+        "lock_wait_ms": 0,
+        "server_total_ms": 3,
+        "client_total_ms": 12.774357000000009,
+        "client_deserialize_ms": 0.02062999999998283,
+        "client_compress_ms": 0,
+        "client_response_ms": 11.582739000000004,
+        "client_body_read_ms": 0.7020959999999832,
+        "client_decompress_ms": 0
+      }
+    }
+  },
+  "K66.patch": {
+    "method": "write",
+    "args": [
+      {
+        "patch_rows": [
+          {
+            "id": 3,
+            "tag": "y"
+          }
+        ],
+        "patch_condition": [
+          "tag",
+          "Eq",
+          "b"
+        ],
+        "return_affected_ids": true
+      }
+    ],
+    "response": {
+      "status": "OK",
+      "message": "documents committed successfully",
+      "rows_affected": 1,
+      "rows_patched": 1,
+      "patched_ids": [
+        3
+      ],
+      "billing": {
+        "billable_logical_bytes_written": 1,
+        "query": {
+          "billable_logical_bytes_queried": 17,
+          "billable_logical_bytes_returned": 17
+        }
+      },
+      "performance": {
+        "lock_wait_ms": 0,
+        "server_total_ms": 6,
+        "client_total_ms": 18.367083999999977,
+        "client_deserialize_ms": 0.04918200000003026,
+        "client_compress_ms": 0,
+        "client_response_ms": 16.76352799999995,
+        "client_body_read_ms": 0.6353579999999965,
+        "client_decompress_ms": 0
+      }
+    }
+  },
+  "K67": {
+    "method": "query",
+    "args": [
+      {
+        "order_by": [
+          "id",
+          "asc"
+        ],
+        "limit": 3,
+        "include_attributes": [
+          "tag"
+        ]
+      }
+    ],
+    "response": {
+      "rows": [
+        {
+          "id": 1,
+          "tag": "a"
+        },
+        {
+          "id": 2,
+          "tag": "z"
+        },
+        {
+          "id": 3,
+          "tag": "y"
+        }
+      ],
+      "billing": {
+        "billable_logical_bytes_queried": 111,
+        "billable_logical_bytes_returned": 67
+      },
+      "performance": {
+        "server_total_ms": 5,
+        "query_execution_ms": 1,
+        "approx_namespace_size": 3,
+        "last_included_write_at": "2026-12-27T13:30:15.898081Z",
+        "cache_hit_ratio": 0,
+        "cache_temperature": "cold",
+        "exhaustive_search_count": 3,
+        "client_total_ms": 18.340790000000027,
+        "client_deserialize_ms": 0.0387969999999882,
+        "client_compress_ms": 0,
+        "client_response_ms": 16.508977000000016,
+        "client_body_read_ms": 1.169224999999983,
+        "client_decompress_ms": 0
+      }
+    }
+  },
+  "K67.group": {
+    "method": "query",
+    "args": [
+      {
+        "aggregate_by": {
+          "n": [
+            "Count"
+          ]
+        },
+        "group_by": [
+          "tag"
+        ],
+        "limit": 3
+      }
+    ],
+    "response": {
+      "aggregation_groups": [
+        {
+          "tag": "a",
+          "n": 1
+        },
+        {
+          "tag": "y",
+          "n": 1
+        },
+        {
+          "tag": "z",
+          "n": 1
+        }
+      ],
+      "billing": {
+        "billable_logical_bytes_queried": 111,
+        "billable_logical_bytes_returned": 78
+      },
+      "performance": {
+        "server_total_ms": 3,
+        "query_execution_ms": 1,
+        "approx_namespace_size": 3,
+        "last_included_write_at": "2026-12-27T13:30:15.898081Z",
+        "cache_hit_ratio": 0,
+        "cache_temperature": "cold",
+        "exhaustive_search_count": 3,
+        "client_total_ms": 32.92196899999993,
+        "client_deserialize_ms": 0.06164099999989503,
+        "client_compress_ms": 0,
+        "client_response_ms": 24.178323000000034,
+        "client_body_read_ms": 1.203265999999985,
+        "client_decompress_ms": 0
+      }
+    }
+  },
+  "K67.vec": {
+    "method": "query",
+    "args": [
+      {
+        "rank_by": [
+          "vector",
+          "ANN",
+          [
+            1,
+            0
+          ]
+        ],
+        "limit": 3,
+        "vector_encoding": "base64",
+        "include_attributes": [
+          "vector"
+        ]
+      }
+    ],
+    "response": {
+      "rows": [
+        {
+          "id": 1,
+          "vector": "AACAPwAAAAA=",
+          "$dist": 0
+        },
+        {
+          "id": 3,
+          "vector": "AACAPwAAgD8=",
+          "$dist": 0.29289321881345254
+        },
+        {
+          "id": 2,
+          "vector": "AAAAAAAAgD8=",
+          "$dist": 1
+        }
+      ],
+      "billing": {
+        "billable_logical_bytes_queried": 111,
+        "billable_logical_bytes_returned": 161
+      },
+      "performance": {
+        "server_total_ms": 5,
+        "query_execution_ms": 3,
+        "approx_namespace_size": 3,
+        "last_included_write_at": "2026-12-27T13:30:15.898081Z",
+        "cache_hit_ratio": 0,
+        "cache_temperature": "cold",
+        "exhaustive_search_count": 3,
+        "client_total_ms": 17.32432099999994,
+        "client_deserialize_ms": 0.07866599999999835,
+        "client_compress_ms": 0,
+        "client_response_ms": 15.575850999999943,
+        "client_body_read_ms": 0.5035830000000487,
+        "client_decompress_ms": 0
+      }
+    }
+  },
+  "K68": {
+    "method": "multiQuery",
+    "args": [
+      {
+        "queries": [
+          {
+            "order_by": [
+              "id",
+              "asc"
+            ],
+            "limit": 3,
+            "include_attributes": [
+              "tag"
+            ]
+          },
+          {
+            "rank_by": [
+              "vector",
+              "ANN",
+              [
+                0,
+                1
+              ]
+            ],
+            "limit": 3
+          }
+        ]
+      }
+    ],
+    "response": {
+      "results": [
+        {
+          "rows": [
+            {
+              "id": 1,
+              "tag": "a"
+            },
+            {
+              "id": 2,
+              "tag": "z"
+            },
+            {
+              "id": 3,
+              "tag": "y"
+            }
+          ]
+        },
+        {
+          "rows": [
+            {
+              "id": 2,
+              "$dist": 0
+            },
+            {
+              "id": 3,
+              "$dist": 0.29289321881345254
+            },
+            {
+              "id": 1,
+              "$dist": 1
+            }
+          ]
+        }
+      ],
+      "billing": {
+        "billable_logical_bytes_queried": 111,
+        "billable_logical_bytes_returned": 171
+      },
+      "performance": {
+        "server_total_ms": 4,
+        "query_execution_ms": 2,
+        "approx_namespace_size": 3,
+        "last_included_write_at": "2026-12-27T13:30:15.898081Z",
+        "cache_hit_ratio": 0,
+        "cache_temperature": "cold",
+        "exhaustive_search_count": 3,
+        "client_total_ms": 21.329110000000014,
+        "client_deserialize_ms": 0.06356400000004214,
+        "client_compress_ms": 0,
+        "client_response_ms": 16.618308999999954,
+        "client_body_read_ms": 2.6269060000000763,
+        "client_decompress_ms": 0
+      }
+    }
+  },
+  "K68.rrf": {
+    "method": "multiQuery",
+    "args": [
+      {
+        "queries": [
+          {
+            "rank_by": [
+              "vector",
+              "ANN",
+              [
+                1,
+                0
+              ]
+            ],
+            "limit": 3
+          },
+          {
+            "rank_by": [
+              "vector",
+              "ANN",
+              [
+                0,
+                1
+              ]
+            ],
+            "limit": 3
+          }
+        ],
+        "rerank_by": [
+          "RRF",
+          {
+            "weights": [
+              1,
+              2
+            ],
+            "rank_constant": 20
+          }
+        ],
+        "limit": {
+          "total": 2
+        },
+        "offset": 1
+      }
+    ],
+    "response": {
+      "results": [
+        {
+          "rows": [
+            {
+              "id": 3,
+              "$dist": 0.13636363636363635
+            },
+            {
+              "id": 1,
+              "$dist": 0.13457556935817805
+            }
+          ]
+        }
+      ],
+      "billing": {
+        "billable_logical_bytes_queried": 111,
+        "billable_logical_bytes_returned": 98
+      },
+      "performance": {
+        "server_total_ms": 8,
+        "query_execution_ms": 7,
+        "approx_namespace_size": 3,
+        "last_included_write_at": "2026-12-27T13:30:15.898081Z",
+        "cache_hit_ratio": 0,
+        "cache_temperature": "cold",
+        "exhaustive_search_count": 3,
+        "client_total_ms": 24.56503399999997,
+        "client_deserialize_ms": 0.056533000000058564,
+        "client_compress_ms": 0,
+        "client_response_ms": 22.2464829999999,
+        "client_body_read_ms": 0.5174739999999929,
+        "client_decompress_ms": 0
+      }
+    }
+  },
+  "K69": {
+    "method": "explainQuery",
+    "args": [
+      {
+        "order_by": [
+          "id",
+          "asc"
+        ],
+        "limit": 3,
+        "include_attributes": [
+          "tag"
+        ]
+      }
+    ],
+    "response": {
+      "plan_text": "scan (3 documents; reads every one: reading in order does not pay off for this page and filter) -> Exact ranking -> Project"
+    }
+  },
+  "K70": {
+    "method": "recall",
+    "args": [
+      {
+        "num": 1,
+        "top_k": 2,
+        "include_ground_truth": true
+      }
+    ],
+    "response": {
+      "avg_ann_count": 2,
+      "avg_exhaustive_count": 2,
+      "avg_recall": 1,
+      "ground_truth": [
+        {
+          "query_vector": [
+            1,
+            0
+          ],
+          "nearest_neighbors": [
+            {
+              "id": 1,
+              "vector": [
+                1,
+                0
+              ],
+              "$dist": 0
+            },
+            {
+              "id": 3,
+              "vector": [
+                1,
+                1
+              ],
+              "$dist": 0.29289321881345254
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "K71": {
+    "method": "schema",
+    "args": [],
+    "response": {
+      "id": {
+        "type": "uint",
+        "filterable": null,
+        "full_text_search": null
+      },
+      "vector": {
+        "type": "[2]f32",
+        "ann": true,
+        "filterable": null,
+        "full_text_search": null
+      },
+      "tag": {
+        "type": "string",
+        "filterable": true,
+        "full_text_search": null
+      }
+    }
+  },
+  "K72": {
+    "method": "updateSchema",
+    "args": [
+      {
+        "schema": {
+          "z": "uint"
+        }
+      }
+    ],
+    "response": {
+      "id": {
+        "type": "uint",
+        "filterable": null,
+        "full_text_search": null
+      },
+      "vector": {
+        "type": "[2]f32",
+        "ann": true,
+        "filterable": null,
+        "full_text_search": null
+      },
+      "tag": {
+        "type": "string",
+        "filterable": true,
+        "full_text_search": null
+      },
+      "z": {
+        "type": "uint",
+        "filterable": true,
+        "full_text_search": null
+      }
+    }
+  },
+  "K73": {
+    "method": "metadata",
+    "args": [],
+    "response": {
+      "schema": {
+        "id": {
+          "type": "uint"
+        },
+        "vector": {
+          "type": "[2]f32",
+          "ann": {
+            "distance_metric": "cosine_distance"
+          }
+        },
+        "tag": {
+          "type": "string",
+          "filterable": true
+        },
+        "z": {
+          "type": "uint",
+          "filterable": true
+        }
+      },
+      "created_at": "2026-12-27T13:30:15.845628Z",
+      "updated_at": "2026-12-27T13:30:16.147092Z",
+      "index": {
+        "status": "up-to-date"
+      },
+      "encryption": {
+        "mode": "default"
+      },
+      "approx_row_count": 3,
+      "approx_logical_bytes": 111,
+      "last_write_at": "2026-12-27T13:30:15.898081Z"
+    }
+  },
+  "K74": {
+    "method": "updateMetadata",
+    "args": [
+      {
+        "read_only": false,
+        "pinning": null
+      }
+    ],
+    "response": {
+      "schema": {
+        "id": {
+          "type": "uint"
+        },
+        "vector": {
+          "type": "[2]f32",
+          "ann": {
+            "distance_metric": "cosine_distance"
+          }
+        },
+        "tag": {
+          "type": "string",
+          "filterable": true
+        },
+        "z": {
+          "type": "uint",
+          "filterable": true
+        }
+      },
+      "created_at": "2026-12-27T13:30:15.845628Z",
+      "updated_at": "2026-12-27T13:30:16.147092Z",
+      "index": {
+        "status": "up-to-date"
+      },
+      "encryption": {
+        "sse": false
+      },
+      "approx_row_count": 3,
+      "approx_logical_bytes": 111,
+      "last_write_at": "2026-12-27T13:30:15.898081Z"
+    }
+  },
+  "K75": {
+    "method": "hintCacheWarm",
+    "args": [],
+    "response": {
+      "status": "ACCEPTED",
+      "message": "cache warm hint accepted"
+    }
+  },
+  "K76": {
+    "method": "copyFrom",
+    "args": [
+      {
+        "source_namespace": "ts"
+      }
+    ],
+    "response": {
+      "status": "OK",
+      "message": "namespace cloned successfully",
+      "rows_affected": 3,
+      "billing": {
+        "billable_logical_bytes_written": 51
+      }
+    }
+  },
+  "K77": {
+    "method": "branchFrom",
+    "args": [
+      {
+        "source_namespace": "ts"
+      }
+    ],
+    "response": {
+      "status": "OK",
+      "message": "namespace branch successful",
+      "rows_affected": 0,
+      "billing": {
+        "billable_logical_bytes_written": 0
+      },
+      "performance": {
+        "lock_wait_ms": 0,
+        "server_total_ms": 3,
+        "client_total_ms": 7.955298000000084,
+        "client_deserialize_ms": 0.030205000000023574,
+        "client_compress_ms": 0,
+        "client_response_ms": 7.40592700000002,
+        "client_body_read_ms": 0.19139300000006187,
+        "client_decompress_ms": 0
+      }
+    }
+  },
+  "K78": {
+    "method": "startCopyFrom",
+    "args": [
+      {
+        "source_namespace": "ts"
+      }
+    ],
+    "response": {
+      "token": "{redacted}"
+    }
+  },
+  "K79": {
+    "method": "pollCopyFrom",
+    "args": [
+      "{token}"
+    ],
+    "response": {
+      "status": "finished",
+      "start_time": "2026-12-27T13:30:17.249468Z",
+      "result": {
+        "success": {
+          "status": "OK",
+          "message": "namespace cloned successfully",
+          "rows_affected": 3,
+          "billing": {
+            "billable_logical_bytes_written": 51
+          }
+        }
+      },
+      "finish_time": "2026-12-27T13:30:17.290843Z"
+    }
+  },
+  "K65.yes": {
+    "method": "exists",
+    "args": [],
+    "response": true
+  },
+  "K65": {
+    "names": [
+      "ts",
+      "ts-branch",
+      "ts-copy",
+      "ts-start"
+    ]
+  },
+  "K80": {
+    "method": "deleteAll",
+    "args": [],
+    "response": {
+      "status": "OK"
+    }
+  },
+  "K80.404": {
+    "method": "deleteAll",
+    "args": [],
+    "status": 404,
+    "error": {
+      "status": "error",
+      "error": "namespace 'ts' was not found"
+    }
+  },
+  "K65.no": {
+    "method": "exists",
+    "args": [],
+    "response": false
+  },
+  "helpers": {
+    "encoded": "AACAPwAAAAA=",
+    "decoded": [
+      1,
+      0
+    ]
+  }
+}

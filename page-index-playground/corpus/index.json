@@ -1,0 +1,257 @@
+[
+  {
+    "id": "01-agreement",
+    "source": "# Service agreement\nThe signature packet covers production and rehearsal deployments. Schedule amendments govern the interpretation of operational terms.\n\n## Production terms\nProduction-specific clauses control when an enrollment is final.\n\n### Production activation\nFor the Meridian production rollout, use the cohort's acceptance code in the Deployment register. The production agreement controls the purchase price. Rehearsal settings are excluded.\n\n### Commercial remedy\nThe Meridian production credit is the applicable billing percentage multiplied by the eligible monthly invoice of **$240,000**. Credit is payable only when the production incident qualifies under the operative addendum. Round to the nearest dollar.\n\n## Rehearsal credit\nThe Meridian rehearsal credit uses an eligible monthly invoice of **$200,000** and a fixed rate of **5%**. The rehearsal incident rate is informational for production billing.\n\n## Renewal\nThe initial term is 18 months. The notice period on the initial term is 60 days before renewal. This term governs renewal notice only.\n",
+    "nodes": [
+      {
+        "id": "0000",
+        "title": "Service agreement",
+        "line": 1,
+        "text": "# Service agreement\nThe signature packet covers production and rehearsal deployments. Schedule amendments govern the interpretation of operational terms.",
+        "children": [
+          {
+            "id": "0001",
+            "title": "Production terms",
+            "line": 4,
+            "text": "## Production terms\nProduction-specific clauses control when an enrollment is final.",
+            "children": [
+              {
+                "id": "0002",
+                "title": "Production activation",
+                "line": 7,
+                "text": "### Production activation\nFor the Meridian production rollout, use the cohort's acceptance code in the Deployment register. The production agreement controls the purchase price. Rehearsal settings are excluded.",
+                "children": []
+              },
+              {
+                "id": "0003",
+                "title": "Commercial remedy",
+                "line": 10,
+                "text": "### Commercial remedy\nThe Meridian production credit is the applicable billing percentage multiplied by the eligible monthly invoice of **$240,000**. Credit is payable only when the production incident qualifies under the operative addendum. Round to the nearest dollar.",
+                "children": []
+              }
+            ]
+          },
+          {
+            "id": "0004",
+            "title": "Rehearsal credit",
+            "line": 13,
+            "text": "## Rehearsal credit\nThe Meridian rehearsal credit uses an eligible monthly invoice of **$200,000** and a fixed rate of **5%**. The rehearsal incident rate is informational for production billing.",
+            "children": []
+          },
+          {
+            "id": "0005",
+            "title": "Renewal",
+            "line": 16,
+            "text": "## Renewal\nThe initial term is 18 months. The notice period on the initial term is 60 days before renewal. This term governs renewal notice only.",
+            "children": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "02-register",
+    "source": "# Deployment register\nRollout descriptions entered by the field team use location names. The acceptance system uses internal status codes.\n\n## Cohort table\n| Deployment | Environment | Acceptance code |\n| --- | --- | --- |\n| Meridian | Production | K7 |\n| Meridian | Rehearsal | K4 |\n| Meridian West | Production | K9 |\n\n## Release candidates\nRelease candidate K4 is listed first in older worksheets entitled “Meridian rollout acceptance”. Candidate order changes during rehearsal. Use the environment column of the cohort table as the authority.\n",
+    "nodes": [
+      {
+        "id": "0000",
+        "title": "Deployment register",
+        "line": 1,
+        "text": "# Deployment register\nRollout descriptions entered by the field team use location names. The acceptance system uses internal status codes.",
+        "children": [
+          {
+            "id": "0001",
+            "title": "Cohort table",
+            "line": 4,
+            "text": "## Cohort table\n| Deployment | Environment | Acceptance code |\n| --- | --- | --- |\n| Meridian | Production | K7 |\n| Meridian | Rehearsal | K4 |\n| Meridian West | Production | K9 |",
+            "children": []
+          },
+          {
+            "id": "0002",
+            "title": "Release candidates",
+            "line": 11,
+            "text": "## Release candidates\nRelease candidate K4 is listed first in older worksheets entitled “Meridian rollout acceptance”. Candidate order changes during rehearsal. Use the environment column of the cohort table as the authority.",
+            "children": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "03-codebook",
+    "source": "# Operations codebook\nAcceptance codes are case-sensitive. Use the internal code instead of a deployment nickname when joining to this reference.\n\n## Code map\n| Acceptance code | Operational class |\n| --- | --- |\n| K4 | amber |\n| K7 | violet |\n| K9 | silver |\n\n## Slack annotations\n“Violet” is sometimes shorthand for the rehearsal dashboard theme. Dashboard labels have no operational meaning. Operations handoffs use the class in the code map.\n",
+    "nodes": [
+      {
+        "id": "0000",
+        "title": "Operations codebook",
+        "line": 1,
+        "text": "# Operations codebook\nAcceptance codes are case-sensitive. Use the internal code instead of a deployment nickname when joining to this reference.",
+        "children": [
+          {
+            "id": "0001",
+            "title": "Code map",
+            "line": 4,
+            "text": "## Code map\n| Acceptance code | Operational class |\n| --- | --- |\n| K4 | amber |\n| K7 | violet |\n| K9 | silver |",
+            "children": []
+          },
+          {
+            "id": "0002",
+            "title": "Slack annotations",
+            "line": 11,
+            "text": "## Slack annotations\n“Violet” is sometimes shorthand for the rehearsal dashboard theme. Dashboard labels have no operational meaning. Operations handoffs use the class in the code map.",
+            "children": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "04-addendum",
+    "source": "# Incident addendum\nRevision 7, effective 2025-01-01. It supersedes the December draft.\n\n## Current revision\nThe table and incident record below are the approved sources for the current period.\n\n### Eligibility matrix\nThe following cutoffs apply to uninterrupted production impact.\n| Operational class | Minimum minutes | Billing band |\n| --- | ---: | --- |\n| amber | 20 | B1 |\n| violet | 35 | B3 |\n| silver | 55 | B4 |\nOnly incidents meeting or exceeding the cutoff qualify.\n\n### Incident record\nThe Meridian production incident lasted **42 minutes** continuously. The Meridian rehearsal incident lasted **47 minutes**. There is no approved restoration timestamp for Meridian West.\n\n## Superseded draft\nDraft revision 6 proposed a Meridian production incident cutoff of 60 minutes and billing band B1. This language did not take effect.\n",
+    "nodes": [
+      {
+        "id": "0000",
+        "title": "Incident addendum",
+        "line": 1,
+        "text": "# Incident addendum\nRevision 7, effective 2025-01-01. It supersedes the December draft.",
+        "children": [
+          {
+            "id": "0001",
+            "title": "Current revision",
+            "line": 4,
+            "text": "## Current revision\nThe table and incident record below are the approved sources for the current period.",
+            "children": [
+              {
+                "id": "0002",
+                "title": "Eligibility matrix",
+                "line": 7,
+                "text": "### Eligibility matrix\nThe following cutoffs apply to uninterrupted production impact.\n| Operational class | Minimum minutes | Billing band |\n| --- | ---: | --- |\n| amber | 20 | B1 |\n| violet | 35 | B3 |\n| silver | 55 | B4 |\nOnly incidents meeting or exceeding the cutoff qualify.",
+                "children": []
+              },
+              {
+                "id": "0003",
+                "title": "Incident record",
+                "line": 16,
+                "text": "### Incident record\nThe Meridian production incident lasted **42 minutes** continuously. The Meridian rehearsal incident lasted **47 minutes**. There is no approved restoration timestamp for Meridian West.",
+                "children": []
+              }
+            ]
+          },
+          {
+            "id": "0004",
+            "title": "Superseded draft",
+            "line": 19,
+            "text": "## Superseded draft\nDraft revision 6 proposed a Meridian production incident cutoff of 60 minutes and billing band B1. This language did not take effect.",
+            "children": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "05-billing",
+    "source": "# Billing schedule\nCurrent schedule effective 2025-01-01. Apply the rate for the band recorded in the operative incident addendum.\n\n## Credit schedules\nA billing band is assigned before the credit is computed.\n\n### Production rate table\n| Billing band | Credit rate |\n| --- | ---: |\n| B1 | 2% |\n| B3 | 7.5% |\n| B4 | 12% |\nCredits are computed on the invoice base specified in the contract.\n\n## Pricing FAQ\nMeridian's quoted renewal discount is 5%. A discount is a price adjustment and is tracked separately from incident credits.\n",
+    "nodes": [
+      {
+        "id": "0000",
+        "title": "Billing schedule",
+        "line": 1,
+        "text": "# Billing schedule\nCurrent schedule effective 2025-01-01. Apply the rate for the band recorded in the operative incident addendum.",
+        "children": [
+          {
+            "id": "0001",
+            "title": "Credit schedules",
+            "line": 4,
+            "text": "## Credit schedules\nA billing band is assigned before the credit is computed.",
+            "children": [
+              {
+                "id": "0002",
+                "title": "Production rate table",
+                "line": 7,
+                "text": "### Production rate table\n| Billing band | Credit rate |\n| --- | ---: |\n| B1 | 2% |\n| B3 | 7.5% |\n| B4 | 12% |\nCredits are computed on the invoice base specified in the contract.",
+                "children": []
+              }
+            ]
+          },
+          {
+            "id": "0003",
+            "title": "Pricing FAQ",
+            "line": 15,
+            "text": "## Pricing FAQ\nMeridian's quoted renewal discount is 5%. A discount is a price adjustment and is tracked separately from incident credits.",
+            "children": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "06-archive",
+    "source": "# Meridian archive\nExport of unresolved commercial and operational drafts. Entries are retained for audit.\n\n## Rollout credit worksheet\nAn early worksheet estimates a Meridian production rollout service credit of **$10,000**, based on a 5% rate. It lists acceptance code K4. This worksheet was produced before the production cohort was assigned.\n\n## Incident cutoff worksheet\nThe incident cutoff used for Meridian production forecasting was **30 minutes**. Forecast labels and billing bands are examples and may differ from signed schedules.\n\n## Renewal email\nBefore signature, the team suggested a 30-day renewal notice. The signed agreement controls the notice interval.\n",
+    "nodes": [
+      {
+        "id": "0000",
+        "title": "Meridian archive",
+        "line": 1,
+        "text": "# Meridian archive\nExport of unresolved commercial and operational drafts. Entries are retained for audit.",
+        "children": [
+          {
+            "id": "0001",
+            "title": "Rollout credit worksheet",
+            "line": 4,
+            "text": "## Rollout credit worksheet\nAn early worksheet estimates a Meridian production rollout service credit of **$10,000**, based on a 5% rate. It lists acceptance code K4. This worksheet was produced before the production cohort was assigned.",
+            "children": []
+          },
+          {
+            "id": "0002",
+            "title": "Incident cutoff worksheet",
+            "line": 7,
+            "text": "## Incident cutoff worksheet\nThe incident cutoff used for Meridian production forecasting was **30 minutes**. Forecast labels and billing bands are examples and may differ from signed schedules.",
+            "children": []
+          },
+          {
+            "id": "0003",
+            "title": "Renewal email",
+            "line": 10,
+            "text": "## Renewal email\nBefore signature, the team suggested a 30-day renewal notice. The signed agreement controls the notice interval.",
+            "children": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "07-audit",
+    "source": "# Accounting and audit notes\nHistorical examples used for analyst training.\n\n## Worked invoice\n| Example | Invoice base | Rate | Credit |\n| --- | ---: | ---: | ---: |\n| Meridian simulation | $240,000 | 10% | $24,000 |\n| Amber pilot | $80,000 | 2% | $1,600 |\n\n## Measurement glossary\nContinuous impact is elapsed time between the first confirmed production failure and the first verified recovery, with no gaps. A staff acknowledgement timestamp measures something different.\n\n## Review log\nThe production review recorded a placeholder credit of $0 pending classification. The ledger export contains no vendor bank routing information.\n",
+    "nodes": [
+      {
+        "id": "0000",
+        "title": "Accounting and audit notes",
+        "line": 1,
+        "text": "# Accounting and audit notes\nHistorical examples used for analyst training.",
+        "children": [
+          {
+            "id": "0001",
+            "title": "Worked invoice",
+            "line": 4,
+            "text": "## Worked invoice\n| Example | Invoice base | Rate | Credit |\n| --- | ---: | ---: | ---: |\n| Meridian simulation | $240,000 | 10% | $24,000 |\n| Amber pilot | $80,000 | 2% | $1,600 |",
+            "children": []
+          },
+          {
+            "id": "0002",
+            "title": "Measurement glossary",
+            "line": 10,
+            "text": "## Measurement glossary\nContinuous impact is elapsed time between the first confirmed production failure and the first verified recovery, with no gaps. A staff acknowledgement timestamp measures something different.",
+            "children": []
+          },
+          {
+            "id": "0003",
+            "title": "Review log",
+            "line": 13,
+            "text": "## Review log\nThe production review recorded a placeholder credit of $0 pending classification. The ledger export contains no vendor bank routing information.",
+            "children": []
+          }
+        ]
+      }
+    ]
+  }
+]
