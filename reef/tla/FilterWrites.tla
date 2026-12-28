@@ -17,6 +17,8 @@ Merge(row, patch) == [a \in Attributes |-> IF a \in DOMAIN patch THEN patch[a] E
 
 Matched(d, wanted, among) == {i \in among : d[i] # None /\ d[i].n \in wanted}
 
+Candidates(d, wanted) == {seen \in SUBSET Ids : Matched(d, wanted, Ids) \subseteq seen}
+
 Pick(found, partial) ==
     IF Cardinality(found) <= Limit THEN {found}
     ELSE IF partial THEN {some \in SUBSET found : Cardinality(some) = Limit}
@@ -283,6 +285,11 @@ SteadyMatchIsChanged ==
         IN e.req.filtered /\ ~e.o.remaining =>
             /\ \A i \in Ids : always(i, e.req.deleteIf) => i \in e.o.del
             /\ \A i \in Ids : always(i, e.req.patchIf \ e.req.deleteIf) => i \in e.o.pat
+
+CandidatesSuffice ==
+    \A w \in Writers : pc[w] = "started" /\ TwoPhases(w) =>
+        \A wanted \in {req[w].deleteIf, req[w].patchIf} : \A seen \in Candidates(docs, wanted) :
+            Matched(docs, wanted, seen) = Matched(docs, wanted, Ids)
 
 OneHolder ==
     /\ \A w \in Writers : pc[w] = "holding" <=> holder = w

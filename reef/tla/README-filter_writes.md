@@ -9,7 +9,7 @@ A document has two attributes: `n`, which filters and conditions test, and `m`, 
 A writer goes through these steps:
 
 1. `StartWith`: the client sends the request.
-2. `ReadWith` or `RefuseSnapshot` (only `Mode = "snapshot"`, only with a filter): the filters run on the committed state. The writer remembers the revision, the documents found and the whole plan. It also remembers which of the documents to delete match the filter of the patch (`both`). Above the limit the request is refused, or keeps any `Limit` of the documents if it is partial.
+2. `ReadWith` or `RefuseSnapshot` (only `Mode = "snapshot"`, only with a filter): the filters run on the committed state. Which documents are read does not matter: the index may name any set that contains the matches (`Candidates`), and the filter is tested on each of them. The writer remembers the revision, the documents found and the whole plan. It also remembers which of the documents to delete match the filter of the patch (`both`). Above the limit the request is refused, or keeps any `Limit` of the documents if it is partial.
 3. `Enqueue`, then `Acquire`: writers get the lock in order of arrival. `GiveUp` is a writer that waited too long.
 4. `CommitPlan` stores the plan of step 2 if the revision is still the same. `CommitAgain` applies the request again, to the documents found in step 2 that still match; a document of `both` that no longer matches the filter to delete by is patched. If that makes more documents to patch than the limit, a partial request answers that rows remain, and `RefuseAgain` refuses any other. `CommitLocked` and `RefuseLocked` evaluate a request that has no first phase. `Abort` is a write that fails under the lock.
 5. `Acknowledge`: the client gets the answer.
@@ -28,6 +28,7 @@ A writer goes through these steps:
 | `NoLostWrite` | Each attribute of each document has the value that the last committed request setting it gave it, or its first value. No plan made from an older state overwrites another write. |
 | `AnswerIsTrue` | An acknowledged write is committed exactly once. A refused or failed one is not in the database. |
 | `PlanOnlyIfUnchanged` | A plan is stored without a second look only if the documents are those that it was made from. |
+| `CandidatesSuffice` | The filter finds the same documents whether the first phase reads all of them or only candidates from the index, as long as these include every match in the state that it reads. |
 | `OneHolder` | One writer at a time has the lock, and nobody waits twice. |
 | `Serialisable` (locked) | Some order of the finished requests, run one after another, gives the same answers, the same refusals at the limit and the same documents. |
 | `SerialInCommitOrder` (locked) | The order of the commits is such an order. |
@@ -73,6 +74,6 @@ Hooks around the real methods record what each phase selected, whether the plan 
 * SQLite: a read transaction sees one committed state, a write transaction is applied completely or not at all, and only one runs at a time. The replay would notice a failure of these in the recorded runs; the specification takes them for granted. Durability after a crash is a separate subject.
 * The queue: the replay puts each writer into the queue just before it gets the lock. The order of arrival in the real queue is not recorded. Writers of another process, which SQLite does not serve in order, are not modelled.
 * The revision: the specification raises it with every commit that stores or deletes a document. A change of the schema, the index identity and the lifetime of a deleted and recreated namespace also belong to the real stamp and are not modelled.
-* The evaluation of filters: a filter is the set of numbers that satisfy it. The script writes it with `In`, `NotIn`, `Not`, `Or`, `Eq`, `Lt` and `Gte`; other operators, null values and arrays are left to the filter tests.
+* The evaluation of filters: a filter is the set of numbers that satisfy it. The script writes it with `In`, `NotIn`, `Not`, `Or`, `Eq`, `Lt` and `Gte`; other operators, null values and arrays are left to the filter tests. That the index names every match is `proofs/ReadPaths.lean`; `tests/test_filter_write_index.py` compares filter writes with and without the index.
 * Embedding and its retries, write backpressure, copies and branches, dropped attributes, encrypted namespaces, sharding, billing, vectors, the index entries of the documents, and the HTTP layer.
 * TLC checks the bounded configurations above, not every number of writers and documents.

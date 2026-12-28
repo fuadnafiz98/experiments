@@ -82,9 +82,9 @@ def pinned(client, monkeypatch):
     decoded = []
     scan = Store.scan
 
-    def counted(self, db, name, partition=None):
+    def counted(self, db, name, *options):
         decoded.append(name)
-        return scan(self, db, name, partition)
+        return scan(self, db, name, *options)
 
     monkeypatch.setattr(Store, "scan", counted)
     rows = [{"id": i, "n": i % 7, "text": f"message {i}", "vector": [i, 1]} for i in range(40)]

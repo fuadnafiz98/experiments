@@ -14,7 +14,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import NamedTuple
 
-from . import bodies
+from . import bodies, builder
 from .backup import exit_on_sigterm
 from .config import db_path
 from .layout import Codec, KeyUnavailable, read_layout
@@ -68,7 +68,8 @@ def _batch(db, wanted, cursor, rows):
 def _changes(store, db, wanted, batch, unreadable):
     """The _Changes of a batch, read in the same transaction; adds names to `unreadable`.
 
-    A branch has the documents of its parent under the same keys, key name and salt.
+    A branch has the documents of its parent under the same keys, key name and salt. Documents that
+    only a deleted namespace has are left as they are, because they are being removed.
     """
     namespaces, changes = {}, []
 
@@ -82,8 +83,14 @@ def _changes(store, db, wanted, batch, unreadable):
         return namespaces[name]
 
     for pid, body in batch:
-        owner = db.execute("SELECT name,key FROM docs WHERE pid=? ORDER BY name LIMIT 1", (pid,))
-        name, key = owner.fetchone()
+        owner = db.execute(
+            """SELECT docs.name,key FROM docs JOIN namespaces USING(name)
+            WHERE pid=? ORDER BY docs.name LIMIT 1""",
+            (pid,),
+        ).fetchone()
+        if owner is None:
+            continue
+        name, key = owner
         codec, vectors = namespace(name)
         if codec is None:
             unreadable.add(name)
@@ -131,7 +138,8 @@ def _store(db, changes):
 def rewrite(store, wanted, stop=None, report=None):
     """Convert every document to the `wanted` format as far as possible; return the Outcome.
 
-    `stop` is an optional threading.Event checked between two steps. `report` is called with the
+    Format 1 is noted in the file for earlier releases once no document has another, so deleted
+    namespaces are removed first. `stop` is an optional threading.Event checked between two steps. `report` is called with the
     number of documents converted so far.
     """
     converted = kept = cursor = 0
@@ -142,6 +150,8 @@ def rewrite(store, wanted, stop=None, report=None):
             changes = _changes(store, db, wanted, batch, unreadable)
         if not batch:
             if wanted == bodies.JSON_FORMAT:
+                for name in builder.dropped(store):
+                    builder.finish_drop(store, name, stop)
                 _unmark(store)
             return Outcome(converted, kept, frozenset(unreadable), True)
         kept += len(batch) - len(changes)

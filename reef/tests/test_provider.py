@@ -292,7 +292,7 @@ def test_a_passing_failure_may_be_retried_by_the_client(api, stand_in):
     stand_in.script = [500] * 3
     response = upsert(api, "a", "one")
     assert response.status_code == 502 and "x-should-retry" not in response.headers
-    assert response.json()["error"].startswith("Model request failed")
+    assert "Model request failed" in response.json()["error"]
 
 
 def test_a_body_that_never_comes_does_not_delay_the_refusal(stand_in, monkeypatch):

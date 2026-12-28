@@ -11,7 +11,14 @@ from reef import query as query_module
 from reef.api import create_app
 from reef.query import query
 from reef.source import IndexedSource
-from reef.store import Store, encode
+from reef.store import Store
+from reef.writes import logical_size
+
+
+def logical_bytes(rows):
+    """The logical size of documents that hold only text and integers."""
+    kinds = {str: "string", int: "int"}
+    return sum(logical_size(row, {key: kinds[type(row[key])] for key in row}) for row in rows)
 
 
 def test_count_uses_stored_bytes_without_document_decode(client, monkeypatch):
@@ -30,7 +37,7 @@ def test_count_uses_stored_bytes_without_document_decode(client, monkeypatch):
     result = response.json()
     assert result["aggregations"] == scan["aggregations"] == {"n": 2, "all": 2}
     assert result["billing"] == scan["billing"]
-    assert result["billing"]["billable_logical_bytes_queried"] == sum(len(encode(r)) for r in rows)
+    assert result["billing"]["billable_logical_bytes_queried"] == logical_bytes(rows)
     assert result["performance"]["exhaustive_search_count"] == 2
     assert client.post(url, json={"deletes": [1, 2]}).status_code == 200
     empty = client.post(url + "/query", json=aggregate).json()
@@ -87,7 +94,7 @@ def test_count_reads_only_its_own_namespace(client, monkeypatch):
         assert client.post(f"/v2/namespaces/{name}", json={"upsert_rows": rows}).is_success
     assert client.post("/v2/namespaces/empty", json={"deletes": [9]}).is_success
     for name, rows in (("small", small), ("large", large), ("empty", [])):
-        size = sum(len(encode(row)) for row in rows)
+        size = logical_bytes(rows)
         indexed, exhaustive = answers(client, f"/v2/namespaces/{name}", COUNT, monkeypatch)
         assert indexed == exhaustive == (200, {"n": len(rows)}, size, len(rows)), name
         metadata = client.get(f"/v2/namespaces/{name}/metadata").json()
@@ -103,7 +110,7 @@ def test_encrypted_count_is_billed_by_plaintext(tmp_path, monkeypatch):
     body = {"encryption": {"mode": "customer-managed", "key_name": "k"}, "upsert_rows": rows}
     with TestClient(create_app(tmp_path / "x.db", "k"), headers={"Authorization": "Bearer k"}) as client:
         assert client.post("/v2/namespaces/sealed", json=body).is_success
-        size = sum(len(encode(row)) for row in rows)
+        size = logical_bytes(rows)
         for body in (COUNT, {**COUNT, "filters": ["id", "Gte", 0]}):
             indexed, exhaustive = answers(client, "/v2/namespaces/sealed", body, monkeypatch)
             assert indexed == exhaustive == (200, {"n": 3}, size, 3), body
@@ -174,7 +181,7 @@ def test_counts_on_an_encrypted_copy_beside_its_indexed_source(tmp_path, monkeyp
     keys.write_text(json.dumps({"k": base64.b64encode(bytes(32)).decode()}))
     monkeypatch.setenv("REEF_KEYS_FILE", str(keys))
     rows = [{"id": key, "w": key % 3, "tag": "red" if key % 4 else "blue"} for key in range(1, 25)]
-    size = sum(len(encode(row)) for row in rows)
+    size = logical_bytes(rows)
     with TestClient(create_app(tmp_path / "x.db", "k"), headers={"Authorization": "Bearer k"}) as client:
         assert client.post("/v2/namespaces/plain", json={"upsert_rows": rows}).is_success
         encryption = {"mode": "customer-managed", "key_name": "k"}
@@ -204,7 +211,7 @@ def test_count_on_pinned_and_unindexed_namespaces(client, monkeypatch):
     url = "/v2/namespaces/pinned"
     rows = [{"id": key, "tag": "t" * key} for key in range(1, 8)]
     assert client.post(url, json={"upsert_rows": rows}).is_success
-    size = sum(len(encode(row)) for row in rows)
+    size = logical_bytes(rows)
     expected = (200, {"n": 7}, size, 7)
     assert answers(client, url, COUNT, monkeypatch) == [expected, expected]
     meta = "/v1/namespaces/pinned/metadata"

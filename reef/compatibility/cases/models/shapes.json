@@ -1,7 +1,83 @@
 [
  {
+  "id": "D57",
+  "area": "models and copies",
+  "title": "embed.dims, with a provider that always returns its full size",
+  "url": "https://turbopuffer.com/docs/embedding",
+  "classification": "done",
+  "environment": {"REEF_EMBED_MODELS": "{\"qwen/qwen3-embedding-8b\": {\"truncate\": true}}"},
+  "model_endpoint": {"length": 4096},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {
+      "text": {
+       "type": "string",
+       "embed": {"model": "qwen/qwen3-embedding-8b", "dims": 512, "attribute": "vector"}
+      }
+     },
+     "upsert_rows": [{"id": 1, "text": "abc"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 1, "include_attributes": ["vector"]},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.0.vector", "length", 512],
+      ["rows.0.vector.0", "close", 0.7071],
+      ["rows.0.vector.1", "close", 0.7071],
+      ["rows.0.vector.2", "close", 0.0]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "D67",
+  "area": "models and copies",
+  "title": "Query-only embedding, with a provider that always returns its full size",
+  "url": "https://turbopuffer.com/docs/embedding",
+  "classification": "done",
+  "environment": {"REEF_EMBED_MODELS": "{\"qwen/qwen3-embedding-8b\": {\"truncate\": true}}"},
+  "model_endpoint": {"length": 4096},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": {"$repeat": [[1], 1536]}},
+      {"id": 2, "vector": {"$repeat": [[1, -1], 768]}}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["vector", "ANN", ["Embed", "abc", {"model": "qwen/qwen3-embedding-8b"}]],
+     "limit": 2
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+   },
+   {
+    "model_requests": true,
+    "expect": {"status": 200, "body": [["", "length", 1], ["0.dimensions", "equals", 1536]]}
+   }
+  ]
+ },
+ {
   "id": "S95",
-  "also_shows": ["S97", "S98", "S99", "D57"],
+  "also_shows": ["S97", "S98", "S99"],
   "area": "schema and namespaces",
   "title": "embed.attribute required when enabling on an existing attribute",
   "url": "https://turbopuffer.com/docs/schema",

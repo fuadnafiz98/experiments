@@ -7,7 +7,7 @@ import sqlite3
 import pytest
 from conftest import add_doubled_postings, verified, write
 
-from reef import attributes, index, index_meta, ordered
+from reef import attributes, bodies, index, index_meta, ordered
 from reef import source as source_module
 from reef.config import index_settings
 from reef.filters import compile_filter
@@ -449,7 +449,10 @@ def test_sizes_stay_exact_when_another_build_writes(store):
         store.insert(db, "ns", codec, 999, encode({"id": 999, "full": 1}))
         assert not index.valid(db, store.info(db, "ns"))
     with store.transaction() as db:
-        assert source_module.payload_totals(db, "ns")[:] == index_meta.measured_totals(db, "ns")[:]
+        tracked = db.execute("SELECT docs,bytes FROM namespace_sizes").fetchone()
+        assert tuple(tracked) == tuple(index_meta.measured_totals(db, "ns"))
+        logical = f"SELECT count(*),sum({bodies.LOGICAL}) FROM docs"
+        assert tuple(source_module.payload_totals(db, "ns")) == tuple(db.execute(logical).fetchone())
         assert db.execute("SELECT count(*) FROM namespace_sizes").fetchone()[0] == 1
 
 

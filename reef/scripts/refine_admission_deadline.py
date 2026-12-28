@@ -30,7 +30,7 @@ from typing import NamedTuple
 from unittest import mock
 
 from reef import api, deadline
-from reef.admission import LIMIT, QueryBusy, QueryGate, QueryLimit
+from reef.admission import LIMIT, RECENT_SECONDS, QueryBusy, QueryGate, QueryLimit
 
 SPECIFICATION = Path(__file__).parents[1] / "tla" / "QueryAdmission.tla"
 TIMEOUT_SECONDS = 600
@@ -39,8 +39,18 @@ KEY = "test-key"
 HOLDING_GATE = {"gated", "lined", "admitted", "working", "exec", "gate"}
 HOLDING_EXECUTING = {"admitted", "working", "exec"}
 ACTIONS = {
-    *("TakeTicket", "Arrive", "LookAtGate", "GiveUpAtGate", "LookAtLimit", "GiveUpAtLimit", "Begin"),
-    *("Finish", "FreeExecuting", "FreeGate", "FreeTicket", "ClientLeaves", "TimeRunsOut"),
+    *(
+        "TakeTicket",
+        "Warn",
+        "Arrive",
+        "LookAtGate",
+        "GiveUpAtGate",
+        "LookAtLimit",
+        "StartLate",
+        "GiveUpAtLimit",
+        "Begin",
+    ),
+    *("Finish", "FreeExecuting", "FreeGate", "FreeTicket", "ClientLeaves", "TimeRunsOut", "Forget"),
 }
 
 
@@ -49,6 +59,7 @@ class Setting(NamedTuple):
 
     weights: tuple
     names: tuple
+    owners: tuple
     pinned: frozenset
     limit: int
     executing: int
@@ -59,7 +70,7 @@ class Setting(NamedTuple):
 
 
 class State(NamedTuple):
-    """The variables of the specification, with namespaces as positions in the sorted names."""
+    """The variables of the specification, with namespaces and owners as positions in the sorted names."""
 
     phase: tuple
     outcome: tuple
@@ -70,6 +81,10 @@ class State(NamedTuple):
     running: int
     tickets: int
     asleep: frozenset
+    line: tuple
+    owners: tuple
+    taken_by: tuple
+    lately: frozenset
 
 
 def put(values, position, value):
@@ -83,6 +98,8 @@ class Model:
         self.setting = setting
         self.names = sorted(set(setting.names))
         self.place = [self.names.index(name) for name in setting.names]
+        self.owner_names = sorted(set(setting.owners))
+        self.owner = [self.owner_names.index(name) for name in setting.owners]
 
     def initial(self):
         count, names = len(self.setting.weights), len(self.names)
@@ -96,6 +113,10 @@ class Model:
             (0,) * names,
             0,
             0,
+            frozenset(),
+            ((),) * len(self.owner_names),
+            (),
+            (None,) * count,
             frozenset(),
         )
 
@@ -120,6 +141,53 @@ class Model:
         n = self.place[q]
         return {"active": put(s.active, n, s.active[n] + sign * self.setting.weights[q])}
 
+    def not_running(self, s, q):
+        """Whether a query holds a ticket that another owner may take."""
+        phase = s.phase[q]
+        return s.taken_by[q] is None and phase not in HOLDING_EXECUTING and phase not in ("new", "done")
+
+    def held(self, s):
+        """Return the number of tickets of each owner."""
+        held = [0] * len(self.owner_names)
+        for q, phase in enumerate(s.phase):
+            held[self.owner[q]] += phase not in ("new", "done") and s.taken_by[q] is None
+        return held
+
+    def runs(self, s):
+        """Return the number of running queries of each owner."""
+        runs = [0] * len(self.owner_names)
+        for q, phase in enumerate(s.phase):
+            runs[self.owner[q]] += phase in HOLDING_EXECUTING
+        return runs
+
+    def losers(self, s, q):
+        """Return the queries whose ticket a query may take when all tickets are taken."""
+        held = self.held(s)
+        able = [p for p in range(len(s.phase)) if self.not_running(s, p)]
+        most = max((held[self.owner[p]] for p in able), default=0)
+        if most <= held[self.owner[q]] + 1:
+            return []
+        return [p for p in able if held[self.owner[p]] == most]
+
+    def next_of(self, line, owners, runs, lately):
+        """Return the query in line that may start now, or None."""
+        executing = self.setting.executing
+        if sum(runs) >= executing:
+            return None
+
+        def most(o):
+            return executing if len(owners) == 1 and lately <= {o} else max(1, executing // 4)
+
+        ready = [o for o in owners if line[o] and runs[o] < most(o)]
+        return line[min(ready, key=lambda o: runs[o])][0] if ready else None
+
+    def is_next(self, s, q):
+        return self.next_of(s.line, s.owners, self.runs(s), s.lately) == q
+
+    def out_of_line(self, s, q):
+        o = self.owner[q]
+        return put(s.line, o, tuple(p for p in s.line[o] if p != q))
+
     def steps(self, s, q):
         """Yield the steps that the thread of a query can take: pairs of an action and the next state."""
         c, phase = self.setting, s.phase[q]
@@ -131,11 +199,27 @@ class Model:
             return action, s._replace(phase=put(s.phase, q, phase), **changes)
 
         stopped = "cancelled" if s.gone[q] else "expired" if s.expired[q] else None
+        lost, o = s.taken_by[q] is not None, self.owner[q]
         if phase == "new":
+            owners = s.owners if o in s.owners else (*s.owners, o)
             if s.tickets < c.executing + c.places:
-                yield to("TakeTicket", "ticketed", tickets=s.tickets + 1)
+                yield to("TakeTicket", "ticketed", tickets=s.tickets + 1, owners=owners)
+            elif losers := self.losers(s, q):
+                for p in losers:
+                    yield to(
+                        "TakeTicket",
+                        "warning",
+                        owners=owners,
+                        line=self.out_of_line(s, p),
+                        taken_by=put(s.taken_by, p, q),
+                        asleep=self.awake(s, "lined"),
+                    )
             else:
                 yield to("TakeTicket", "done", "refused")
+        elif phase == "warning":
+            yield to("Warn", "ticketed", asleep=self.awake(s, "queued"))
+            if not any(s.phase[p] == "queued" and by == q for p, by in enumerate(s.taken_by)):
+                yield to("Warn", "ticketed")
         elif phase == "ticketed":
             n = self.place[q]
             if not 1 <= c.weights[q] <= c.limit:
@@ -144,7 +228,7 @@ class Model:
                 yield to("Arrive", "gated")
             elif not s.queue[n] and self.fits(s, q):
                 yield to("Arrive", "gated", **self.charge(s, q, 1))
-            elif c.patience == "none":
+            elif c.patience == "none" or lost:
                 yield to("Arrive", "ticket", "refused")
             else:
                 queue = put(s.queue, n, (*s.queue[n], q))
@@ -152,20 +236,41 @@ class Model:
         elif phase == "queued":
             turn = self.turn(s, q)
             if q not in s.asleep:
-                if turn:
+                if lost:
+                    yield to("LookAtGate", "ticket", "refused", **self.leave_queue(s, q))
+                elif turn:
                     yield to("LookAtGate", "gated", **self.charge(s, q, 1), **self.leave_queue(s, q))
                 else:
                     yield "LookAtGate", s._replace(asleep=s.asleep | {q})
-            if c.patience == "limited" and not turn:
+            if c.patience == "limited" and (lost or not turn):
                 yield to("GiveUpAtGate", "ticket", "refused", **self.leave_queue(s, q))
         elif phase in ("gated", "lined"):
-            if phase == "gated" or q not in s.asleep:
-                if s.running < c.executing:
-                    yield to("LookAtLimit", "admitted", running=s.running + 1)
+            joined = put(s.line, o, (*s.line[o], q)) if phase == "gated" and not lost else s.line
+            runs, limited = self.runs(s), c.patience != "unlimited"
+            following = self.next_of(joined, s.owners, runs, s.lately)
+            by_clock = following == q and (limited or runs[o] >= max(1, c.executing // 4))
+
+            def admitted(action):
+                line = put(joined, o, tuple(p for p in joined[o] if p != q))
+                owners = (*(p for p in s.owners if p != o), o)
+                more = self.next_of(line, owners, put(tuple(runs), o, runs[o] + 1), s.lately) is not None
+                asleep = self.awake(s, "lined") if more else s.asleep - {q}
+                changes = {"running": s.running + 1, "line": line, "owners": owners, "asleep": asleep}
+                return to(action, "admitted", **changes)
+
+            if phase == "gated" or q not in s.asleep or by_clock:
+                if lost:
+                    yield to("LookAtLimit", after_gate, "refused")
+                elif following == q:
+                    yield admitted("LookAtLimit")
                 else:
-                    yield to("LookAtLimit", "lined", asleep=s.asleep | {q})
-            if phase == "lined" and c.patience != "unlimited" and s.running >= c.executing:
-                yield to("GiveUpAtLimit", after_gate, "refused", asleep=s.asleep - {q})
+                    yield to("LookAtLimit", "lined", line=joined, asleep=s.asleep | {q})
+            if limited and not lost and following != q:
+                if s.running + (following is not None) < c.executing:
+                    yield admitted("StartLate")
+                else:
+                    line = self.out_of_line(s, q)
+                    yield to("GiveUpAtLimit", after_gate, "refused", line=line, asleep=s.asleep - {q})
         elif phase == "admitted":
             yield to("Begin", "exec", stopped) if stopped else to("Begin", "working")
         elif phase == "working":
@@ -176,7 +281,14 @@ class Model:
         elif phase == "gate":
             yield to("FreeGate", "ticket", **self.charge(s, q, -1), asleep=self.awake(s, "queued"))
         elif phase == "ticket":
-            yield to("FreeTicket", "done", tickets=s.tickets - 1)
+            if lost:
+                yield to("FreeTicket", "done")
+            elif self.held(s)[o] > 1:
+                yield to("FreeTicket", "done", tickets=s.tickets - 1)
+            else:
+                owners = tuple(p for p in s.owners if p != o)
+                lately = s.lately | {o}
+                yield to("FreeTicket", "done", tickets=s.tickets - 1, owners=owners, lately=lately)
 
     def client_leaves(self, s, q):
         if s.phase[q] != "done" and not s.gone[q]:
@@ -186,7 +298,14 @@ class Model:
         if s.phase[q] != "done" and not s.expired[q]:
             yield "TimeRunsOut", s._replace(expired=put(s.expired, q, True))
 
+    def forget(self, s, o):
+        """Yield the step after which an owner without a query no longer counts as present."""
+        if o in s.lately:
+            yield "Forget", s._replace(lately=s.lately - {o})
+
     def every_step(self, s):
+        for o in range(len(self.owner_names)):
+            yield from self.forget(s, o)
         for q in range(len(self.setting.weights)):
             yield from self.steps(s, q)
             if q in self.setting.may_leave:
@@ -202,7 +321,7 @@ class Model:
             if s.phase[q] in HOLDING_GATE and q not in c.pinned:
                 charged[self.place[q]] += c.weights[q]
         running = sum(phase in HOLDING_EXECUTING for phase in s.phase)
-        tickets = sum(phase not in ("new", "done") for phase in s.phase)
+        tickets = sum(self.held(s))
         if max(charged) > c.limit:
             yield "WeightsWithinLimit"
         if running > c.executing:
@@ -212,19 +331,28 @@ class Model:
         if (tuple(charged), running, tickets) != (s.active, s.running, s.tickets):
             yield "EverySlotAccountedFor"
         for q in s.asleep:
-            if self.turn(s, q) if s.phase[q] == "queued" else s.running < c.executing:
+            if s.taken_by[q] is not None:
+                missed = s.phase[q] == "lined" or s.phase[s.taken_by[q]] != "warning"
+            elif s.phase[q] == "queued":
+                missed = self.turn(s, q)
+            else:
+                share = max(1, c.executing // 4)
+                missed = self.is_next(s, q) and self.runs(s)[self.owner[q]] < share
+            if missed:
                 yield "NoLostWakeUp"
 
 
 def small_settings():
     """Yield configurations that reach every action and whose state graphs are small."""
-    everyone = frozenset(range(3))
-    for patience, pinned in product(("none", "limited", "unlimited"), (frozenset(), frozenset({1}))):
-        yield Setting(
-            (2, 3, 1), ("a", "a", "a"), pinned, 3, 1, 2, patience, frozenset({1}), frozenset({1})
-        )
-    yield Setting((3, 4, 1), ("b", "a", "b"), frozenset(), 3, 2, 0, "limited", everyone, frozenset({0}))
-    yield Setting((3, 2, 2), ("a", "a", "a"), frozenset(), 3, 2, 1, "limited", frozenset({0}), everyone)
+    everyone, nobody, second = frozenset(range(3)), frozenset(), frozenset({1})
+    alone, mixed, loud = ("a", "a", "a"), ("b", "a", "b"), ("a", "a", "b")
+    for patience, pinned in product(("none", "limited", "unlimited"), (nobody, second)):
+        yield Setting((2, 3, 1), alone, alone, pinned, 3, 1, 2, patience, second, second)
+    yield Setting((3, 4, 1), mixed, mixed, nobody, 3, 2, 0, "limited", everyone, frozenset({0}))
+    yield Setting((3, 2, 2), alone, alone, nobody, 3, 2, 1, "limited", frozenset({0}), everyone)
+    for weights, owners in product(((3, 3, 1), (1, 1, 1)), (loud, mixed)):
+        yield Setting(weights, loud, owners, nobody, 3, 1, 1, "limited", second, nobody)
+    yield Setting((1, 1, 1), loud, loud, nobody, 3, 2, 0, "limited", nobody, second)
 
 
 def configuration(setting):
@@ -234,11 +362,13 @@ def configuration(setting):
         return "{" + ", ".join(str(q + 1) for q in sorted(queries)) + "}"
 
     names = ", ".join(json.dumps(name) for name in setting.names)
+    owners = ", ".join(json.dumps(name) for name in setting.owners)
     module = [
         "---- MODULE Small ----",
         "EXTENDS QueryAdmission",
         f"SmallWeights == <<{', '.join(map(str, setting.weights))}>>",
         f"SmallNames == <<{names}>>",
+        f"SmallOwners == <<{owners}>>",
         "====",
     ]
     config = [
@@ -248,6 +378,7 @@ def configuration(setting):
         f"Queries = {members(range(len(setting.weights)))}",
         "Weight <- SmallWeights",
         "Namespace <- SmallNames",
+        "Owner <- SmallOwners",
         f"Pinned = {members(setting.pinned)}",
         f"Limit = {setting.limit}",
         f"Executing = {setting.executing}",
@@ -272,9 +403,10 @@ def truths(value):
     return tuple(item == "TRUE" for item in items(value))
 
 
-def parse_state(found, names):
+def parse_state(found, names, owners):
     """Return the State of a node in the graph that TLC writes."""
     by_name = dict(re.findall(r"(\w+) \|-> (<<[^>]*>>)", found["queue"]))
+    lines = dict(re.findall(r"(\w+) \|-> (<<[^>]*>>)", found["line"]))
     active = dict(re.findall(r"(\w+) \|-> (\d+)", found["active"]))
     return State(
         tuple(items(found["phase"])),
@@ -286,6 +418,10 @@ def parse_state(found, names):
         int(found["running"]),
         int(found["tickets"]),
         frozenset(queries(found["asleep"])),
+        tuple(tuple(queries(lines[name])) for name in owners),
+        tuple(owners.index(name) for name in items(found["owners"])),
+        tuple(q if q >= 0 else None for q in queries(found["takenBy"])),
+        frozenset(owners.index(name) for name in items(found["lately"])),
     )
 
 
@@ -362,8 +498,8 @@ def compare_with_tlc(counts):
     for setting in small_settings():
         model = Model(setting)
 
-        def parse(found, names=model.names):
-            return parse_state(found, names)
+        def parse(found, model=model):
+            return parse_state(found, model.names, model.owner_names)
 
         ours = explore(model.initial(), model.every_step)
         theirs = tlc_graph(SPECIFICATION, *configuration(setting), parse)
@@ -510,16 +646,17 @@ class Trace:
         self.rng, self.store, self.run_query, self.counts = rng, store, run_query, counts
         self.stage = Stage()
         self.timeout = rng.choice((0, 0.8, 0.8, 0.8, 0.8))
-        executing, waiting = rng.randint(1, 3), rng.randint(0, 8)
+        executing, waiting = rng.choice((1, 2, 3, 4, 8)), rng.randint(0, 8)
+        share = rng.choice(("namespace", "namespace", "off"))
         self.gate = store.query_gate = QueryGate(self.timeout)
-        self.limit = store.query_limit = QueryLimit(executing, waiting)
+        self.limit = store.query_limit = QueryLimit(executing, waiting, share)
         self.gate._changed = Turns(self.stage)
         self.limit._changed = Turns(self.stage)
         heavy = rng.random() < 0.7
         self.tasks = [
             Task(
                 number,
-                rng.choices(("a", "b", "pinned"), (8, 2, 1))[0],
+                rng.choices(("a", "b", "pinned"), (8, 3, 1))[0],
                 rng.choice((9, 12, 15, 16, 1, 1, 2, 5, 17) if heavy else (1, 2, 5)),
                 rng.choice((0.3, 1.0, 5.0, 5.0)),
                 rng.randint(0, 3),
@@ -531,6 +668,7 @@ class Trace:
             Setting(
                 tuple(task.weight for task in self.tasks),
                 tuple(task.name for task in self.tasks),
+                tuple(task.name if share == "namespace" else "all" for task in self.tasks),
                 frozenset(task.number for task in self.tasks if task.name == "pinned"),
                 LIMIT,
                 executing,
@@ -542,6 +680,8 @@ class Trace:
         )
         self.possible = {self.model.initial()}
         self.places = {}
+        self.tickets = {}
+        self.present, self.left = set(), {}
         self.queued_at, self.gate_wait, self.refused = {}, {}, set()
         self.events = []
 
@@ -584,6 +724,13 @@ class Trace:
     def conditions(self):
         return self.gate._changed, self.limit._changed
 
+    def lines(self):
+        """Return the tickets that wait for an executing slot, by owner."""
+        return {name or "all": owner.line for name, owner in self.limit._owners.items()}
+
+    def lost(self):
+        return {q for ticket, q in self.tickets.items() if ticket.lost}
+
     def matches(self, state):
         """Whether the server holds what a state of the specification says."""
         names = self.model.names
@@ -595,6 +742,13 @@ class Trace:
             and state.queue
             == tuple(tuple(self.places[p] for p in self.gate._waiting.get(name, ())) for name in names)
             and state.asleep == asleep
+            and tuple(self.model.owner_names[o] for o in state.owners)
+            == tuple(name or "all" for name in self.limit._owners)
+            and all(
+                line == tuple(self.tickets[one] for one in self.lines().get(name, ()))
+                for name, line in zip(self.model.owner_names, state.line, strict=True)
+            )
+            and {q for q, by in enumerate(state.taken_by) if by is not None} == self.lost()
             and all((state.phase[task.number] == "working") == task.working for task in self.tasks)
             and all(
                 (state.phase[task.number], state.outcome[task.number]) == ("done", task.outcome)
@@ -621,7 +775,10 @@ class Trace:
         raise AssertionError("\n".join([reason, *queries, held, *before, *events[-25:]]))
 
     def observe(self, event, q, take):
-        """Follow one observed step, which is one step of the specification or none that shows."""
+        """Follow one observed step, which is one step of the specification or none that shows.
+
+        A query that has nobody to warn goes on without a pause, so it may take two at once.
+        """
         self.events.append(f"{event} {q} at {self.stage.now:.3f}")
         self.counts["steps of the server"] += 1
         for line in self.gate._waiting.values():
@@ -629,15 +786,26 @@ class Trace:
                 if place not in self.places:
                     self.places[place] = q
                     self.queued_at[q] = self.stage.now
-        possible = set()
+        for owner in self.limit._owners.values():
+            for ticket in owner.tickets:
+                self.tickets.setdefault(ticket, q)
+        present = {name or "all" for name in self.limit._owners}
+        self.left |= dict.fromkeys(self.present - present, self.stage.now)
+        self.present = present
+        possible, late = set(), set()
         for state in self.possible:
-            after = [following for _, following in take(state, q)]
+            taken = [*take(state, q)]
+            after = [following for _, following in taken]
+            late |= {following for action, following in taken if action == "StartLate"}
+            if after and state.phase[q] == "warning":
+                after += [later for one in [*after] for _, later in take(one, q)]
             if event == "run" or not after:
                 after.append(state)
             possible.update(filter(self.matches, after))
         if not possible:
             self.fail("No step of the specification explains the last step of the server:")
         self.possible = possible
+        self.counts["queries that started late in a spare place"] += possible <= late
         for state in possible:
             if broken := set(self.model.broken(state)):
                 self.fail(f"The server violates {sorted(broken)}:")
@@ -655,6 +823,9 @@ class Trace:
         if q in self.refused or {state.outcome[q] for state in self.possible} != {"refused"}:
             return
         self.refused.add(q)
+        if q in self.lost():
+            self.counts["refused because another namespace took the ticket"] += 1
+            return
         if len(self.tasks[q].ran) < 4:
             return
         if q in self.queued_at and q not in self.gate_wait:
@@ -674,6 +845,19 @@ class Trace:
             if task.stops_at is not None and not task.expired and until > task.stops_at:
                 task.expired = True
                 self.observe("time runs out for", task.number, self.model.time_runs_out)
+        for name, since in [*self.left.items()]:
+            if until >= since + RECENT_SECONDS:
+                del self.left[name]
+                self.observe("forget", self.model.owner_names.index(name), self.model.forget)
+        self.check_alarms()
+
+    def check_alarms(self):
+        """Check that a query that may start because another owner counts as gone does not sleep on."""
+        for task in self.limit._changed.sleepers:
+            if all(self.model.is_next(state, task.number) for state in self.possible):
+                self.counts["queries that start as another owner counts as gone"] += 1
+                if task.wake_at > self.stage.now + 1e-6:
+                    self.fail(f"Query {task.number} may start and sleeps until {task.wake_at:.3f}:")
 
     def leave(self, task):
         waiting = {state.phase[task.number] for state in self.possible}
@@ -688,7 +872,7 @@ class Trace:
         """Run the trace to its end."""
         rng = self.rng
         leaving = rng.choice((0, 0.03, 0.1))
-        passing = rng.choice((0.02, 0.2))
+        passing = rng.choice((0.02, 0.2, 0.7))
         while unfinished := [task for task in self.tasks if not task.finished]:
             present = [task for task in unfinished if task.started and not task.client.is_set()]
             if present and rng.random() < leaving:
@@ -714,6 +898,7 @@ class Trace:
         if (
             self.gate._active
             or self.gate._waiting
+            or self.limit._owners
             or self.limit.stats() != {"tickets": 0, "executing": 0}
         ):
             self.fail("Something is held after every query has ended:")

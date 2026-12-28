@@ -1,12 +1,14 @@
 """Vector, full-text, and attribute scoring for the public query API."""
 
 import base64
+import functools
 import heapq
 import math
 import re
 from collections import Counter
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
+from itertools import chain
 
 import numpy as np
 
@@ -127,7 +129,7 @@ class CompensatedSums:
         self._lost = np.zeros(slots)
 
     def add(self, slots, added):
-        """Add one number to each of the distinct ``slots``."""
+        """Add one number to each of the ``slots``, which are distinct, or a slice."""
         sums = self._sums[slots]
         with np.errstate(over="ignore", invalid="ignore"):
             totals = sums + added
@@ -150,11 +152,14 @@ class BM25Union:
     The sums are CompensatedSums, so the results agree bit for bit.
     """
 
-    def __init__(self, corpus, expr, schema, slots):
-        """Prepare ``slots`` empty documents; a leaf with a prefix is not accepted."""
+    def __init__(self, corpus, expr, schema, slots, *, exact_part=False):
+        """Prepare ``slots`` empty documents.
+
+        A leaf with a prefix is accepted only for its ``exact_part``: the caller adds the prefix.
+        """
         field, _, query, *options = expr
         _, query_terms, prefix, self._k1, self._b, k3 = _bm25_query(field, query, schema, *options)
-        if prefix is not None:
+        if prefix is not None and not exact_part:
             raise ValueError("BM25Union requires exact terms")
         stats = corpus.fields[field]
         self._mean_length = stats.total / corpus.population or 1.0
@@ -172,6 +177,30 @@ class BM25Union:
     def scores(self, used):
         """Scores of the first ``used`` slots; non-finite ones raise ValueError like ``rank``."""
         return _require_finite(self._sums.totals(used))
+
+
+def formula_scores(expr, clause_scores):
+    """An array of what ``_score`` returns for a formula of Sum, Max and Product, bit for bit.
+
+    ``clause_scores`` returns the array of any other clause. A score that is not finite raises
+    ValueError, also inside the formula, where ``_score`` may still get a finite result.
+    """
+    if expr[0] in ("Sum", "Max") and len(expr) == 2:
+        clauses = (formula_scores(clause, clause_scores) for clause in expr[1])
+        if expr[0] == "Max":
+            return functools.reduce(np.maximum, clauses)
+        first = next(clauses)
+        sums = CompensatedSums(len(first))
+        for scores in chain([first], clauses):
+            sums.add(slice(None), scores)
+        return _require_finite(sums.totals(len(first)))
+    if expr[0] == "Product" and len(expr) == 3:
+        weight, operand = expr[1:] if type(expr[1]) in (int, float) else expr[:0:-1]
+        if (weight := _number(weight)) < 0:
+            raise ValueError("Product weight must be non-negative")
+        with np.errstate(over="ignore"):
+            return _require_finite(weight * formula_scores(operand, clause_scores))
+    return clause_scores(expr)
 
 
 def bm25_term_scores(frequencies, lengths, corpus, expr, schema):
@@ -231,11 +260,19 @@ def _bm25(rows, corpus, field, query, schema, options=None, *, ids_only=False):
     return scores
 
 
+def _wrong_dimensions(given, stored):
+    return ValueError(
+        f"Invalid query dimensions! Query has dimensions={given}, but index has dimensions={stored}"
+    )
+
+
 def _late_interaction(rows, field, query, metric, dim):
     if not isinstance(query, (list, tuple)) or not query:
         raise ValueError("late-interaction query requires an array of vectors")
-    if any(not isinstance(token, (list, tuple)) or len(token) != dim for token in query):
-        raise ValueError("query vector dimension does not match schema")
+    if any(not isinstance(token, (list, tuple)) for token in query):
+        raise ValueError("late-interaction query requires an array of vectors")
+    if wrong := next((token for token in query if len(token) != dim), None):
+        raise _wrong_dimensions(len(wrong), dim)
     query = np.asarray([[_number(n) for n in token] for token in query])
     if metric not in {"cosine_distance", "euclidean_squared"}:
         raise ValueError(f"unknown distance metric: {metric}")
@@ -284,7 +321,7 @@ def dense_query(query, vector_type, dim):
     ):
         raise ValueError("Invalid i8 coordinates")
     if dim and int(dim.group(2)) != len(query):
-        raise ValueError("query vector dimension does not match schema")
+        raise _wrong_dimensions(len(query), int(dim.group(2)))
     return query
 
 
@@ -350,6 +387,25 @@ def _duration(value):
     return _number(value)
 
 
+def saturations(op, options, values):
+    """What a Saturate or Decay clause with a dict of valid options makes of each value."""
+    midpoint = _duration(options.get("midpoint"))
+    exponent = _number(options.get("exponent", 1))
+    if midpoint <= 0 or exponent <= 0:
+        raise ValueError(f"{op} parameters must be positive")
+    results = []
+    for value in values:
+        value = max(_number(value), 0)
+        if value == 0:
+            results.append(float(op == "Decay"))
+            continue
+        ratio = exponent * (math.log(value) - math.log(midpoint))
+        if op == "Saturate":
+            ratio = -ratio
+        results.append(1 / (1 + math.exp(min(ratio, 709))))
+    return results
+
+
 def _score(rows, expr, schema, corpus, *, depth=0, guarded=False):
     """The value of a score expression for each row.
 
@@ -403,21 +459,8 @@ def _score(rows, expr, schema, corpus, *, depth=0, guarded=False):
         origin = _number(origin)
         return [abs(_number(value) - origin) for value in child(operand, safe=True)]
     if op in {"Saturate", "Decay"} and len(expr) == 3 and isinstance(expr[2], dict):
-        midpoint = _duration(expr[2].get("midpoint"))
-        exponent = _number(expr[2].get("exponent", 1))
-        if midpoint <= 0 or exponent <= 0:
-            raise ValueError(f"{op} parameters must be positive")
-        results = []
-        for value in child(expr[1], safe=True):
-            value = max(_number(value), 0)
-            if value == 0:
-                results.append(float(op == "Decay"))
-                continue
-            ratio = exponent * (math.log(value) - math.log(midpoint))
-            if op == "Saturate":
-                ratio = -ratio
-            results.append(1 / (1 + math.exp(min(ratio, 709))))
-        return results
+        saturations(op, expr[2], ())
+        return saturations(op, expr[2], child(expr[1], safe=True))
     if len(expr) in (3, 4) and expr[1] == "BM25":
         return _bm25(rows, corpus, op, expr[2], schema, *expr[3:])
     if len(expr) == 3 and expr[1] == "SparseKNN":

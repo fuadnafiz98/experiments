@@ -231,14 +231,18 @@ class Directory:
             self.record(f"rename {position}", "ok")
 
     def damage(self):
-        """Change or delete one chunk file, as a disk, a copy that broke off or a person would."""
+        """Change or delete one chunk file, as a disk, a copy that broke off or a person would.
+
+        A file that an earlier cut left empty has no byte to flip and no page to cut or repeat.
+        """
         rng, chunks = self.rng, self.chunks()
         if not chunks:
             return
         name = rng.choice(sorted(chunks))
         path = chunks[name]
         data = path.read_bytes()
-        kind = rng.choice(("delete", "flip", "swap", "cut", "extend"))
+        kinds = ("delete", "flip", "swap", "cut", "extend") if data else ("delete", "swap")
+        kind = rng.choice(kinds)
         if kind == "delete":
             path.unlink()
         elif kind == "flip":

@@ -73,6 +73,16 @@ client = Turbopuffer(
 namespace = client.namespace("field-notes")
 ```
 
+Reef has no regions, so leave out `region`: the SDK refuses it beside an address without `{region}`. An adapter that always sends a region works when the address contains the placeholder, since the SDK puts the region in its place. Give the host name as the region:
+
+```python
+client = Turbopuffer(
+    api_key=os.environ["REEF_API_KEY"],
+    region="127.0.0.1",
+    base_url="http://{region}:8787",
+)
+```
+
 ![Official Python SDK output for vector, text and hybrid search](../docs/screenshots/reef.png)
 
 ### Run directly with Python 3.12
@@ -106,11 +116,11 @@ Run every `python -m reef...` command below in the `reef` directory with the vir
 | Resource | Measured | Guidance |
 | --- | --- | --- |
 | Disk | 148 MB for 10,000 documents, 1.5 GB for 100,000, including the WAL | About 15 KB per document at 384 dimensions with short text. Keep free space for one more full copy (backups stage or write a copy) and for the index rebuild after an upgrade. |
-| Memory | About 70 MB idle; peak 200 MB at 10k; 310 MB after ingest at 100k (exact kNN no longer raises it) | Vector columns that were scanned stay in memory: 4 bytes per dimension and vector (about 154 MB for 100,000 vectors of 384 dimensions), all columns together at most `REEF_VECTOR_CACHE_BYTES` (512 MB). Eight simultaneous searches with large ties added about 150 MB (P32's engineer, chat corpus of 67,764 documents, shared machine). Filters can add about 100 bytes per row. All candidates tied near the cutoff may be retained, so memory can still grow with the column size. Up to `REEF_MAX_CONCURRENT_QUERIES` queries run at once. Budget base + vector cache + working memory of that many queries, plus the decoded rows of pinned namespaces that have no index. A `kNN` query with a filter that the index cannot answer and a large limit keeps every document in memory: about 1.2 GB for 68,000 chat messages with 512-dimension vectors. Four at once took 5.1 to 5.7 GB. `REEF_QUERY_MEMORY_BYTES` limits what one query may decode; with 33554432, the value in `compose.yaml` for its 4 GB, eight at once took 1.6 GB. Set it yourself without Compose. While searches load columns, these can take as much again as the cache limit, for all searches together; a search beyond that reads its column without keeping it. |
+| Memory | About 70 MB idle; peak 200 MB at 10k; 310 MB after ingest at 100k (exact kNN no longer raises it) | Vector columns that were scanned stay in memory: 4 bytes per dimension and about 110 bytes per vector (about 165 MB for 100,000 vectors of 384 dimensions), all columns together at most `REEF_VECTOR_CACHE_BYTES` (512 MB). Eight simultaneous searches with large ties added about 150 MB (P32's engineer, chat corpus of 67,764 documents, shared machine). Filters can add about 100 bytes per row. All candidates tied near the cutoff may be retained, so memory can still grow with the column size. Up to `REEF_MAX_CONCURRENT_QUERIES` queries run at once. Budget base + vector cache + working memory of that many queries, plus the decoded rows of pinned namespaces that have no index. A `kNN` query with a filter that the index cannot answer and a large limit keeps every document in memory: about 1.2 GB for 68,000 chat messages with 512-dimension vectors. Four at once took 5.1 to 5.7 GB. `REEF_QUERY_MEMORY_BYTES` limits what one query may decode; with 33554432, the value in `compose.yaml` for its 4 GB, eight at once took 1.6 GB. Set it yourself without Compose. While searches load columns, these can take as much again as the cache limit, for all searches together; a search beyond that reads its column without keeping it. |
 | CPU | Python-heavy query loops mostly use one core | Measure throughput under a representative read/write mix. A second core leaves room for storage, native calls and health probes. The database lock requires a single serving process. |
 | Ingest | About 1,000 documents/s inside the request (batches of 1,000) | Training and vector maintenance run on a background thread after the response. They share the processor with requests. |
 
-ANN is exact for vector columns of at most `REEF_ANN_EXACT_BELOW` vectors (default 100,000): the query compares every vector, which took 101 ms at 100,000 x 384 once the column was in the vector cache (median, cosine, P32's engineer, shared machine). The first search after a start, or after the cache dropped the column, reads the column from the database and is slower. Above that, ANN probes the nearest IVF clusters, which is faster but approximate: recall depends on how clustered the data is (1.00 recall@10 on the clustered benchmark corpus, 0.31 on independent Gaussian vectors at 100k with the former probing default). If a probe set would load more than a quarter of the column, the exact scan is used because it is cheaper. `REEF_ANN_PROBES` forces probing with a fixed cluster count (or `all`), and `kNN` is always exact. With a filter, or for a long page, it goes on probing until about 20 times the page passes the filter, and compares every vector if that would take more than a quarter of the column. A filter that the index can test, and that leaves no more documents than the first probes hold (at most 20,000), is answered exactly from its matches. For a filter that the index cannot test it reads every document after 20,000 candidates and is then exact. On 200,000 vectors in topics, recall was at least 0.98 in seven of eight kinds of search, and 0.93 for a filter that keeps only topics far from the query ([measurements](PERF.md#compatibility-round-3-recall-above-the-exact-threshold)). Measure with the SDK's `recall()` on your own data. A server also samples its own searches; see [Recall monitoring](#recall-monitoring).
+ANN compares every vector of a column that has at most 10,000 vectors, or that fits the memory for vector columns (`REEF_VECTOR_CACHE_BYTES`) beside the columns in use, so the answer is exact. In memory that took 24 ms at 102,000 x 256 and 76 ms at 105,000 x 1,024 (median over HTTP, one client, shared machine). The first search after a start, or after the column left the memory, reads it from the database and is slower. A column counts as in use for 120 s after a search. One that was searched eight times in the meantime takes its place, so a busy column does not wait for a quiet one. A larger column that does not fit is probed: only the nearest IVF clusters are compared, which is faster but approximate. Before the first such search Reef tries the probes on some of the column's own vectors, for at most 5 s and half of the time the search has left. If they find less than 93 % of the nearest ones, as in data without clusters, every vector is compared from the database, which took about 0.3 s at 100,001 x 64. A trial that does not end in time leaves the column probed, and a search with twice the time repeats it. Set `REEF_ANN_EXACT_BELOW` to let that number of vectors alone decide. If a probe set would load more than a quarter of the column, the exact scan is used because it is cheaper. `REEF_ANN_PROBES` forces probing with a fixed cluster count (or `all`), and `kNN` is always exact. With a filter, or for a long page, it goes on probing until about 20 times the page passes the filter, and compares every vector if that would take more than a quarter of the column. A filter that the index can test, and that leaves at most a quarter of the column, is answered exactly from its matches. For a filter that the index cannot test it reads every document after 20,000 candidates and is then exact. On 200,000 vectors in topics, recall was at least 0.98 in seven of eight kinds of search, and 0.93 for a filter that keeps only topics far from the query ([measurements](PERF.md#compatibility-round-3-recall-above-the-exact-threshold)). Measure with the SDK's `recall()` on your own data. A server also samples its own searches; see [Recall monitoring](#recall-monitoring).
 
 ### Settings
 
@@ -123,14 +133,14 @@ With Docker Compose, a variable reaches the server only if `compose.yaml` lists 
 | `REEF_API_KEY` | required | Admin bearer token, at least 16 characters | startup |
 | `REEF_ALLOW_WEAK_KEY` | unset | `1` accepts a shorter `REEF_API_KEY` (local experiments only) | |
 | `REEF_READ_KEY` | unset | Optional read-only bearer token for all namespaces | |
-| `REEF_ACCESS_FILE` | unset | JSON file of scoped grants (key, prefix, permissions) | startup |
+| `REEF_ACCESS_FILE` | unset | JSON file of [scoped grants](#api-compatibility-and-scoped-access) (key, names or prefixes, permissions), read again when it changes | startup, then logged |
 | `REEF_DB` | `data/reef.sqlite3` (`/data/reef.sqlite3` in the image) | Database path; also used by `reef.backup`, `reef.chunkstore`, `reef.export` and `reef.index` | |
-| `REEF_KEYS_FILE` | unset | JSON keyring of base64 AES-256 keys for encrypted namespaces | startup |
+| `REEF_KEYS_FILE` | unset | JSON keyring of base64 AES-256 keys for encrypted namespaces, read again when it changes | startup, then logged |
 | `REEF_REGION` | unset | Region name that `copy_from_namespace.source_region` must match | |
 | `REEF_INDEX` | `1` | `0` disables the derived vector, attribute and text indexes (scans only) | |
 | `REEF_DISABLE_PATHS` | unset | For emergencies: read paths to switch off for the whole server, separated by commas, from the [list of their names](#switching-a-read-path-off) | startup |
 | `REEF_ANN_PROBES` | unset (automatic) | IVF clusters probed per generation: an integer or `all`; when set, ANN always probes | silent |
-| `REEF_ANN_EXACT_BELOW` | `100000` | ANN queries on a vector column of at most this many vectors use the exact scan; `0` disables; ignored while `REEF_ANN_PROBES` is set | per request |
+| `REEF_ANN_EXACT_BELOW` | unset | Unset: columns of at most 10,000 vectors, and larger ones that fit `REEF_VECTOR_CACHE_BYTES` beside those in use, are compared exactly; others are probed unless probing finds too little in them. Set: this number of vectors alone decides, wherever the column is, and `0` probes all. Ignored while `REEF_ANN_PROBES` is set | per request |
 | `REEF_RECALL_SAMPLE` | `0.001` | Share (0 to 1) of the vector searches that probe clusters and are checked again against the exact answer; `0` turns [recall monitoring](#recall-monitoring) off | startup |
 | `REEF_RECALL_FLOOR` | `0.9` | Recall (0 to 1) below which a warning names the column in the log | startup |
 | `REEF_INDEX_DRAIN_PAUSE_MS` | `20` | Longest pause between index migration chunks so other writers get the lock; `0` disables | startup |
@@ -143,14 +153,15 @@ With Docker Compose, a variable reaches the server only if `compose.yaml` lists 
 | `REEF_WRITE_BYTES_PER_SECOND` | `0` (off) | Per-namespace write volume per one-second window before HTTP 429 | startup |
 | `REEF_MAX_CONCURRENT_QUERIES` | `8` | Queries executing at once across all namespaces | startup |
 | `REEF_MAX_QUEUED_QUERIES` | `16` | Queries waiting for an executing slot; more get HTTP 429 at once | startup |
+| `REEF_QUERY_SHARE` | `namespace` | Who shares the places of the two rows above fairly while several have queries: `namespace`, `key` (each API key) or `off` (order of arrival); see [Limits](#limits) | startup |
 | `REEF_QUERY_TIMEOUT_SECONDS` | `30` | Per-query time limit, then HTTP 503; `0` disables. It starts when a `/v2` query arrives; see [Limits](#limits) | startup |
 | `REEF_QUERY_MEMORY_BYTES` | `0` (off); `33554432` in `compose.yaml` | Bytes of documents one query may decode, then HTTP 503. See [below](#memory-limit-of-a-query) for what it counts | per request |
-| `REEF_VECTOR_CACHE_BYTES` | `536870912` | Memory for vector columns kept between exact scans, the least recently used dropped first (while columns are loaded, as much again); a deleted namespace gives its memory back only that way or at a restart. `0` turns it off | per request |
+| `REEF_VECTOR_CACHE_BYTES` | `536870912` | Memory for vector columns kept between exact scans, the least recently used dropped first (while columns are loaded, as much again). A column that was searched in the last 120 s is dropped only for one that was searched eight times since. A deleted namespace gives its memory back at once. `0` turns it off | per request |
 | `REEF_MAX_WRITE_BODY_BYTES` | `512000000` | Decoded body limit for namespace writes | per request |
 | `REEF_MAX_QUERY_BODY_BYTES` | `4194304` | Decoded body limit for every other route | per request |
 | `REEF_MAX_QUERY_JSON_CONTAINERS` | `100000` | JSON arrays and objects allowed in a non-write body, counted before parsing | per request |
-| `REEF_METRICS_NAMESPACES` | `0` | `1` names namespaces and vector columns in the labels of `/metrics` | per request |
-| `REEF_REFERENCE_STATUS` | unset | `1` answers as the reference does where Reef differs by default: HTTP 408 instead of 503 for a query over its time limit, 413 instead of 400 for a body over its byte limit | startup |
+| `REEF_METRICS_NAMESPACES` | `0` | `1` names the busiest namespaces, the namespace of the longest write, and vector columns in the labels of `/metrics` | per request |
+| `REEF_REFERENCE_STATUS` | unset | `1` answers as the reference does where Reef differs by default: a query over its time limit gets HTTP 408, which the official SDKs repeat, instead of 503 with `x-should-retry: false`, which they do not repeat | startup |
 | `REEF_EXTENSIONS` | unset | Comma-separated additions to the reference API to switch on: `strict-filters`, `max-distance`; see [Reef extensions](#reef-extensions) | startup |
 | `REEF_HELP_URL` | unset | Address where you publish this README; errors about limits, access, disk space, encryption keys and model providers then carry a `help_url` to the section that explains them | per request |
 | `REEF_RECALL_MAX_ROWS` | `10000` | Largest `num * top_k` for `/_debug/recall` | per request |
@@ -176,11 +187,11 @@ With Docker Compose, a variable reaches the server only if `compose.yaml` lists 
 | `REEF_MODEL_ERROR_DETAIL` | `0` | `1` adds the first 300 characters of a provider's refusal to the HTTP 502 message; they are always logged | startup |
 | `REEF_EMBED_CACHE_BYTES` | `67108864` | Memory for vectors received from the embedding endpoint, so that a repeated text is not sent again; `0` disables | startup |
 
-The image also sets `OPENBLAS_NUM_THREADS=1`; keep it when running directly, because the server already runs queries in parallel threads.
+The image also sets `OPENBLAS_NUM_THREADS=1`; keep it when running directly, because the server already runs queries in parallel threads. Reef logs a warning at the start if it is not set.
 
 ### Memory limit of a query
 
-`REEF_QUERY_MEMORY_BYTES` counts the bytes of the documents that a query decodes, as they are stored, not the memory they take. Vectors that the query does not need are left out and not counted. Documents of body format 2 count with the length of their JSON text, not with their smaller stored size. In a rehearsal with 512-dimension vectors one stored byte took about 7 bytes of memory, so 32 MiB stands for roughly 230 MB per query. A query beyond the limit gets HTTP 503 with `x-should-retry: false`.
+`REEF_QUERY_MEMORY_BYTES` counts the bytes of the documents that a query decodes, as they are stored, not the memory they take and not the logical bytes of the bill. Vectors that the query does not need are left out and not counted. Documents of body format 2 count with the length of their JSON text, not with their smaller stored size. In a rehearsal with 512-dimension vectors one stored byte took about 7 bytes of memory, so 32 MiB stands for roughly 230 MB per query. A query beyond the limit gets HTTP 503 with `x-should-retry: false`.
 
 * A query that returns many large documents can reach it: at 32 MiB about 3,300 documents of 10 KB. Ask for smaller pages, or raise the value together with `mem_limit`.
 * A query that reads every document is refused if the documents, without the vectors it does not need, are larger than the limit together. That includes the queries that need a scan while an index is being built, and those on encrypted namespaces.
@@ -192,7 +203,7 @@ The image also sets `OPENBLAS_NUM_THREADS=1`; keep it when running directly, bec
 2. Stop the server, install the new version and start it again. Only one process may open the database (see below), so never run old and new side by side on one file.
 3. The index format is 9. On upgrade, pending operations recover in the background. Indexes of formats 4, 6 and 8 stay in use meanwhile; older ones are rebuilt. Formats 4 and 6 first get strings, UUIDs and array elements (and, from format 4, numbers and datetimes) in the attribute index in value order. Then, as from format 8, the second copy of these values is deleted. After that the trigrams of attributes with `regex`, `glob` or `fuzzy`, and the index of sparse vectors, are built from the documents; until then such queries scan and the metadata reports `updating`, also after `x-reef-startup: done`. Queries can fall back to scans. Allow space for the database and WAL. The work is done in steps that hold the write lock for about 40 ms each, so writes go on. Wait for `x-reef-startup: done`, which `curl -si http://127.0.0.1:8787/healthz` shows, and check the server logs for errors before verifying indexes. Release `08db7a8` writes format 6. Adding the entries of format 8 to 100,000 documents (103 MB) took 22 s on a busy machine, and the file grew to 138 MB; the space that format 9 then gives back is reused. The trigrams of 30,000 documents took about 2 s, and the sparse vectors of 100,000 documents (51 dimensions each) about 60 s.
 4. Afterwards run `python -m reef.index check --db "$REEF_DB"`. It opens the file read-only and can run beside the server.
-5. To roll back, stop the server and restore the pre-upgrade backup into a fresh directory. This is the supported way back. Never start an earlier release on a database that may have documents of body format 2. It does not refuse the file: many queries fail, and writes go through ([Smaller documents](#smaller-documents)). [Convert them](#smaller-documents) first, or restore the backup. Release `08db7a8` can open, write and read files of this version whose documents all have body format 1. In a rehearsal with 238,000 documents (2.8 GB) it answered 40 of 40 recorded queries the same, before and after a version with index format 6 had written to the file, and did not rebuild an index. It does not trust format 8 or 9, so after this version it rebuilds the indexes at its start. It leaves the tables of the trigrams and sparse vectors alone, and what it writes meanwhile makes the sparse index untrusted, so a later upgrade builds that again. On small test databases it was seen to rebuild indexes at its start. Only its deletes were tried on the large file, not its upserts and patches.
+5. To roll back, stop the server and restore the pre-upgrade backup into a fresh directory. This is the supported way back. An earlier release does not go on with the removal of a deleted namespace: its rows stay in the file, and a write to that name fails. Let the removals finish before you go back to one, or run `python -m reef.rewrite --body-format 1 --db "$REEF_DB"` on the stopped database, which finishes them. Never start an earlier release on a database that may have documents of body format 2. It does not refuse the file: many queries fail, and writes go through ([Smaller documents](#smaller-documents)). [Convert them](#smaller-documents) first, or restore the backup. Release `08db7a8` can open, write and read files of this version whose documents all have body format 1. In a rehearsal with 238,000 documents (2.8 GB) it answered 40 of 40 recorded queries the same, before and after a version with index format 6 had written to the file, and did not rebuild an index. It does not trust format 8 or 9, so after this version it rebuilds the indexes at its start. It leaves the tables of the trigrams and sparse vectors alone, and what it writes meanwhile makes the sparse index untrusted, so a later upgrade builds that again. On small test databases it was seen to rebuild indexes at its start. Only its deletes were tried on the large file, not its upserts and patches.
 
 **Check your keys before you upgrade.** A key with the permission `write` may now delete the namespaces in its scope, patch their metadata and send a warm hint. Up to release `08db7a8` the first two needed `admin`. If a client must not be able to delete, give its key only `read`; there is no permission for writing without deleting. See [scoped access](#api-compatibility-and-scoped-access).
 
@@ -285,7 +296,7 @@ If the volume fills, expand it or free unrelated space on it, and keep the serve
 
 ### Smaller documents
 
-By default a document is stored as JSON text, with every number of a vector written out, and the index keeps a copy of each vector. With `REEF_BODY_FORMAT=2` a document that is written keeps its dense vectors once, in binary and in their declared precision (`f32`, `f16` or `i8`), and the index refers to them. Multi-vector and sparse attributes stay text. No answer changes, and neither do the reported sizes: they still count the JSON text. The setting affects new writes only. Convert the documents that are already there with:
+By default a document is stored as JSON text, with every number of a vector written out, and the index keeps a copy of each vector. With `REEF_BODY_FORMAT=2` a document that is written keeps its dense vectors once, in binary and in their declared precision (`f32`, `f16` or `i8`), and the index refers to them. Multi-vector and sparse attributes stay text. No answer changes, and neither do the reported sizes, which count logical bytes in both formats: 4 bytes for each `f32` value, 2 for `f16`, 1 for `i8`, 8 for a number and the UTF-8 length of a string. The setting affects new writes only. Convert the documents that are already there with:
 
 ```sh
 python -m reef.rewrite --body-format 2 --db "$REEF_DB"
@@ -316,7 +327,20 @@ Measured once by P51's engineer on a shared four-core host (load average 3 to 7)
 | First exact search after a start | 0.77 s | 0.72 s |
 | Later exact searches, median | 217 ms | 175 ms |
 
-Only the file size differs by more than the noise: the same converted database answered in 71 ms and in 163 ms in two runs a minute apart. Converting took 34 s, and 18 s back.
+Thirteen replays of published workloads (synthetic data, 27 December 2026) compared both formats in some cases:
+
+| Replay | Format 1 | Format 2 |
+| --- | --- | --- |
+| Highlights, 1,536 dimensions `f16` | 44.8 KB per document | 10.9 KB |
+| Memories, 512 dimensions | 46.1 KB | 12.8 KB |
+| Chatbot chunks | 26.5 KB | 9.3 KB |
+| Filings, 256 dimensions | 15.1 KB | 6.7 KB |
+| Images, 768 dimensions | 33 KB | 15.8 KB |
+| Issues and calls | 24.6 KB | 14.9 KB |
+| Rows of a branch | 11 KB per row | 6.4 KB |
+| Mails, whole file | 222 MB | 110 MB |
+
+In the first table only the file size differs by more than the noise: the same converted database answered in 71 ms and in 163 ms in two runs a minute apart. Converting took 34 s, and 18 s back.
 
 ### Health check
 
@@ -332,18 +356,23 @@ The server takes an exclusive advisory lock on `<database>.lock` before touching
 
 ### Monitoring and graceful shutdown
 
-Scrape `GET /metrics` with an admin key or an empty-prefix grant with `metrics` or `read` permission. A dedicated metrics grant gives no access to documents, namespace names or attribute names. With `REEF_METRICS_NAMESPACES=1` the gauge of the recall sampler (`reef_ann_recall_rolling`) is reported for each vector column, labelled with its namespace and name; every key that may read `/metrics` then sees up to 100 of those names. By default it is one mean over all columns. Track query rejections, timeouts, storage-full events, startup state and the time writes wait for and hold the write lock (`reef_write_lock_wait_seconds`, `reef_write_lock_held_seconds`). `reef_queries_unknown_attribute_total` counts queries whose filter names an attribute the namespace does not have, which is usually a misspelling. `reef_query_plans_total{path="..."}` counts the parts of answered `/v2` queries by [path](#query-plans); a growing `scan` count on a large namespace is worth a look with `explain_query`. Access logs include timestamps and durations, and the lines of `/v2` queries end with the plan, such as `plan=ordered-walk,scan`, or for a query that ran out of time while it read every document with `plan=scan` and the reason.
+Scrape `GET /metrics` with an admin key or an empty-prefix grant with `metrics` or `read` permission. A dedicated metrics grant gives no access to documents, namespace names or attribute names. With `REEF_METRICS_NAMESPACES=1` the gauges of the recall sampler (`reef_ann_recall_rolling` and `reef_ann_recall_lowest`) are reported for each vector column, labelled with its namespace and name; every key that may read `/metrics` then sees up to 100 of those names. By default they are one mean and one lowest value over all columns.
+
+With the same setting `/metrics` also says who keeps the server busy, counted from the moment the setting is on: `reef_namespace_requests`, `reef_namespace_request_seconds` and `reef_namespace_requests_refused` (HTTP 429 and 503) of the last five minutes, for the 20 namespaces with the most seconds, waiting included, and `namespace="<other>"` for all others together. They are gauges and fall again when a namespace becomes quiet. When writes wait, `reef_write_lock_longest_seconds{kind,namespace}` is the write of the last minute that held up the others longest, or still does; without the setting it has only the `kind`, such as `write`, `copy` or `schema`. The number of series does not grow with the number of namespaces.
+
+Track query rejections, timeouts, storage-full events, startup state and the time writes wait for and hold the write lock (`reef_write_lock_wait_seconds`, `reef_write_lock_held_seconds`). `reef_queries_unknown_attribute_total` counts queries whose filter names an attribute the namespace does not have, which is usually a misspelling. `reef_query_plans_total{path="..."}` counts the parts of answered `/v2` queries by [path](#query-plans); a growing `scan` count on a large namespace is worth a look with `explain_query`. Access logs include timestamps and durations, and the lines of `/v2` queries end with the plan, such as `plan=ordered-walk,scan`, or for a query that ran out of time while it read every document with `plan=scan` and the reason.
 
 The metrics, by topic (all names start with `reef_`; those ending in `_seconds` and `ann_recall` are histograms):
 
 | Topic | Metrics |
 | --- | --- |
-| Requests | `http_requests_total`, `http_request_duration_seconds` |
+| Requests | `http_requests_total`, `http_request_duration_seconds`, `namespace_requests{namespace}`, `namespace_request_seconds{namespace}`, `namespace_requests_refused{namespace}` |
+| Process | `process_resident_bytes` (Linux only) |
 | Queries | `queries_executing`, `queries_waiting`, `queries_admitted_total`, `queries_rejected_total`, `queries_timed_out_total`, `queries_unknown_attribute_total`, `query_plans_total{path}` |
 | Model provider | `embedding_tokens_sent_total` |
-| Writes and space | `write_lock_wait_seconds`, `write_lock_held_seconds`, `storage_full_total`, `database_bytes`, `wal_bytes`, `freelist_bytes`, `disk_free_bytes` |
+| Writes and space | `write_lock_wait_seconds`, `write_lock_held_seconds`, `write_lock_longest_seconds{kind}`, `storage_full_total`, `database_bytes`, `wal_bytes`, `freelist_bytes`, `disk_free_bytes` |
 | Background work | `startup_running`, `index_backfill_namespaces_left`, `worker_jobs_waiting`, `worker_jobs_running`, `worker_step_seconds{kind}`, `index_rebuilds_total`, `index_maintenance_runs_total`, `warm_waiting`, `warm_runs_total`, `warm_failures_total`, `vector_cache_bytes` |
-| Recall | `ann_recall`, `ann_recall_rolling`, `ann_recall_low_total`, `ann_recall_samples_total{result}` |
+| Recall | `ann_recall`, `ann_recall_rolling`, `ann_recall_lowest`, `ann_recall_low_total`, `ann_recall_samples_total{result}` |
 
 A counter with a label is reported from the start, as `0`, for each value that is known then, such as each `path` and `result`. `http_requests_total` appears with the first request of each kind.
 
@@ -351,9 +380,11 @@ Compose allows the server to drain requests, stop background work and attempt a 
 
 ### Recall monitoring
 
-This concerns only vector columns that are searched by probing clusters: those above `REEF_ANN_EXACT_BELOW`, or all with `REEF_ANN_PROBES` set. One of 1,000 such searches (`REEF_RECALL_SAMPLE`) is compared with the exact answer on a background thread, while no query waits. The client's answer is not touched.
+`POST /v1/namespaces/{name}/_debug/recall` and the monitoring below measure different things. The endpoint takes stored vectors of the namespace as its queries and applies no filter, unless the request sends `filters` or a `rank_by` with your own query vector. A stored vector is its own nearest neighbour and lies where the clusters are dense, so the endpoint can answer 1.0 while real queries, which lie elsewhere or have a filter, find less: one replay measured 1.0 at the endpoint, 0.95 for its queries and 0.81 with a filter that kept 6% of the documents. Send the filters and vectors that your application uses, or read the figures of the monitoring, which replays real searches with their filters.
 
-The server keeps the last 200 results of each column. If their mean is below `REEF_RECALL_FLOOR`, once there are 20, the log has a warning at most every ten minutes. Nothing changes by itself. A search begins with 8% of the clusters, at least 32, and probes more for long pages and under filters. To find more, set `REEF_ANN_PROBES` to a larger number of clusters, which then holds for every search, or raise `REEF_ANN_EXACT_BELOW` above the size of the column, so that all vectors are compared. Both hold for the whole server.
+This concerns only vector columns that are searched by probing clusters: those too large for the memory or, if it is set, above `REEF_ANN_EXACT_BELOW`, or all with `REEF_ANN_PROBES` set. One of 1,000 such searches (`REEF_RECALL_SAMPLE`) is compared with the exact answer on a background thread, while no query waits. The client's answer is not touched.
+
+The server keeps the last 200 results of each column. If their mean is below `REEF_RECALL_FLOOR`, once there are 20, the log has a warning at most every ten minutes. Nothing changes by itself. A search begins with 8% of the clusters, at least 32, and probes more for long pages and under filters. To find more, set `REEF_ANN_PROBES` to a larger number of clusters, which then holds for every search, or raise `REEF_VECTOR_CACHE_BYTES` until the column fits, so that all vectors are compared. Both hold for the whole server.
 
 A check takes as long as several searches. On a machine that searched without a pause, 1% samples raised the p99 from 293 to 427 ms, and 0.1%, the default, from 274 to 285 ms (P73's engineer, 100,000 vectors of 384 dimensions, shared machine).
 
@@ -365,32 +396,32 @@ These are the names, from `SWITCHES` in `reef/plan.py`:
 
 | Name | What it does | Used by query parts answered by |
 | --- | --- | --- |
-| `array-ranges` | compares the elements of arrays in the ordered index | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `vector-exact`, `vector-probe`, `sparse-index` |
+| `array-ranges` | compares the elements of arrays in the ordered index | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `bm25-combined`, `vector-exact`, `vector-probe`, `sparse-index` |
 | `bm25-filter` | ranks one text query under a filter from its postings | `bm25-filtered` |
-| `bm25-filter-composite` | ranks several text queries together from their postings | `bm25-stream`, `bm25-filtered` |
+| `bm25-filter-composite` | ranks several text queries together from their postings | `bm25-stream`, `bm25-filtered`, `bm25-combined` |
 | `bm25-formula-stats` | takes the word statistics of a score formula from the index | `candidates`, `scan` |
-| `bm25-prefix` | ranks a text query whose last word is a prefix from its postings | `bm25-stream`, `bm25-filtered` |
+| `bm25-prefix` | ranks a text query whose last word is a prefix from its postings | `bm25-stream`, `bm25-filtered`, `bm25-combined` |
 | `bulk` | reads index entries as arrays instead of row by row | any path |
-| `computed-page` | computes highlights and vector distances for the page only | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `vector-exact`, `vector-probe`, `sparse-index` |
+| `computed-page` | computes highlights and vector distances for the page only | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `bm25-combined`, `vector-exact`, `vector-probe`, `sparse-index` |
 | `count-predicate` | counts the matches of a filter with one statement | `count-index` |
 | `filter-memo` | evaluates a filter that several queries of a request share once | any path |
-| `float-equality` | looks floats and datetimes up in the ordered index | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `vector-exact`, `vector-probe`, `sparse-index` |
+| `float-equality` | looks floats and datetimes up in the ordered index | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `bm25-combined`, `vector-exact`, `vector-probe`, `sparse-index` |
 | `fuzzy-prefilter` | rules strings out before the edit distance is computed | any path |
-| `fuzzy-grams` | finds the strings that a Fuzzy can match by their trigrams | `candidates`, `count-index`, `group-index`, `bm25-filtered` |
-| `glob-prefix` | reads only values that begin like a glob pattern | `candidates`, `count-index`, `group-index`, `bm25-filtered` |
+| `fuzzy-grams` | finds the strings that a Fuzzy can match by their trigrams | `candidates`, `count-index`, `group-index`, `bm25-filtered`, `bm25-combined` |
+| `glob-prefix` | reads only values that begin like a glob pattern | `candidates`, `count-index`, `group-index`, `bm25-filtered`, `bm25-combined` |
 | `group-predicate` | counts groups and distinct values in the index | `count-index`, `group-index` |
 | `in-set` | looks values up in the list of an In as a set | any path |
 | `in-stream` | reads the matches of an In as one stream for a text ranking | `bm25-filtered` |
 | `matching-predicate` | finds the few matches of words and negations in the index | `candidates` |
 | `normalise` | plans And and Or without superfluous levels | any path |
-| `pattern-grams` | finds the strings that a Regex, Glob or IGlob can match by their trigrams | `candidates`, `count-index`, `group-index`, `bm25-filtered` |
-| `per-deepen` | answers limit.per from longer and longer pages | `ordered-walk`, `bm25-stream`, `bm25-filtered`, `vector-exact` |
+| `pattern-grams` | finds the strings that a Regex, Glob or IGlob can match by their trigrams | `candidates`, `count-index`, `group-index`, `bm25-filtered`, `bm25-combined` |
+| `per-deepen` | answers limit.per from longer and longer pages | `ordered-walk`, `bm25-stream`, `bm25-filtered`, `bm25-combined`, `vector-exact` |
 | `pinned-index` | reads pinned namespaces through their index | any path |
 | `rank-clause-candidates` | finds the matches of word conditions in a score formula in the index | `candidates`, `scan` |
 | `sparse-index` | ranks one sparse vector query from its postings | `sparse-index` |
 | `stem-cache` | remembers the stems of words | any path |
-| `term-budget` | counts only postings that exist towards the limit | `bm25-filtered` |
-| `text-ranges` | compares strings and UUIDs in the ordered index | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `vector-exact`, `vector-probe`, `sparse-index` |
+| `term-budget` | counts only postings that exist towards the limit | `bm25-filtered`, `bm25-combined` |
+| `text-ranges` | compares strings and UUIDs in the ordered index | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `bm25-combined`, `vector-exact`, `vector-probe`, `sparse-index` |
 | `vector-cache` | keeps scanned vector columns in memory | `candidates`, `vector-exact` |
 | `vector-membership` | tests the filter of a vector search in the index | `vector-exact`, `vector-probe` |
 | `vector-stubs` | reads documents of a vector search for the page only | `candidates`, `vector-exact`, `vector-probe` |
@@ -512,7 +543,7 @@ Use the [write](https://turbopuffer.com/docs/write), [query](https://turbopuffer
 | `GET /v1/namespaces/{name}/hint_cache_warm` | Answers at once, then loads scanned vector columns and index pages into memory in the background |
 | `POST /v1/namespaces/{name}/_debug/recall` (and `GET` with `num`, `top_k` for SDK 0.1.x) | Samples nearest neighbors and optionally returns ground truth. Compares search results with all vectors, read from the vector index if there is one, otherwise from every document. Supports asynchronous polling. |
 | `POST /v2/namespaces/{name}/explain_query` | Names the path that answers each part of the query, and why if it reads every document (see [Query plans](#query-plans)) |
-| `DELETE /v2/namespaces/{name}` | Removes the named namespace. Existing branches retain their documents. A namespace that does not exist gives 404 and changes nothing; a pending copy into that name goes on. |
+| `DELETE /v2/namespaces/{name}` | Removes the named namespace. It is missing from lists and gives 404 as soon as the request is answered; the rows of a large one are removed afterwards in short steps, between the writes of others. For 100,000 documents (882 MB) that took about four minutes, during which single writes of others waited up to 0.9 s. The name can be used again at once, though the first write to it may have to wait for the rest; if that takes longer than `REEF_WRITE_WAIT_SECONDS`, the write gets a 503 that says so and can be repeated. The space goes back to the file system in the background too. Existing branches retain their documents. A namespace that does not exist gives 404 and changes nothing; a pending copy into that name goes on. |
 | `DELETE /v1/namespaces/{name}/index` | Admin only. Drops derived indexes for a writable namespace. Documents remain searchable by scan until startup backfill or a manual rebuild. |
 | Legacy v1 | Column and row writes, query, metadata, HEAD, paginated export and deletion |
 
@@ -559,7 +590,8 @@ A `/v2` query response names in the header `x-reef-plan` how each part of the qu
 | `ordered-walk` | A sort by attributes follows the index and reads the documents of the page |
 | `count-index`, `group-index` | Aggregates in total or per group, from the index |
 | `bm25-stream`, `bm25-filtered` | Words ranked from the text index, without or with a filter |
-| `vector-exact`, `vector-probe` | All vectors compared, or those of the nearest clusters. `vector-probe` is also shown when such a search ended by comparing all vectors, or all that match its filter |
+| `bm25-combined` | A formula of text rankings, also with boosts by filters or a `Decay` on a date, combined from the text index |
+| `vector-exact`, `vector-probe` | All vectors compared, or all that match the filter; or only those of the nearest clusters |
 | `sparse-index` | One `SparseKNN` ranking from the index of sparse vectors |
 | `scan` | Every document is read |
 
@@ -585,7 +617,19 @@ A filter on an attribute that the namespace does not have is valid and treats th
 }
 ```
 
-A packed `upsert_columns.vector` is one base64 string of little-endian float32 coordinates in ID order, with equal dimensions for each ID. This is Reef's interpretation of the SDK union type. Hosted behavior has not been confirmed. Model reranking reports elapsed milliseconds and token usage. The local model counts words. External models use reported usage when present and a byte-based estimate otherwise. `performance.embedding_tokens` covers the texts that Reef actually sent for the request: a text that occurs twice counts once, and one whose vector Reef still remembers (`REEF_EMBED_CACHE_BYTES`) counts nothing.
+A packed vector column in `upsert_columns` is one flat list of numbers, or one base64 string of little-endian float32 values, in ID order and with equal dimensions for each ID. It works for `vector` and for every attribute whose declared type is a dense vector. This is Reef's interpretation of the SDK union type. Hosted behavior has not been confirmed.
+
+A list of numbers in an attribute that the schema does not declare is stored as `[]float`, a filterable array of numbers, and not as a vector: the write answers 200, the attribute cannot be searched by distance, and its index costs space. Every vector column has to be declared in the write that creates the namespace; adding one later answers 400 ("Vector attributes must be configured at namespace creation"). To move to a second embedding, create a new namespace that declares both columns, and write the documents again with their new vectors:
+
+```json
+{
+  "distance_metric": "cosine_distance",
+  "schema": {"vector_v2": {"type": "[1024]f16", "ann": true}},
+  "upsert_rows": [{"id": 1, "vector": [0.1, 0.2], "vector_v2": "BASE64_OR_LIST_OF_1024_NUMBERS"}]
+}
+```
+
+Model reranking reports elapsed milliseconds and token usage. The local model counts words. External models use reported usage when present and a byte-based estimate otherwise. `performance.embedding_tokens` covers the texts that Reef actually sent for the request: a text that occurs twice counts once, and one whose vector Reef still remembers (`REEF_EMBED_CACHE_BYTES`) counts nothing.
 
 See the [Python reference review](docs/PYTHON-CONTRACT.md) for the evidence and migration criteria.
 
@@ -614,17 +658,17 @@ Attributes with `sparse_knn` have an index of their own. A `rank_by` that is one
 
 ### Full-text index
 
-Reef stores term frequencies, document lengths and field totals transactionally for fields with `full_text_search`. Simple BM25 and combinations of BM25 leaves using Sum, Max and nonnegative Product weights can read postings directly. A selective attribute filter can reduce the documents fetched while scores still use term frequencies and average lengths across the whole namespace. For other filters, rare terms can narrow the candidates through a bounded postings lookup. Reef applies the complete filter before taking the requested page.
+Reef stores term frequencies, document lengths and field totals transactionally for fields with `full_text_search`. Simple BM25 and formulas of Sum, Max and nonnegative Product weights over BM25 parts, filters and `Decay` on a date can read postings directly. A selective attribute filter can reduce the documents fetched while scores still use term frequencies and average lengths across the whole namespace. For other filters, rare terms can narrow the candidates through a bounded postings lookup. Reef applies the complete filter before taking the requested page.
 
 Changing the full-text options of an attribute answers at once. New postings are then built beside the old ones, in steps that hold the write lock for about 40 ms each, and queries follow the old options until the new postings are complete. The schema shows the new options, and `index.status` in the metadata is `updating` until then. An attribute that becomes filterable or searchable for the first time can be used at once; queries that need its index scan until it is built. Such builds continue after a restart. An older release does not trust an index with a changed attribute and rebuilds it at its start.
 
-BM25 with common words, a prefix, highlights, a limit per group or a broad filter is answered from the postings too. Ranking formulas that mix text with attributes, such as `Decay` or a boost by a filter, still read every document. See [How fast is it](#how-fast-is-it). Encrypted namespaces keep document contents out of the index tables. The current text index stores no token positions, so phrase matching still uses the analyzer.
+BM25 with common words, a prefix, highlights, a limit per group or a broad filter is answered from the postings too. So are formulas that boost a text ranking by a filter or by a `Decay` on a date. A formula still reads every document if it has no BM25 part, if it contains `Saturate`, `Attribute`, `SparseKNN` or a `Decay` over plain numbers, if one of its filters looks for words or cannot be answered from the index alone, or if the namespace has more than 500,000 documents. See [How fast is it](#how-fast-is-it). Encrypted namespaces keep document contents out of the index tables. The current text index stores no token positions, so phrase matching still uses the analyzer.
 
 See the [10k query and ingestion measurements](benchmarks/results/s4-10k-384.md) for the read and write tradeoff. Index format 3 added text tables, format 4 dropped postings for long filterable values, format 6 added the attribute index in value order for numbers and datetimes, format 8 added strings, UUIDs and array elements to it, and format 9 (current) stores these values only there. Writing 100,000 documents took 14.6 to 15.4 s with format 6, 24.3 to 24.8 s with format 8 and 13.4 s with format 9, and the file had 103, 138 and 97 MB. Indexes older than format 4 rebuild from document payloads in the background. Queries can use scans while backfill runs. Follow the [upgrade procedure](#upgrades).
 
 ### Index operation
 
-Unencrypted namespaces, pinned or not, can use the persistent vector index. ANN scans exactly by default through 100,000 vectors per column. For larger columns, use kNN when exact ranking is required. `REEF_ANN_PROBES` overrides automatic ANN selection. `REEF_INDEX=0` selects scans and writes in that mode can remove derived indexes. Startup rebuilds missing or outdated indexes when indexing is enabled. Allow time and disk space for backfill before sending traffic.
+Unencrypted namespaces, pinned or not, can use the persistent vector index. ANN is exact by default for columns that fit the memory for vector columns; see [`REEF_ANN_EXACT_BELOW`](#settings). For others, use kNN when exact ranking is required. `REEF_ANN_PROBES` overrides automatic ANN selection. `REEF_INDEX=0` selects scans and writes in that mode can remove derived indexes. Startup rebuilds missing or outdated indexes when indexing is enabled. Allow time and disk space for backfill before sending traffic.
 
 Use `python -m reef.index check --db PATH` on an existing database. To regenerate derived data after taking a backup, use `python -m reef.index rebuild --db PATH --namespace NAME`. Use the same key configuration as the service. Document bodies are authoritative. Training runs on a background thread after the commit. `check` opens the file read-only and never migrates it. `rebuild` works in short write transactions beside other writers. Queries on the namespace scan until it is done. If it is stopped, the next start of the server completes the index.
 
@@ -757,7 +801,7 @@ For a separate model service, set the following environment variables before sta
 | OpenAI-compatible embedding endpoint | `REEF_EMBED_URL` (full endpoint), `REEF_EMBED_MODEL`, `REEF_EMBED_DIMS` | `REEF_EMBED_TOKEN` |
 | Cohere-style reranking endpoint | `REEF_RERANK_URL` (full endpoint), `REEF_RERANK_MODEL` | `REEF_RERANK_TOKEN` |
 
-With `REEF_EMBED_URL` set, `REEF_EMBED_MODELS` can register named models as a JSON object at the same endpoint. The settings below register `my-embedding-model` with two output sizes and an upstream model name. Use `dtypes` and `default_dtype` to configure the storage precision. Registered models default to `f16`. A model registered under a name that turbopuffer documents, such as `voyage/voyage-4`, takes the documented dimensions unless the entry states its own; use `alias` for the name that your endpoint knows. A longer text than the model reads is cut at its end. The limit is `max_input_bytes`. Its default is the documented context length of the model at 4 bytes per token, or 131,072 bytes for other names. Set it lower if your texts have more tokens per byte, or the endpoint may refuse them. The single-model environment variables above use `f32`.
+With `REEF_EMBED_URL` set, `REEF_EMBED_MODELS` can register named models as a JSON object at the same endpoint. The settings below register `my-embedding-model` with two output sizes and an upstream model name. Use `dtypes` and `default_dtype` to configure the storage precision. Registered models default to `f16`. A model registered under a name that turbopuffer documents, such as `voyage/voyage-4`, takes the documented dimensions unless the entry states its own; use `alias` for the name that your endpoint knows. A longer text than the model reads is cut at its end. The limit is `max_input_bytes`. Its default is the documented context length of the model at 4 bytes per token, or 131,072 bytes for other names. Set it lower if your texts have more tokens per byte, or the endpoint may refuse them. Reef asks the endpoint for vectors of the column's length. If the endpoint returns longer ones all the same, the request fails with HTTP 502, unless the entry has `"truncate": true`: then Reef keeps the first values and scales them to unit length. Set it only for models that were trained for shortened vectors (Matryoshka embeddings), since for others the shortened vectors rank badly. The single-model environment variables above use `f32`.
 
 ```json
 {
@@ -768,7 +812,8 @@ With `REEF_EMBED_URL` set, `REEF_EMBED_MODELS` can register named models as a JS
     "query_template": {"prefix": "query: ", "tokens": 2},
     "document_template": {"prefix": "passage: ", "tokens": 2},
     "max_input_bytes": 32768,
-    "max_batch_tokens": 100000
+    "max_batch_tokens": 100000,
+    "truncate": false
   }
 }
 ```
@@ -780,9 +825,11 @@ With `REEF_EMBED_URL` set, `REEF_EMBED_MODELS` can register named models as a JS
 * Reef refuses to start when `REEF_API_KEY` is shorter than 16 characters; set `REEF_ALLOW_WEAK_KEY=1` to allow it (for local experiments only).
 * Set `REEF_READ_KEY` to a separate bearer token for read access across all namespaces. Keep the admin key private. Both keys are service-wide.
 * Set `REEF_WRITE_BYTES_PER_SECOND` to a positive integer to enable per-namespace backpressure. Once a one-second window reaches the limit, further ordinary writes get HTTP 429 with retry headers. The first request can exceed the limit. The setting is off by default. It controls request volume, independent of indexing.
-* `REEF_MAX_CONCURRENT_QUERIES` (default 8) caps queries executing at once across all namespaces, and `REEF_MAX_QUEUED_QUERIES` (default 16) caps queries waiting for a slot; beyond that, or after the 0.8 s admission wait, queries get HTTP 429. Pinned namespaces and heavy legacy reads share this cap. Queries that call a model provider hold no slot while they wait for it; they are limited to the same total by a count of their own. `/healthz` answers from a storage probe cached for one second and reports a short write-lock check in the `x-reef-writable` header.
+* `REEF_MAX_CONCURRENT_QUERIES` (default 8) caps queries executing at once across all namespaces, and `REEF_MAX_QUEUED_QUERIES` (default 16) caps queries waiting for a slot; beyond that, or after the 0.8 s admission wait, queries get HTTP 429. A lower cap can answer more: vector searches on 400 small tenants with 8 clients on 4 cores gave 256, 205, 137 and 114 answers per second with a cap of 1, 2, 4 and 8. The default stays 8, because a lower cap refused more requests and, for small tenants with uploads, had a worse p99 (182 ms against 132); [the tables](docs/PLAN-USE-CASES.md#result-of-the-gate). Pinned namespaces and heavy legacy reads share this cap.
+* While several namespaces have queries, they share these places (`REEF_QUERY_SHARE`): a free place goes to the namespace that runs the fewest queries, and one namespace runs at most a quarter of `REEF_MAX_CONCURRENT_QUERIES` until no other has had a query for a second. If every place is taken, a query of a namespace that holds fewer takes the place of the newest waiting query of the one that holds the most, which gets HTTP 429 and is repeated by the SDKs. A query is never refused while a place is free: one that has waited its 0.8 s behind the share starts in such a place. A namespace that is alone may use every place, so a single tenant notices nothing. The share has a price for the busiest namespace: in a mix of tenants of very different size with 16 clients the median answer took 160 ms instead of 260, but the slowest 5 % took 0.7 s instead of 0.3, at the same number of answers per second. `REEF_QUERY_SHARE=off` avoids that and gives up the protection. In one replay a search of a small workspace beside 16 busy clients of another took 38 ms instead of 325, and none was refused beside 32, where 63 of 74 were before.
+* Queries that call a model provider hold no slot while they wait for it; they are limited to the same total by a count of their own, in order of arrival. `/healthz` answers from a storage probe cached for one second and reports a short write-lock check in the `x-reef-writable` header.
 * `REEF_QUERY_TIMEOUT_SECONDS` (default 30, `0` disables) starts when a `/v2` query arrives (for the v1 API, recall and `explain_query` after admission) and covers the wait for a slot, calls to model providers, reading snapshots, index candidate selection, every shard of a search, ranking, aggregation and highlighting. Row loops check the deadline, and a watchdog interrupts the running SQL statement of a query that reads from the database on demand. The query then returns HTTP 503 with `x-should-retry: false`, because the same query would take as long again. A query that lost at least a tenth of the limit (and 0.05 seconds) waiting for other queries says so in its error and carries no such header.
-* Decoded request bodies are limited to `REEF_MAX_WRITE_BODY_BYTES` (default 512,000,000) on namespace writes and `REEF_MAX_QUERY_BODY_BYTES` (default 4 MiB) on every other route, where `REEF_MAX_QUERY_JSON_CONTAINERS` (default 100,000) also caps JSON arrays and objects before parsing.
+* Decoded request bodies are limited to `REEF_MAX_WRITE_BODY_BYTES` (default 512,000,000) on namespace writes and `REEF_MAX_QUERY_BODY_BYTES` (default 4 MiB) on every other route, where `REEF_MAX_QUERY_JSON_CONTAINERS` (default 100,000) also caps JSON arrays and objects before parsing. A body over its byte limit gets HTTP 413.
 * `/_debug/recall` accepts only `num`, `top_k`, `filters`, `rank_by` and `include_ground_truth`, with `num * top_k` up to `REEF_RECALL_MAX_ROWS` (default 10,000) and results up to `REEF_RECALL_MAX_RESULT_BYTES` (default 4 MiB); `REEF_MAX_PENDING_RECALLS` (default 4) caps queued asynchronous recalls per namespace.
 * On creation, use `"sharding":{"num_shards":4}` for stable local hash partitions. Unpinned dense vector searches with simple numeric limits can scan one shard at a time and merge the nearest candidates. Other queries use the full snapshot. Copies can change shard count. All partitions share a host and database.
 * Asynchronous copies enqueue local work in SQLite. Poll the returned Location for the result. Unfinished work resumes on server startup. A copy sees writes made to the original source before execution. If its source or destination namespace lifetime changes, the operation reports a 409 result. A namespace deletion also removes operations addressed to that name.
@@ -795,7 +842,7 @@ Set `REEF_KEYS_FILE` to a file outside the repository containing a JSON mapping 
 docker compose -f compose.yaml -f compose.keys.yaml up --build --wait
 ```
 
-On the first write, include `"encryption":{"mode":"customer-managed","key_name":"catalog-v1"}` using an existing key name. Later writes may send the same setting again; another one gets 400. AES-256-GCM protects document bodies, including vectors. IDs, namespace names, schema, sizes and operational metadata remain visible. Keys are read at startup. Copy into a fresh namespace with a new key name to rotate. Keep the old key for branches and backups. An explicit copy with `"encryption":{"mode":"default"}` writes plaintext. No cloud KMS calls occur.
+On the first write, include `"encryption":{"mode":"customer-managed","key_name":"catalog-v1"}` using an existing key name. Later writes may send the same setting again; another one gets 400. AES-256-GCM protects document bodies, including vectors. IDs, namespace names, schema, sizes and operational metadata remain visible. The keyring is read again when it changes, in the same way as the [file of API keys](#api-compatibility-and-scoped-access). A namespace whose key is gone from it, or has another value, answers HTTP 503 "Namespace key unavailable" or "Incorrect namespace key", and what the server held of it in memory in clear text is dropped; with the key back it works again. Copy into a fresh namespace with a new key name to rotate. Keep the old key for branches and backups. An explicit copy with `"encryption":{"mode":"default"}` writes plaintext. No cloud KMS calls occur.
 
 ## Verification and references
 
@@ -813,12 +860,26 @@ See the [compatibility matrix](COMPATIBILITY.md) for verified, partial and missi
 
 Base64 vector output defaults to little-endian float32. The external Blowfish comparison sets `REEF_LEGACY_I8=1` for its older signed-byte output convention. The unit suite tests default float32 output.
 
-For scoped access, point `REEF_ACCESS_FILE` at a private JSON file outside the repo and use `docker compose -f compose.yaml -f compose.access.yaml up --build --wait`. Replace the placeholder with a random secret. Keys load at startup. The caller needs write access to the destination and read access to the source. A copy can instead supply a separate local source credential as described below. Listing requires list or admin access. The existing read key no longer lists namespaces. As in the reference, `write` also allows deleting a namespace, patching its metadata and sending a warm hint. This includes `read_only` and `pinning`: at most 256 namespaces can be pinned on a server, and all keys share that number. Without `read`, the answer to a metadata change holds only the settings that the request set. Dropping a namespace's index needs `admin`. A grant with `write` but not `read` cannot use write conditions, `patch_by_filter`, `delete_by_filter` or `return_affected_ids`, because their results reveal stored documents.
+For scoped access, point `REEF_ACCESS_FILE` at a private JSON file outside the repo and use `docker compose -f compose.yaml -f compose.access.yaml up --build --wait`. Replace the placeholder with a random secret. The caller needs write access to the destination and read access to the source. A copy can instead supply a separate local source credential as described below. Listing requires list or admin access. The existing read key no longer lists namespaces. As in the reference, `write` also allows deleting a namespace, patching its metadata and sending a warm hint. This includes `read_only` and `pinning`: at most 256 namespaces can be pinned on a server, and all keys share that number. Without `read`, the answer to a metadata change holds only the settings that the request set. Dropping a namespace's index needs `admin`. A grant with `write` but not `read` cannot use write conditions, `patch_by_filter`, `delete_by_filter` or `return_affected_ids`, because their results reveal stored documents.
+
+A grant says which namespaces its key may use in one of three forms: `names` lists exact names, `prefix` is one beginning of names, and `prefixes` lists several. Names and prefixes can stand in one grant, so that a key covers a public namespace and a private one:
 
 ```json
-[{"key":"REPLACE_WITH_RANDOM_SECRET","prefix":"team-","permissions":["list","read","write"]}]
+[
+  {"key":"REPLACE_WITH_RANDOM_SECRET_1","names":["tenant-1"],"permissions":["read","write"]},
+  {"key":"REPLACE_WITH_RANDOM_SECRET_2","prefix":"team-","permissions":["list","read","write"]},
+  {"key":"REPLACE_WITH_RANDOM_SECRET_3","prefixes":["public-","docs-"],"names":["tenant-2"],"permissions":["read"]}
+]
+```
+
+A prefix covers every name that starts with it: `"prefix":"tenant-1"` also opens `tenant-10`. Use `names` for a key of one tenant, or end the prefix with a separator that no name of another tenant has at that place. The empty prefix covers every namespace. At start Reef logs a warning for each prefix that also begins a longer prefix or a name of another grant:
+
+```text
+REEF_ACCESS_FILE: the prefix 'tenant-1' of one grant also covers 'tenant-10' of another grant; use names to cover a namespace alone
 ```
 
 For a copy between local scopes, pass `copy_from_namespace` as an object with `source_namespace` and `source_api_key`. The latter must be a locally configured token with read permission on the source. The destination still requires the caller's write permission. Supply secrets only over a trusted connection and keep request bodies out of logs. Reef removes the source key before it stores pending operations. Branches always use the caller's own source access. The optional `source_region` must match an explicitly configured `REEF_REGION`. All copies stay in the same SQLite database.
+
+To add, change or remove keys, change the file: a running server looks at it every two seconds and also reads it at once on the signal `SIGHUP`. It then uses the new set of keys as a whole. A file that cannot be read or is malformed changes nothing, and the log names the reason (`REEF_ACCESS_FILE was not read again and the former keys stay in use`), so look at the log after a change; at a start such a file stops the server. Write a new file beside the old one and rename it, so that the server never sees half of it. Compose mounts the file by itself, and a container does not see a renamed one: there, overwrite its content in place (`cat new.json > access.json`). The keys in `REEF_API_KEY` and `REEF_READ_KEY` still change only with a restart. The number of keys does not slow requests down.
 
 Asynchronous copy and recall requests accept `Prefer: respond-async`. Poll the Location header for stage progress and results; a running copy also reports `progress_percent`. On upgrade, unfinished jobs queued before namespace lifetime tracking finish with a 409 result and can be resubmitted. Completed results expire from the API after an hour and are cleaned up on subsequent submissions. Copies allocate independent payloads in the same database. Keep off-host backups.

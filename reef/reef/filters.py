@@ -9,7 +9,14 @@ from functools import lru_cache
 
 from . import deadline
 from .config import index_settings
-from .schema import _scalar, is_vector_type, parse_datetime, type_of, untyped_attributes
+from .schema import (
+    _scalar,
+    is_vector_type,
+    parse_datetime,
+    plain_uuids,
+    type_of,
+    untyped_attributes,
+)
 from .text import tokenize, tokenize_query
 
 _COMPARISONS = {"Lt": operator.lt, "Lte": operator.le, "Gt": operator.gt, "Gte": operator.ge}
@@ -140,6 +147,15 @@ def _equal(left, right):
     return left == right
 
 
+def _plain_operands(values, kind):
+    """Whether a list holds only integers or UUIDs of the attribute's type, written as Reef stores them."""
+    types = set(map(type, values))
+    if types == {int} and kind in ("int", "uint"):
+        least, most = (0, 2**64) if kind == "uint" else (-(2**63), 2**63)
+        return least <= min(values) and max(values) < most
+    return types == {str} and kind == "uuid" and plain_uuids(values)
+
+
 def _array(value):
     return value if isinstance(value, (list, tuple)) else ()
 
@@ -197,7 +213,9 @@ def _prepare(op, expected, name, field, options, dynamic=False):
         value = convert(expected, operand=True)
         return lambda actual: any(_equal(convert(item), value) for item in _array(actual))
     if op in _ARRAY_VALUES:
-        values = [convert(value, operand=True) for value in _array(expected)]
+        values = _array(expected)
+        if not _plain_operands(values, kind):
+            values = [convert(value, operand=True) for value in values]
 
         exact = {"string": str, "uuid": str, "int": int, "uint": int, "datetime": int}.get(kind)
         if exact and "in-set" not in index_settings.disabled:
@@ -290,6 +308,8 @@ def _strings(actual):
 
 def _validate_literal(value, depth=0):
     if isinstance(value, (list, tuple)) and depth < 8:
+        if set(map(type, value)) <= {str, int, bool}:
+            return
         for item in value:
             _validate_literal(item, depth + 1)
     elif value is None or isinstance(value, (str, bool, int)):

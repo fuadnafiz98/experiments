@@ -65,6 +65,9 @@ EXPECTED = (
     "put behind a later column",
     "fail",
     "roll back",
+    "rest",
+    "forget",
+    "put kept out by columns in use",
     "answer from an old snapshot",
 )
 PATIENCE_SECONDS = 120
@@ -135,6 +138,7 @@ class Recorder:
     def __init__(self, path):
         self.local = threading.local()
         self.identities, self.history = {}, {}
+        self.clock = 0.0
         self.store = Store(path)
         self.real_lock = self.store._write_lock
         self.store._write_lock = self.write_lock
@@ -145,6 +149,7 @@ class Recorder:
             "get": vector_cache._Cache.get,
             "put": vector_cache._Cache.put,
             "alone": vector_cache._Cache.alone,
+            "forget": vector_cache._Cache.forget,
             "add": vector_cache._Loading.add,
         }
 
@@ -158,6 +163,8 @@ class Recorder:
             mock.patch.object(vector_cache._Cache, "get", lambda *args: self.get(*args)),
             mock.patch.object(vector_cache._Cache, "put", lambda *args: self.put(*args)),
             mock.patch.object(vector_cache._Cache, "alone", lambda *args: self.alone(*args)),
+            mock.patch.object(vector_cache._Cache, "forget", lambda *args: self.forget(*args)),
+            mock.patch.object(vector_cache, "monotonic", lambda: self.clock),
             mock.patch.object(vector_cache._Loading, "add", lambda *args: self.add(*args)),
         ]
         for hook in hooks:
@@ -218,16 +225,17 @@ class Recorder:
         return states
 
     def cached(self):
-        """Return (place, identity, revision, vectors, committed vectors) of every cached column."""
-        found = []
-        for key, column in vector_cache._of(self.store)._columns.items():
+        """Return (place, identity, revision, vectors, whether it is in use, committed vectors)."""
+        found, cache = [], vector_cache._of(self.store)
+        for key, column in cache._columns.items():
             place = PLACES.index(key) + 1
             identity = self.identities[column.identity]
             committed = self.history.get((place, identity, column.revision))
             if committed is None:
                 raise AssertionError(f"Revision {column.revision} of {key} is cached but not committed")
             vectors = contents(column.keys, column.matrix)
-            found.append((place, identity, column.revision, vectors, committed))
+            used = cache._last_use[key] > self.clock - vector_cache.IN_USE_SECONDS
+            found.append((place, identity, column.revision, vectors, used, committed))
         return found
 
     def busy(self):
@@ -354,7 +362,22 @@ class Recorder:
         evicted = len(before - set(cache._columns))
         merged = self.local.phase == "view"
         late = cache._columns.get(place, column).revision > column.revision
-        self.note("put", cache=self.cached(), evicted=evicted, merged=merged, late=late)
+        kept_out = cache._columns.get(place) is not column and not late
+        self.note(
+            "put", cache=self.cached(), evicted=evicted, merged=merged, late=late, kept_out=kept_out
+        )
+
+    def forget(self, cache, name):
+        """Record _Cache.forget."""
+        self.pause()
+        self.real["forget"](cache, name)
+        self.note("forget", cache=self.cached())
+
+    def rest(self):
+        """Let so much time pass that no cached column counts as in use."""
+        self.pause()
+        self.clock += vector_cache.IN_USE_SECONDS
+        self.note("rest", cache=self.cached())
 
     @contextmanager
     def alone(self, cache, place, size, budget):
@@ -458,6 +481,7 @@ def write(recorder, rng, focus):
         if focus.share == 1
         else rng.choice(
             ["upsert"] * 5
+            + ["forget"]
             + ["delete"] * 3
             + ["lose", "lose", "patch", "inside", "inside", "rebuild", "recreate", "branch", "reopen"]
         )
@@ -465,6 +489,9 @@ def write(recorder, rng, focus):
     if step == "reopen":
         Store(store.path)
         recorder.commit()
+        return
+    if step == "forget":
+        vector_cache.forget(store, name)
         return
     with store.transaction(write=True) as db:
         if step == "upsert":
@@ -514,6 +541,8 @@ def write_and_read(recorder, db, rng, name, keys):
 def read(recorder, rng, warmer, focus):
     """Use the cache once: searches in one snapshot, or a run of the warmer."""
     local = recorder.local
+    if rng.random() < 0.4:
+        recorder.rest()
     local.failing = rng.random() < (0.05 if focus.share == 1 else 0.15)
     try:
         if rng.random() < 0.2:
@@ -597,7 +626,7 @@ def field_literal(name, value):
     if name == "db":
         return tuples(map(state_literal, value))
     if name == "cache":
-        return tuples(tuples((*one[:3], f"V({tuples(one[3])})")) for one in value)
+        return tuples(tuples((*one[:3], f"V({tuples(one[3])})", str(one[4]).upper())) for one in value)
     if name == "vec":
         return f"V({tuples(value)})"
     if name == "busy":
@@ -612,10 +641,10 @@ def field_literal(name, value):
 def trace_literal(trace):
     """Return a trace in TLA+."""
     columns = (
-        f"C({place},{identity},{revision},{tuples(vectors)},{tuples(committed)})"
-        for place, identity, revision, vectors, committed in trace["cache"]
+        f"C({place},{identity},{revision},{tuples(vectors)},{str(used).upper()},{tuples(committed)})"
+        for place, identity, revision, vectors, used, committed in trace["cache"]
     )
-    unused = {"changes", "evicted", "merged", "late"}
+    unused = {"changes", "evicted", "merged", "late", "kept_out"}
     events = (
         "["
         + ",".join(f"{key}|->{field_literal(key, event[key])}" for key in event if key not in unused)
@@ -638,8 +667,8 @@ def replay(traces, budget):
         "EXTENDS VectorCache",
         "V(numbers) == [k \\in Keys |-> IF numbers[k] = 0 THEN None ELSE numbers[k]]",
         "S(i, r, f, v, l) == [identity |-> i, revision |-> r, floor |-> f, vec |-> V(v), log |-> l]",
-        "C(p, i, r, v, t) == "
-        "[place |-> p, identity |-> i, revision |-> r, vec |-> V(v), truth |-> V(t)]",
+        "C(p, i, r, v, u, t) == "
+        "[place |-> p, identity |-> i, revision |-> r, vec |-> V(v), truth |-> V(t), used |-> u]",
         *(f"{name} == {trace_literal(trace)}" for name, trace in zip(names, traces)),
         f"Traces == {tuples(names)}",
         "====",
@@ -663,6 +692,7 @@ def replay(traces, budget):
         *INVARIANTS,
         "PROPERTIES",
         "NeverReplacedByOlder",
+        "InUseStays",
     ]
     with tempfile.TemporaryDirectory() as work:
         for name in MODULES:
@@ -715,6 +745,7 @@ def tally(traces, counts):
             counts["hit with changes"] += bool(event.get("changes"))
             counts["reserve refused"] += event.get("free") is False
             counts["put evicting others"] += bool(event.get("evicted"))
+            counts["put kept out by columns in use"] += bool(event.get("kept_out"))
             counts["put behind a later column"] += bool(event.get("late"))
             if kind == "put":
                 counts["put merged" if event["merged"] else "put loaded"] += 1

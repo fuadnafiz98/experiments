@@ -12,7 +12,7 @@ vars == <<db, cache, reader, tx>>
 
 Faults == {
     "none", "floor ignored", "own writes trusted", "partial load kept",
-    "identity kept", "log late", "older kept", "no eviction"}
+    "identity kept", "log late", "older kept", "no eviction", "in use pushed out"}
 
 ASSUME Fault \in Faults
 
@@ -25,7 +25,7 @@ Rows(vec) == {k \in Keys : vec[k] # None}
 Size(vec) == Cardinality(Rows(vec))
 
 Column(p, s, vec) == [place |-> p, identity |-> s.identity, revision |-> s.revision,
-                      vec |-> vec, truth |-> s.vec]
+                      vec |-> vec, truth |-> s.vec, used |-> TRUE]
 
 Follows(s, c) ==
     /\ c.identity = s.identity
@@ -44,10 +44,14 @@ Without(columns, p) == SelectSeq(columns, LAMBDA c : c.place # p)
 
 Touched(p) ==
     IF Cached(p) = {} THEN cache
-    ELSE Append(Without(cache, p), cache[CHOOSE i \in Cached(p) : TRUE])
+    ELSE Append(Without(cache, p), [cache[CHOOSE i \in Cached(p) : TRUE] EXCEPT !.used = TRUE])
 
 RECURSIVE Used(_)
 Used(columns) == IF columns = <<>> THEN 0 ELSE Size(Head(columns).vec) + Used(Tail(columns))
+
+InUse(p) ==
+    IF Fault = "in use pushed out" THEN 0
+    ELSE Used(SelectSeq(cache, LAMBDA c : c.place # p /\ c.used))
 
 RECURSIVE Trimmed(_)
 Trimmed(columns) ==
@@ -60,6 +64,7 @@ Stored(c) ==
         /\ Fault # "older kept"
     THEN cache
     ELSE IF Size(c.vec) > Budget THEN Without(cache, c.place)
+    ELSE IF InUse(c.place) + Size(c.vec) > Budget THEN cache
     ELSE Trimmed(Append(Without(cache, c.place), c))
 
 Holding == {"merging", "reserved", "reading", "holding"}
@@ -74,7 +79,7 @@ Reserved(holders) ==
 
 Free(r) ==
     /\ \A other \in Busy : reader[other].place # reader[r].place
-    /\ Reserved(Busy) + Size(reader[r].snap.vec) <= Budget
+    /\ InUse(reader[r].place) + Reserved(Busy) + Size(reader[r].snap.vec) <= Budget
 
 Differ(old, new) == {k \in Keys : old[k] # new[k]}
 
@@ -172,6 +177,20 @@ RollBack ==
     /\ tx' = None
     /\ UNCHANGED <<db, cache, reader>>
 
+Rested(n) == [i \in DOMAIN cache |-> IF i <= n THEN [cache[i] EXCEPT !.used = FALSE] ELSE cache[i]]
+
+Rest ==
+    /\ Cardinality(Places) > 1
+    /\ \E i \in DOMAIN cache : cache[i].used /\ cache' = Rested(i)
+    /\ UNCHANGED <<db, reader, tx>>
+
+Kept(gone) == SelectSeq(cache, LAMBDA c : c.place \notin gone)
+
+Forget(p) ==
+    /\ \E i \in Cached(p) : MayDecline \/ cache[i].identity # db[p].identity
+    /\ cache' = Kept({p})
+    /\ UNCHANGED <<db, reader, tx>>
+
 NoSnapshot == [identity |-> 0, revision |-> 0, floor |-> 0, vec |-> Empty, log |-> {}]
 
 Idle == [pc |-> "idle", place |-> None, snap |-> NoSnapshot, dirty |-> FALSE,
@@ -266,6 +285,13 @@ PassOver(r) ==
     /\ cache' = Touched(reader[r].place)
     /\ UNCHANGED <<db, tx>>
 
+ProbeInstead(r) ==
+    /\ MayDecline
+    /\ reader[r].pc = "refused"
+    /\ Goes(r, "done")
+    /\ cache' = Touched(reader[r].place)
+    /\ UNCHANGED <<db, tx>>
+
 LaterThere(r) ==
     \E i \in Cached(reader[r].place) :
         /\ cache[i].identity = reader[r].snap.identity
@@ -336,7 +362,7 @@ StoreChanges ==
 Finishes(r) ==
     \/ Hit(r) \/ Miss(r) \/ PassBy(r)
     \/ Enough(r) \/ ReserveMerge(r) \/ PutMerged(r)
-    \/ ReadStore(r) \/ Leave(r) \/ ReserveLoad(r) \/ PassOver(r) \/ StartLoad(r)
+    \/ ReadStore(r) \/ Leave(r) \/ ReserveLoad(r) \/ PassOver(r) \/ ProbeInstead(r) \/ StartLoad(r)
     \/ ReadBatch(r) \/ PutLoaded(r) \/ FailLoad(r) \/ Release(r)
 
 ReaderSteps(r) ==
@@ -345,7 +371,9 @@ ReaderSteps(r) ==
     \/ Again(r)
     \/ End(r)
 
-Next == StoreChanges \/ \E r \in Readers : ReaderSteps(r)
+CacheChanges == Rest \/ \E p \in Places : Forget(p)
+
+Next == StoreChanges \/ CacheChanges \/ \E r \in Readers : ReaderSteps(r)
 
 Spec == Init /\ [][Next]_vars
 
@@ -384,6 +412,10 @@ CachedRevisionIsCommitted ==
 
 MemoryIsBounded == Used(cache) <= Budget /\ Reserved(Busy) <= Budget
 
+LargerColumnsAreProbed ==
+    /\ \A i \in DOMAIN cache : Size(cache[i].vec) <= Budget
+    /\ \A r \in Busy : Size(reader[r].snap.vec) <= Budget
+
 OneColumnPerPlace == \A i, j \in DOMAIN cache : cache[i].place = cache[j].place => i = j
 
 OneProducerPerPlace == \A r, q \in Busy : reader[r].place = reader[q].place => r = q
@@ -395,6 +427,11 @@ NeverReplacedByOlder ==
         /\ cache[i].place = cache'[j].place
         /\ cache[i].identity = cache'[j].identity
         => cache[i].revision <= cache'[j].revision]_vars
+
+InUseStays ==
+    [][\A i \in DOMAIN cache : cache[i].used =>
+        \/ \E j \in DOMAIN cache' : cache'[j].place = cache[i].place
+        \/ UNCHANGED reader /\ \E gone \in SUBSET Places : cache' = Kept(gone)]_vars
 
 Current(p) == \E i \in Cached(p) : Follows(db[p], cache[i])
 

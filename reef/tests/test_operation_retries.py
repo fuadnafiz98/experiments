@@ -32,11 +32,11 @@ def failing(store, failures):
     other, left = Store(store.path), [None] * failures
     transaction = other.transaction
 
-    def fail(write=False):
+    def fail(write=False, **options):
         if write and left:
             left.pop()
             raise sqlite3.OperationalError("disk I/O error")
-        return transaction(write)
+        return transaction(write, **options)
 
     other.transaction = fail
     return other

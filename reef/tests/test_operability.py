@@ -394,6 +394,7 @@ def test_full_database_returns_507_reports_unwritable_and_delete_frees_space(
         assert "reef_storage_full_total" in client.get("/metrics").text
         before = pages(path)[0]
         assert client.delete("/v2/namespaces/fill0").status_code == 200
+        settle(client)
         count, free = pages(path)
         assert free == 0 and count < before
         assert (

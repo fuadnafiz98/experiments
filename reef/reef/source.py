@@ -28,7 +28,7 @@ from .bodies import without_members
 from .config import env_int, index_settings
 from .deadline import QueryTimeout, check, checked, scanning
 from .filters import compile_filter
-from .index_meta import NUMERIC_FORMAT, measured_totals, read_meta
+from .index_meta import NUMERIC_FORMAT, logical_totals, read_meta
 from .layout import Codec, read_layout
 from .schema import _DENSE, is_vector_type, type_of, untyped_attributes
 
@@ -36,12 +36,8 @@ PROJECTIONS = {"include_attributes", "exclude_attributes"}
 
 
 def payload_totals(db, name):
-    """Count documents and stored bytes without transferring payloads into Python.
-
-    An indexed namespace has a row that triggers keep exact; others are measured.
-    """
-    tracked = db.execute("SELECT docs,bytes FROM namespace_sizes WHERE name=?", (name,)).fetchone()
-    return tracked or measured_totals(db, name)
+    """(documents, their logical bytes) of a namespace."""
+    return logical_totals(db, name)
 
 
 AFTER_STRING = (",", ":", "]", "}")
@@ -206,6 +202,7 @@ class IndexedSource:
         self.accounted = False
         self.plans = []
         self.declined_reason = None
+        self.exact_search = False
         self.memory = env_int(MEMORY_VARIABLE, 0) or None
 
     def _planned(self, path):
@@ -236,11 +233,15 @@ class IndexedSource:
         return self.examined
 
     def _body(self, key):
-        """The encoded document stored under `key`, or None."""
+        """(encoded document stored under `key`, its logical bytes), or None."""
         found = self.db.execute(
-            "SELECT body FROM docs JOIN payloads USING(pid) WHERE name=? AND key=?", (self.name, key)
+            "SELECT body,logical FROM docs JOIN payloads USING(pid) WHERE name=? AND key=?",
+            (self.name, key),
         ).fetchone()
-        return self.codec.open(key, found[0]) if found else None
+        if not found:
+            return None
+        data, logical = self.codec.open(key, found[0]), found[1]
+        return data, bodies.size(data) if logical is None else logical
 
     def _spend(self, size):
         """Count `size` bytes of documents about to be decoded, and stop a query beyond its limit."""
@@ -260,10 +261,7 @@ class IndexedSource:
         return json.loads(data)
 
     def bill_stored(self, keys):
-        """Account for reading the documents stored under `keys`, without reading them.
-
-        Namespaces with an index are not encrypted, so bodies.SIZE is the length of the document.
-        """
+        """Account for reading the documents stored under `keys`, without reading them."""
         if self.accounted:
             return
         fresh = [key for key in dict.fromkeys(keys) if key not in self.billed]
@@ -271,7 +269,7 @@ class IndexedSource:
         for batch in batched(fresh, SIZE_BATCH):
             check()
             count, size = self.db.execute(
-                f"""SELECT count(*),coalesce(sum({bodies.SIZE}),0) FROM docs JOIN payloads USING(pid)
+                f"""SELECT count(*),coalesce(sum({bodies.LOGICAL}),0) FROM docs
                 WHERE name=? AND key IN ({",".join("?" * len(batch))})""",
                 (self.name, *batch),
             ).fetchone()
@@ -299,9 +297,9 @@ class IndexedSource:
         for key in checked(keys):
             if key not in rows:
                 row = self.fetched.get(key)
-                if row is None and (data := self._body(key)) is not None:
-                    row = self._decode(data, openings)
-                    self.bill(key, bodies.size(data))
+                if row is None and (found := self._body(key)) is not None:
+                    row = self._decode(found[0], openings)
+                    self.bill(key, found[1])
                 rows[key] = row
         return {key: rows[key] for key in keys if rows[key] is not None}
 
@@ -320,9 +318,7 @@ class IndexedSource:
         """What select() returns, from the index, or None when only a scan can tell."""
         if (keys := self._few_candidates(part, schema)) is not None:
             self._planned("candidates")
-            rows = ann.rank_few(self, part, schema, metric, sorted(keys))
-            if rows is None:
-                rows = list(self.fetch(sorted(keys)).values())
+            rows = self._ranked_few(part, schema, metric, sorted(keys))
             return rows, rows
         many = self._many_operands(part)
         if (
@@ -337,7 +333,7 @@ class IndexedSource:
         )
         if selected is not None:
             if len(self.plans) == recorded:
-                self._planned("bm25-stream" if part.get("filters") is None else "bm25-filtered")
+                self._planned(plan.text_path(part))
             return selected
         if many:
             return None
@@ -346,10 +342,13 @@ class IndexedSource:
         except ann.Fallback as declined:
             self.declined_reason = declined.reason or self.declined_reason
             return None
-        field, operator, _ = part["rank_by"]
-        exact = operator == "kNN" or ann.exact_planned(self.db, self.name, field)
-        self._planned("vector-exact" if exact else "vector-probe")
+        self._planned("vector-exact" if self.exact_search else "vector-probe")
         return rows, rows
+
+    def _ranked_few(self, part, schema, metric, keys):
+        """The documents under a few keys, or those of them on the page of a vector search."""
+        rows = ann.rank_few(self, part, schema, metric, keys)
+        return list(self.fetch(keys).values()) if rows is None else rows
 
     def _many_operands(self, part):
         """Whether a scan is less work than planning with the long lists in the filter of a part."""
@@ -357,7 +356,10 @@ class IndexedSource:
         return expr is not None and attributes.many_operands(expr, self.count)
 
     def _nearest(self, part, schema, metric):
-        """The rows that contain the page of a vector search, or ann.Fallback."""
+        """The rows that contain the page of a vector search, or ann.Fallback.
+
+        `exact_search` tells whether every vector was compared that can be on the page.
+        """
         return ann.select(self, part, schema, metric)
 
     def _once(self, what, expr, compute):
@@ -418,15 +420,31 @@ class IndexedSource:
 
         def compute():
             rows, params = selected.members()
-            encoded = json.dumps(bulk.keys(self.db, f"({rows}) AS matching WHERE 1", params))
-            if "\\u0000" in encoded:
-                # Upstream fix: older SQLite releases end a text of a JSON array at U+0000.
-                return selected
-            return selected._replace(
-                members=lambda: ("SELECT value AS key FROM json_each(?)", [encoded])
-            )
+            keys = bulk.keys(self.db, f"({rows}) AS matching WHERE 1", params)
+            return self._from_known(selected, keys)
 
         return self._once("keys", expr, compute)
+
+    @staticmethod
+    def _from_known(selected, keys):
+        """The exact Predicate of a filter with the keys it selects as its members."""
+        encoded = json.dumps(list(keys))
+        if "\\u0000" in encoded:
+            # Upstream fix: older SQLite releases end a text of a JSON array at U+0000.
+            return selected
+        return selected._replace(
+            members=lambda: ("SELECT value AS key FROM json_each(?)", [encoded]), estimate=len(keys)
+        )
+
+    def _overlaps(self, expr, schema):
+        """Whether the conditions of an Or match the same documents so often that a scan is faster."""
+        if not self.covered or not _unites(planned := attributes.normalised(expr)):
+            return False
+        return self._once(
+            "overlaps",
+            expr,
+            lambda: counts.scan_is_less_work(self, planned, schema, WALKED_PER_READ),
+        )
 
     def count_matches(self, part, schema):
         """How many documents the filter of a scan-shaped part matches, or None to read documents.
@@ -448,16 +466,26 @@ class IndexedSource:
         return matches
 
     def _count_filtered(self, expr, schema):
-        """How many documents a filter matches, or None when the index cannot tell."""
+        """How many documents a filter matches, or None when the index cannot tell in less time."""
         selected = None
         if "count-predicate" not in index_settings.disabled:
             selected = self._exact_predicate(expr, schema)
         if selected is None or self._tests_every_document(selected, expr):
+            if self._overlaps(expr, schema):
+                return None
             if (keys := self._exact_matches(expr, schema)) is not None:
                 return len(keys)
         if selected is None:
             return None
         return self._once("count", expr, lambda: counts.matching(self, selected))
+
+    def _evaluated_once(self, selected, expr, schema):
+        """The exact Predicate of a filter whose statements do not evaluate it more than once."""
+        if "filter-memo" not in index_settings.disabled and bulk.AVAILABLE:
+            if self._tests_every_document(selected, expr):
+                if (keys := self._exact_matches(expr, schema)) is not None:
+                    return self._once("united", expr, lambda: self._from_known(selected, keys))
+        return self._with_known_keys(selected, expr)
 
     def _tests_every_document(self, selected, expr):
         """Whether a predicate starts from no lookup because of an Or.
@@ -478,8 +506,8 @@ class IndexedSource:
     def count_values(self, field, schema):
         """{value: documents} of one scalar attribute over all documents, or None to read them.
 
-        Accounted for as a scan. Documents without a posting have null, or a string too long to be
-        posted: those are read if they are few.
+        Accounted for as a scan. Documents with a string too long to be posted are read if they are
+        few, and in an index of an older format those with null too.
         """
         if not self.covered:
             return None
@@ -489,17 +517,21 @@ class IndexedSource:
         if (posted := attributes.postings(self, field, kind)) is None:
             return None
         found = Counter(attributes.value_counts(self, posted))
-        if (missing := self.count - found.total()) and attributes.may_be_unposted(kind):
-            if missing > attributes.candidate_cap(index_settings.filter_budget, self.count):
+        missing, keys = self.count - found.total(), []
+        if missing and posted.partial:
+            cap = attributes.candidate_cap(index_settings.filter_budget, self.count)
+            if posted.table == "ordered":
+                keys = counts.cut_keys(self, posted, cap)
+            else:
+                keys = attributes.unposted_keys(self, posted) if missing <= cap else None
+            if keys is None:
                 return None
-            self._planned("group-index")
-            keys = attributes.unposted_keys(self, posted)
+        self._planned("group-index")
+        if missing > len(keys):
+            found[None] = missing - len(keys)
+        if keys:
             unread = unread_vectors({"group_by": [field]}, schema)
             found.update(row.get(field) for row in self._read_scanned(sorted(keys), unread))
-        else:
-            self._planned("group-index")
-            if missing:
-                found[None] = missing
         self.account_scan()
         return found
 
@@ -517,7 +549,9 @@ class IndexedSource:
                 return None
             if (selected := self._exact_predicate(expr, schema)) is None:
                 return None
-            selected = self._with_known_keys(selected, expr)
+            if self._tests_every_document(selected, expr) and self._overlaps(expr, schema):
+                return None
+            selected = self._evaluated_once(selected, expr, schema)
         if (found := counts.grouped(self, part, schema, selected)) is None:
             return None
         counted, others = found
@@ -603,10 +637,7 @@ class IndexedSource:
 
     @property
     def covered(self):
-        """Whether the index can stand in for documents: it exists, and stored bytes are billed bytes.
-
-        Encrypted namespaces are not indexed, but their stored size would be the wrong one.
-        """
+        """Whether the index can stand in for documents: it exists, and is up to date."""
         return self.current and self.codec.cipher is None
 
     @cached_property
@@ -635,8 +666,8 @@ class IndexedSource:
         openings = tuple(unread.values())
         rows = []
         for key in checked(keys):
-            if (row := self.fetched.get(key)) is None and (data := self._body(key)) is not None:
-                row = self._decode(data, openings)
+            if (row := self.fetched.get(key)) is None and (found := self._body(key)) is not None:
+                row = self._decode(found[0], openings)
             if row is not None:
                 rows.append(row)
         return rows
@@ -735,7 +766,7 @@ class IndexedSource:
         if nearest:
             self._planned("vector-exact")
         else:
-            self._planned("bm25-stream" if expr is None else "bm25-filtered")
+            self._planned(plan.text_path(part))
         self.account_scan()
         return rows, rows if corpus is None else corpus
 
@@ -749,7 +780,7 @@ class IndexedSource:
         keys, corpus = text_index._select_keys(
             self, part, schema, metric, index_settings.posting_budget, index_settings.attribute_cap
         )
-        if part.get("filters") is None:
+        if text_index.ranks_by_id(part):
             return self._stubs(keys, schema), corpus
         return list(self.fetch(keys, unread).values()), corpus
 
@@ -850,7 +881,10 @@ class IndexedSource:
         kinds = [self.ranges.kind(name) or posted.get(name, "[]") for name in names]
         if any(kind.startswith("[]") for kind in kinds):
             return None
-        keys = attributes.candidates(self, part, schema, attributes.MATCHING_KEY_BUDGET, self.ranges)
+        keys, expr = None, part.get("filters")
+        if expr is not None and not self._overlaps(expr, schema):
+            most = attributes.MATCHING_KEY_BUDGET
+            keys = attributes.candidates(self, part, schema, most, self.ranges)
         if keys is None:
             keys = bulk.keys(self.db, "docs WHERE name=?", (self.name,))
         if not self._columns_pay_off(len(keys), len(names)):
@@ -884,8 +918,14 @@ class IndexedSource:
             return None
         column = dict(checked(attributes.values(self, found)))
         if attributes.may_be_unposted(posted[name]):
-            missing = [key for key in keys if key not in column]
-            if len(missing) > attributes.candidate_cap(index_settings.filter_budget, self.count):
+            cap = attributes.candidate_cap(index_settings.filter_budget, self.count)
+            if found.table == "ordered":
+                if (cut := counts.cut_keys(self, found, cap)) is None:
+                    return None
+                missing = set(keys).intersection(cut)
+            else:
+                missing = [key for key in keys if key not in column]
+            if len(missing) > cap:
                 return None
             column |= self._read_missing(name, missing)
         return column
@@ -893,7 +933,7 @@ class IndexedSource:
     def _read_missing(self, name, keys):
         """{key: value} of an attribute, from the documents."""
         openings = tuple(unread_vectors({}, self.info["schema"]).values())
-        return {key: self._decode(self._body(key), openings).get(name) for key in checked(keys)}
+        return {key: self._decode(self._body(key)[0], openings).get(name) for key in checked(keys)}
 
     def _scan_partial(self, unread):
         """Read every document, decoding all but the `unread` vectors.
@@ -903,10 +943,10 @@ class IndexedSource:
         openings = tuple(unread.values())
         rows = []
         size = 0
-        sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?"
-        for key, body in checked(self.db.execute(sql, (self.name,))):
+        sql = "SELECT key,body,logical FROM docs JOIN payloads USING(pid) WHERE name=?"
+        for key, body, logical in checked(self.db.execute(sql, (self.name,))):
             data = self.codec.open(key, body)
-            size += bodies.size(data)
+            size += bodies.size(data) if logical is None else logical
             rows.append(self._decode(data, openings))
         self.partial = frozenset(unread), rows
         self.omitted |= unread.keys()
@@ -948,11 +988,10 @@ class IndexedSource:
             self.partial = None
             self.accounted = True
             self.examined = self.size = 0
-            for row, length in self.store.scan(self.db, self.name):
-                self._spend(length)
+            for row, size in self.store.scan(self.db, self.name, None, self._spend):
                 self.scanned.append(row)
                 self.examined += 1
-                self.size += length
+                self.size += size
             self.by_key = {str(row["id"]): row for row in self.scanned}
         return self.scanned
 
@@ -994,8 +1033,12 @@ class PlannedSource(IndexedSource):
         """No documents."""
         return {}
 
+    def _ranked_few(self, part, schema, metric, keys):
+        return []
+
     def _nearest(self, part, schema, metric):
-        ann.prepare(part, schema, metric)
+        planned, _ = ann.prepare(part, schema, metric)
+        self.exact_search = ann.answered_exactly(self, part, schema, planned)
         return []
 
     def _read_scanned(self, keys, unread):

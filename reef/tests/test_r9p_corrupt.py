@@ -50,8 +50,11 @@ INVALID = [
         {"aggregate_by": {"n": ["Sum", "cat"]}, "filters": UNFAILING},
         "Sum requires a numeric scalar attribute",
     ),
-    (WRONG_DIMENSION, "query vector dimension does not match schema"),
-    (WRONG_DIMENSION | {"filters": UNFAILING}, "query vector dimension does not match schema"),
+    (WRONG_DIMENSION, "Invalid query dimensions! Query has dimensions=1, but index has dimensions=2"),
+    (
+        WRONG_DIMENSION | {"filters": UNFAILING},
+        "Invalid query dimensions! Query has dimensions=1, but index has dimensions=2",
+    ),
 ]
 FOUND_LATE = [
     ORDER | {"limit": -1, "filters": MAY_FAIL},

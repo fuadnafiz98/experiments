@@ -16,10 +16,10 @@ from . import deadline, metrics
 
 logger = logging.getLogger(__name__)
 
-BUILD, MAINTAIN, RECLAIM = "build", "maintain", "reclaim"
+BUILD, DROP, MAINTAIN, RECLAIM = "build", "drop", "maintain", "reclaim"
 SAMPLE = "sample"
 RETRY_SECONDS = 1.0
-ATTEMPTS = {BUILD: 8, MAINTAIN: 5}
+ATTEMPTS = {BUILD: 8, DROP: 8, MAINTAIN: 5}
 STEP_SECONDS = 0.025
 AGAIN = "again"
 TURN_SECONDS = 0.25
@@ -97,13 +97,13 @@ class Worker:
         with self._changed:
             return self._changed.wait_for(lambda: not self._waiting and not self._running, timeout)
 
-    def make_way(self):
-        """Whether the running job should return AGAIN: maintenance is due and it had its turn."""
+    def make_way(self, kinds=(MAINTAIN,)):
+        """Whether the running job should return AGAIN: one of `kinds` is due and it had its turn."""
         now = self._clock()
         if now - self._began < TURN_SECONDS:
             return False
         with self._changed:
-            return any(kind == MAINTAIN and due <= now for (kind, _), due in self._waiting.items())
+            return any(kind in kinds and due <= now for (kind, _), due in self._waiting.items())
 
     def cancel(self):
         """Ask the running job to stop after its current step, and start no other."""

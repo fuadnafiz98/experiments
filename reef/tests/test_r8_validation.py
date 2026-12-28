@@ -138,9 +138,9 @@ def loads(monkeypatch):
     seen = []
     scan = Store.scan
 
-    def counted(self, db, name, partition=None):
+    def counted(self, db, name, *options):
         seen.append(name)
-        return scan(self, db, name, partition)
+        return scan(self, db, name, *options)
 
     monkeypatch.setattr(Store, "scan", counted)
     return seen

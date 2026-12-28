@@ -19,7 +19,7 @@ from . import bulk
 from .config import env_int, index_settings
 from .deadline import checked
 from .filters import candidate_safe, compile_filter
-from .schema import _scalar, type_of
+from .schema import _scalar, plain_uuids, type_of
 
 _KINDS = {"string", "int", "uint", "bool", "uuid"}
 TABLES = {"attrs": "field,value,key"}
@@ -168,6 +168,9 @@ class Postings(NamedTuple):
 
         A null, which no array holds, is encoded as something that no usable entry has.
         """
+        if self.table == "ordered" and type(value) is int and 0 <= value < 2**63:
+            if self.kind in ("int", "uint"):
+                return value
         from . import ordered
 
         value = None if value is None else _scalar(value, self.kind, False)
@@ -178,6 +181,19 @@ class Postings(NamedTuple):
             return ordered.UNSORTABLE
         texts = isinstance(value, str) and self.kind != "datetime"
         return None if texts and not ordered.fits(value) else ordered.sortable(value, self.kind)
+
+    def encode_all(self, values):
+        """What encode() returns for each of the operands, which is faster for long lists of integers.
+
+        It also is for UUIDs that are written as Reef stores them.
+        """
+        types = set(map(type, values))
+        if self.table == "ordered" and types == {int} and self.kind in ("int", "uint"):
+            if (0 if self.kind == "uint" else -(2**63)) <= min(values) and max(values) < 2**63:
+                return list(values)
+        if self.kind == "uuid" and types == {str} and self.encode(values[0]) and plain_uuids(values):
+            return [f'"{value}"' for value in values] if self.table == "attrs" else list(values)
+        return [self.encode(value) for value in checked(values)]
 
     def decode(self, entries):
         """The attribute values that a list of entries stands for."""
@@ -344,6 +360,23 @@ class _Planner:
         keys = bulk.keys(self.db, source, (self.name, found.field, value), limit=self.cap + 1)
         return set(keys) if len(keys) <= self.cap else None
 
+    def lookups(self, found, values):
+        """The keys of any of several encoded values, or None if there are more than the cap.
+
+        One statement reads the keys of many values, unless those have so many that it is cut off.
+        """
+        result, limit = set(), min(self.cap, bulk.PAGE) + 1
+        for group in batched(values, WRITE_BATCH):
+            sql = f"""SELECT key FROM {found.table}
+                WHERE name=? AND field=? AND value IN ({_marks(group)}) LIMIT ?"""
+            params = self.name, found.field, *group, limit
+            (keys,) = bulk.columns(self.db, sql, params, ["key"])
+            if len(keys) == limit:
+                keys = self.combine((self.lookup(found, value) for value in group), union=True)
+            if keys is None or len(result := result.union(keys)) > self.cap:
+                return None
+        return result
+
     def conjunction(self, children):
         """Keys matching every child; the ranges of one attribute are read as one interval."""
         spans, others = self.ranges.spans(children) if self.ranges else ((), children)
@@ -399,12 +432,12 @@ class _Planner:
             return None
         if (found := postings(self.source, field, kind)) is None:
             return None
-        encoded = {found.encode(value) for value in checked(values)}
+        encoded = {*found.encode_all(values)}
         if len(encoded) > self.cap or None in encoded:
             return None
-        return self.combine(
-            (self.lookup(found, value) for value in encoded), union=op != "Eq" or not array
-        )
+        if op != "Eq" or not array:
+            return self.lookups(found, encoded)
+        return self.combine((self.lookup(found, value) for value in encoded), union=False)
 
 
 def candidates(source, part, schema, cap, ranges=None):
@@ -445,6 +478,26 @@ def matching_keys(source, expr, schema, ranges):
     return planner.keys(normalised(expr))
 
 
+def listed_ids(expr, schema):
+    """The keys of the documents that an In filter on the ID can match, or None for other filters.
+
+    None also if an ID in the list is not written as Reef stores it, or may be invalid.
+    """
+    if not isinstance(expr, (list, tuple)) or len(expr) != 3 or expr[:2] != ["id", "In"]:
+        return None
+    values, spec = expr[2], schema.get("id")
+    if not isinstance(values, list) or not values or not filterable(spec):
+        return None
+    kind, types = type_of(spec), set(map(type, values))
+    if kind == "uint" and types == {int} and min(values) >= 0 and max(values) < 2**64:
+        return frozenset(map(str, values))
+    if types == {str} and kind == "uuid" and plain_uuids(values):
+        return frozenset(values)
+    if types == {str} and kind == "string" and max(map(len, values)) <= MAX_POSTING_BYTES:
+        return frozenset(values)
+    return None
+
+
 def scalar_equality_keys(source, expr, schema):
     """Stream exact matches, in key order, for a validated Eq or In on a scalar attribute, or None.
 
@@ -478,8 +531,10 @@ def scalar_equality_keys(source, expr, schema):
         )
         return (row[0] for row in checked(rows))
     among = ",".join("?" for _ in encoded)
-    matching = f"{found.table} WHERE name=? AND field=? AND value IN ({among})"
-    return iter(bulk.keys(source.db, matching, (source.name, field, *encoded)))
+    matching = f"""{found.table} {bulk.by_value(found.table)}
+        WHERE name=? AND field=? AND value IN ({among})"""
+    keys = bulk.keys(source.db, matching, (source.name, field, *encoded), order=("value", "key"))
+    return iter(sorted(keys))
 
 
 def value_counts(source, found):

@@ -1,7 +1,6 @@
 [
  {
   "id": "Q21",
-  "also_shows": ["D67"],
   "area": "queries",
   "title": "Embed model required for a vector attribute",
   "url": "https://turbopuffer.com/docs/query",

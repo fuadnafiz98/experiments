@@ -37,6 +37,7 @@ _ELEMENTS = {"f32": "<f4", "f16": "<f2", "i8": "i1"}
 _BY_WIDTH = {np.dtype(name).itemsize: name for name in _ELEMENTS.values()}
 _REFERENCE_BITS = 20
 SIZE = "coalesce(size,length(body))"
+LOGICAL = f"coalesce(docs.logical,(SELECT {SIZE} FROM payloads WHERE pid=docs.pid),0)"
 _BINARY = "docs JOIN payloads USING(pid) WHERE name=? AND size IS NOT NULL"
 _HEAD_BYTES = 256
 
@@ -225,6 +226,17 @@ def read(data, openings=()):
 def decode(data, openings=()):
     """The document of read()."""
     return read(data, openings)[0]
+
+
+def lean(data, unread):
+    """The document with an empty tuple for each vector of `unread`, which logical_size counts alike.
+
+    `unread` maps attributes to their openings, as source.unread_vectors does.
+    """
+    left_out = [name for name, opening in unread.items() if holds(data, opening)]
+    row = decode(data, tuple(unread.values()))
+    row.update(dict.fromkeys(left_out, ()))
+    return row
 
 
 def text(data):

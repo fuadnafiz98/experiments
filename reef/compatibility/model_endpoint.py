@@ -15,11 +15,11 @@ def vector(text, dimensions):
     return [float(len(text)), float(len(text.encode())), *[0.0] * (dimensions - 2)]
 
 
-def embeddings(request):
+def embeddings(request, length=None):
+    """Vectors of the length that the request asks for, or of `length`."""
     texts = request["input"]
-    data = [
-        {"index": i, "embedding": vector(text, request["dimensions"])} for i, text in enumerate(texts)
-    ]
+    length = length or request["dimensions"]
+    data = [{"index": i, "embedding": vector(text, length)} for i, text in enumerate(texts)]
     return {"data": data, "usage": {"prompt_tokens": sum(len(text.split()) for text in texts)}}
 
 
@@ -34,10 +34,11 @@ def scores(request):
 
 
 @contextmanager
-def running(status=200, headers=None, seconds=0):
+def running(status=200, headers=None, seconds=0, length=None):
     """Yield the address of the endpoint and the list of the requests that it got.
 
-    It answers every request with this status after so many seconds.
+    It answers every request with this status after so many seconds. With `length`, its vectors have
+    so many numbers whatever the request asks for.
     """
     received = []
 
@@ -46,8 +47,13 @@ def running(status=200, headers=None, seconds=0):
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             received.append(request)
             time.sleep(seconds)
-            answers = scores if "documents" in request else embeddings
-            answer = json.dumps(answers(request) if status == 200 else {"error": "refused"}).encode()
+            if status != 200:
+                result = {"error": "refused"}
+            elif "documents" in request:
+                result = scores(request)
+            else:
+                result = embeddings(request, length)
+            answer = json.dumps(result).encode()
             with suppress(BrokenPipeError):
                 self.reply(answer)
 

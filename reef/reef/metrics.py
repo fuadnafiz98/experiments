@@ -9,12 +9,14 @@ as that series would end with the first increment.
 import asyncio
 import logging
 import math
+import os
 import time
 from bisect import bisect_left
-from collections import defaultdict
+from collections import defaultdict, deque
 from threading import Event, Lock
 
 from . import deadline
+from .config import is_name
 
 access_logger = logging.getLogger("reef.access")
 
@@ -23,6 +25,12 @@ RECALL_BUCKETS = (0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95, 0.98, 0.99, 1.0)
 BUCKETS = {"reef_ann_recall": RECALL_BUCKETS}
 UNMATCHED_ROUTE = "<unmatched>"
 DISCONNECTED = "disconnected"
+OTHER = "<other>"
+NAMED_VARIABLE = "REEF_METRICS_NAMESPACES"
+REFUSED = frozenset({429, 503})
+NAMED = 20
+WINDOW_MINUTES = 5
+MAX_REMEMBERED = 10_000
 UNHANDLED_ERROR_STATUS = 500
 
 HELP = {
@@ -51,7 +59,7 @@ LABELS = {
     "reef_query_plans_total": (
         "path",
         ("candidates", "ordered-walk", "count-index", "group-index", "bm25-stream", "bm25-filtered")
-        + ("vector-exact", "vector-probe", "scan"),
+        + ("bm25-combined", "vector-exact", "vector-probe", "sparse-index", "scan"),
     ),
     "reef_ann_recall_samples_total": (
         "result",
@@ -155,6 +163,85 @@ def inc(name, amount=1, **labels):
     REGISTRY.inc(name, amount, **labels)
 
 
+class Busiest:
+    """Requests, their seconds and refusals of each namespace in the last WINDOW_MINUTES minutes.
+
+    Each minute remembers at most MAX_REMEMBERED namespaces and counts the others as OTHER.
+    """
+
+    def __init__(self, clock=time.monotonic):
+        self._clock = clock
+        self._lock = Lock()
+        self._minutes = deque()
+
+    def _forget(self, minute):
+        while self._minutes and self._minutes[0][0] <= minute - WINDOW_MINUTES:
+            self._minutes.popleft()
+
+    def record(self, name, seconds, status):
+        """Count one finished request to a namespace; `status` is None without an answer."""
+        minute = int(self._clock() // 60)
+        with self._lock:
+            if not self._minutes or self._minutes[-1][0] < minute:
+                self._forget(minute)
+                self._minutes.append((minute, {}))
+            names = self._minutes[-1][1]
+            if name not in names and len(names) >= MAX_REMEMBERED:
+                name = OTHER
+            figures = names.setdefault(name, [0, 0.0, 0])
+            figures[0] += 1
+            figures[1] += seconds
+            figures[2] += status in REFUSED
+
+    def rows(self):
+        """(name, requests, seconds, refusals) of the NAMED namespaces with the most seconds, then OTHER."""
+        with self._lock:
+            self._forget(int(self._clock() // 60))
+            minutes = [
+                [(name, *figures) for name, figures in names.items()] for _, names in self._minutes
+            ]
+        total = {OTHER: [0, 0.0, 0]}
+        for name, requests, seconds, refused in (row for rows in minutes for row in rows):
+            figures = total.setdefault(name, [0, 0.0, 0])
+            figures[0] += requests
+            figures[1] += seconds
+            figures[2] += refused
+        rest = [total.pop(OTHER)]
+        ordered = sorted(total.items(), key=lambda item: (-item[1][1], item[0]))
+        rest += [figures for _, figures in ordered[NAMED:]]
+        other = (OTHER, *(sum(column) for column in zip(*rest, strict=True)))
+        return [*((name, *figures) for name, figures in ordered[:NAMED]), other]
+
+    def gauges(self):
+        """(name, help, value, label) of the rows, as /metrics reports them."""
+        window = f"of a namespace in the last {WINDOW_MINUTES} minutes"
+        shown = (
+            ("reef_namespace_requests", f"Requests {window}"),
+            ("reef_namespace_request_seconds", f"Duration of all requests {window}, summed"),
+            ("reef_namespace_requests_refused", f"Requests {window} answered with HTTP 429 or 503"),
+        )
+        rows = self.rows()
+        return [
+            (metric, text, row[column], ("namespace", row[0]))
+            for column, (metric, text) in enumerate(shown, 1)
+            for row in rows
+        ]
+
+
+NAMESPACES = Busiest()
+
+
+def resident_gauges():
+    """The gauge of the memory that the process holds, or none where the system does not tell."""
+    try:
+        with open("/proc/self/statm") as file:
+            pages = int(file.read().split()[1])
+    except (OSError, ValueError, IndexError):
+        return []
+    size = pages * os.sysconf("SC_PAGE_SIZE")
+    return [("reef_process_resident_bytes", "Resident memory of the server process", size)]
+
+
 def status_class(status):
     """'2xx'-style class of an HTTP status, or DISCONNECTED when no response was sent."""
     return DISCONNECTED if status is None else f"{status // 100}xx"
@@ -163,11 +250,16 @@ def status_class(status):
 def record_request(scope, status, seconds, size):
     """Count one finished request and write its access-log line (no bodies, queries or headers).
 
+    A request to a route of a namespace also counts for that namespace if namespaces are named. A name
+    that no namespace can have counts as OTHER, because it can have any length.
     The line of a query ends with the plan that the route left in the state of the request.
     """
     route, method = route_template(scope), scope.get("method", "-")
     REGISTRY.inc("reef_http_requests_total", route=route, method=method, status=status_class(status))
     REGISTRY.observe("reef_http_request_duration_seconds", seconds, route=route)
+    name = scope.get("path_params", {}).get("name")
+    if name is not None and os.environ.get(NAMED_VARIABLE, "").strip() not in ("", "0"):
+        NAMESPACES.record(name if is_name(name) else OTHER, seconds, status)
     shown = DISCONNECTED if status is None else status
     plan = scope.get("state", {}).get("plan")
     access_logger.info(

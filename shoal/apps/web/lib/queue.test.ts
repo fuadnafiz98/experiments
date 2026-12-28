@@ -20,6 +20,10 @@ test("the wait is what Reef asks for, and longer each time when it does not say"
   assert.equal(retryDelay(problem(429, { "retry-after-ms": "250" }), 0), 250);
   assert.ok(retryDelay(problem(503), 3)! > retryDelay(problem(503), 0)!);
   assert.equal(retryDelay(problem(507, { "retry-after": "1" }), 0), 30_000);
+  for (const status of [502, 503]) {
+    assert.equal(retryDelay(problem(status, { "retry-after": "1" }), 6), 60_000);
+    assert.equal(retryDelay(problem(status, { "retry-after": "120" }), 6), 120_000);
+  }
   assert.equal(retryDelay(problem(400), 0), null);
 });
 

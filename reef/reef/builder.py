@@ -18,7 +18,7 @@ import logging
 import math
 import sqlite3
 import time
-from contextlib import closing
+from contextlib import closing, suppress
 from itertools import chain, count
 from typing import NamedTuple
 
@@ -47,9 +47,10 @@ from .index_meta import (
     track_size,
     valid,
 )
-from .layout import read_layout
+from .layout import Codec, KeyUnavailable, read_layout
 from .worker import AGAIN, next_size
 from .worker import BUILD as BUILD
+from .worker import DROP as DROP
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +60,9 @@ FIRST_WORK_MS, MIN_WORK_MS, MAX_WORK_MS = 15, 5, 40
 GROUP_ROWS = 20
 GROUP_BYTES = 256 * 1024
 CLEAR_ROWS = 500
+OWN_CHECKPOINT_SHARE = 0.5
 SPARSE_READING = 5
+AFTER_KEYS = "\U0010ffff" * 65
 DDL = f"""
 CREATE TABLE IF NOT EXISTS index_builds(
     name TEXT PRIMARY KEY REFERENCES namespaces ON DELETE CASCADE,
@@ -97,6 +100,17 @@ PRIMARY_KEYS = {
     "vector_changes": "col,rev,key",
     "vector_change_floor": "col",
 }
+DROPPED_FIRST = (
+    "pins",
+    "branches",
+    "layouts",
+    "write_windows",
+    "untyped_arrays",
+    "index_builds",
+    "field_sets",
+    "namespace_sizes",
+)
+DROPPED_DOCUMENTS = 25
 SET_TABLES = {FILTERS: ("attrs", "ordered"), TEXT: ("postings", "text_lengths", "text_totals")}
 SET_TABLES[GRAMS] = ("grams", "gram_texts")
 
@@ -205,16 +219,84 @@ def _clear(db, name, tables, until, stored=None):
         key = PRIMARY_KEYS[table]
         if stored is not None and key != "field":
             key = key.removeprefix("field,")
-        beyond = f"SELECT {key} FROM {table} WHERE {which} ORDER BY {key} LIMIT 1 OFFSET ?"
-        last = ()
-        while last is not None:
-            last = db.execute(beyond, (*args, CLEAR_ROWS)).fetchone()
-            rest = "" if last is None else f" AND ({key})<({','.join('?' for _ in last)})"
-            deleted = db.execute(f"DELETE FROM {table} WHERE {which}{rest}", (*args, *(last or ())))
-            found |= deleted.rowcount > 0
+        for deleted in _delete_groups(db, table, key, which, args, CLEAR_ROWS):
+            found |= deleted
             if found and time.monotonic() >= until:
                 return True
     return found
+
+
+def _delete_groups(db, table, key, which, args, rows):
+    """Delete the rows that `which` selects in the order of `key`, at most `rows` for each item taken.
+
+    An item is whether there were any; the last one comes with the end of the rows.
+    """
+    beyond = f"SELECT {key} FROM {table} WHERE {which} ORDER BY {key} LIMIT 1 OFFSET ?"
+    last = ()
+    while last is not None:
+        last = db.execute(beyond, (*args, rows)).fetchone()
+        rest = "" if last is None else f" AND ({key})<({','.join('?' for _ in last)})"
+        deleted = db.execute(f"DELETE FROM {table} WHERE {which}{rest}", (*args, *(last or ())))
+        yield deleted.rowcount > 0
+
+
+def is_dropped(db, name):
+    """Whether rows of a deleted namespace of this name may still be stored."""
+    return db.execute("SELECT 1 FROM dropped WHERE name=?", (name,)).fetchone() is not None
+
+
+def drop(db, name, until):
+    """Record that the rows of a namespace just deleted have to go and remove some until `until`.
+
+    It returns whether none is left. What says how to read the documents goes at once.
+    """
+    db.execute("INSERT INTO dropped VALUES(?)", (name,))
+    for table in DROPPED_FIRST:
+        db.execute(f"DELETE FROM {table} WHERE name=?", (name,))
+    return _remove_dropped(db, name, until)
+
+
+def _remove_dropped(db, name, until):
+    """Remove rows of a deleted namespace until the time `until`; return whether none is left.
+
+    The rows of the sparse sets go before index_meta, whose trigger deletes what is left of them. The
+    documents go last; the triggers that count them find no record then.
+    """
+    if not is_dropped(db, name):
+        return True
+    for (number,) in db.execute("SELECT id FROM sparse_sets WHERE name=?", (name,)).fetchall():
+        while sparse_index.clear(db, number):
+            if time.monotonic() >= until:
+                return False
+    db.execute("DELETE FROM index_meta WHERE name=?", (name,))
+    while _clear(db, name, PRIMARY_KEYS, until):
+        if time.monotonic() >= until:
+            return False
+    for _ in _delete_groups(db, "docs", "key", "name=?", (name,), DROPPED_DOCUMENTS):
+        if time.monotonic() >= until:
+            break
+    if db.execute("SELECT 1 FROM docs WHERE name=? LIMIT 1", (name,)).fetchone():
+        return False
+    db.execute("DELETE FROM dropped WHERE name=?", (name,))
+    return True
+
+
+def finish_drop(store, name, stop=None, make_way=None):
+    """Remove the rows that are left of a deleted namespace; return whether none is left.
+
+    AGAIN means that `make_way` returned true; see _run_steps.
+    """
+
+    def step(db, until, first):
+        return _remove_dropped(db, name, until) or None
+
+    return _run_steps(store, stop, step, make_way, name, DROP)
+
+
+def dropped(store):
+    """The names of the deleted namespaces that have rows left."""
+    with store.transaction() as db:
+        return [name for (name,) in db.execute("SELECT name FROM dropped ORDER BY name")]
 
 
 def clear_doubled(db, name, schema, until=math.inf):
@@ -374,32 +456,106 @@ def run(store, name, stop=None, anew=False):
     def step(db, until, first):
         return _step(store, db, name, until, first, anew and first)
 
-    return _run_steps(store, stop, step)
+    return _run_steps(store, stop, step, name=name)
 
 
-def _run_steps(store, stop, step, make_way=None):
+def _run_steps(store, stop, step, make_way=None, name="", kind=BUILD):
     """Call step(db, until, first), each time in a write transaction, until it returns a result.
 
     It returns that result, False once `stop` is set, or AGAIN once `make_way` returns true after a
     step. `until` is the time at which a step should end. A second connection keeps the database
-    open, so that no step ends with the checkpoint that the last connection to close makes.
+    open, so that no step ends with the checkpoint that the last connection to close makes, and it
+    copies the log after each step, so that no commit does that before other writers go on. A log at
+    OWN_CHECKPOINT_SHARE of its limit is cut here, so that no client has to do it. `name`
+    and `kind` are those of store.transaction.
     """
     first, work = True, FIRST_WORK_MS
     with closing(sqlite3.connect(store.path)) as log:
         log.execute("SELECT 1 FROM namespaces LIMIT 1").fetchone()
         while stop is None or not stop.is_set():
-            with store.transaction(write=True) as db:
+            with store.transaction(write=True, name=name, kind=kind) as db:
+                db.execute("PRAGMA wal_autocheckpoint=0").fetchall()
                 complete = step(db, time.monotonic() + work / 1000, first)
             if complete is not None:
                 return complete
             first = False
             held = db.lock_held
-            work = next_size("build", work, held, MAX_WORK_MS, MIN_WORK_MS, target=STEP_SECONDS)
+            work = next_size(kind, work, held, MAX_WORK_MS, MIN_WORK_MS, target=STEP_SECONDS)
             log.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchall()
+            store.checkpoint_wal(OWN_CHECKPOINT_SHARE)
             time.sleep(min(index_settings.drain_pause, held))
             if make_way is not None and make_way():
                 return AGAIN
     return False
+
+
+def measure_documents(store, stop=None):
+    """Fill in docs.logical where a release before it stored the document; return whether none is left.
+
+    Documents whose key is missing keep the length of their text. Branches share a document, so one
+    reading serves all of them.
+    """
+    after = ("", "")
+    unmeasured = "FROM docs INDEXED BY unmeasured JOIN payloads USING(pid) WHERE logical IS NULL"
+    with store.transaction() as db:
+        if db.execute(f"SELECT 1 {unmeasured} LIMIT 1").fetchone() is None:
+            return True
+
+    def step(db, until, first):
+        nonlocal after
+        openers = {}
+        while True:
+            sizes, last = _measured(store, db, unmeasured, after, openers)
+            if last is None:
+                return True
+            db.executemany("UPDATE docs SET logical=? WHERE pid=? AND logical IS NULL", sizes)
+            after = last
+            if time.monotonic() >= until:
+                return None
+
+    return _run_steps(store, stop, step)
+
+
+def _measured(store, db, unmeasured, after, openers):
+    """([(logical size, pid)], position of the last document) of the next group, or a position of None.
+
+    A namespace without its key is passed over at once. `openers` keeps what _opener returned.
+    """
+    from .writes import logical_size
+
+    sizes, last, read = [], None, 0
+    sql = f"SELECT name,key,pid,body {unmeasured} AND (name,key)>(?,?) ORDER BY name,key LIMIT ?"
+    with closing(db.execute(sql, (*after, GROUP_ROWS))) as stored:
+        for name, key, pid, body in stored:
+            if name not in openers:
+                openers[name] = _opener(store, db, name)
+            opened, schema, unread = openers[name]
+            if opened is None:
+                return sizes, (name, AFTER_KEYS)
+            last = name, key
+            with suppress(KeyUnavailable):
+                sizes.append((logical_size(bodies.lean(opened(key, body), unread), schema), pid))
+            read += len(body)
+            if read >= GROUP_BYTES:
+                break
+    return sizes, last
+
+
+def _opener(store, db, name):
+    """(function that opens the documents of a namespace or None without its key, schema, vectors).
+
+    A deleted namespace of which documents are left has no key.
+    """
+    from .source import unread_vectors
+
+    if (info := store.info(db, name, optional=True)) is None:
+        return None, {}, {}
+    schema = info["wanted_schema"]
+    try:
+        opened = Codec(read_layout(db, name), store.keys).open
+    except KeyUnavailable:
+        opened = None
+    return opened, schema, unread_vectors({}, schema)
 
 
 def forget_sets(db, name):
@@ -426,6 +582,13 @@ def restart_filter_sets(db, name):
         "UPDATE field_sets SET cursor=NULL WHERE name=? AND kind=? AND state=?",
         (name, FILTERS, BUILDING_SET),
     )
+
+
+def void_sets(db):
+    """The names of the namespaces for which forget_void_sets has something to delete."""
+    void = """SELECT DISTINCT field_sets.name FROM field_sets LEFT JOIN index_meta USING(name)
+        WHERE target IS NOT identity"""
+    return [name for (name,) in db.execute(void)]
 
 
 def forget_void_sets(db, name):
@@ -671,7 +834,7 @@ def run_sets(store, name, stop=None, make_way=None):
             return None
         return _step_sets(store, db, name, until) or None
 
-    return _run_steps(store, stop, step, make_way)
+    return _run_steps(store, stop, step, make_way, name)
 
 
 def step_sparse(store, db, name, until):

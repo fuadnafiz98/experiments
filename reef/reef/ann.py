@@ -1,8 +1,15 @@
 """ANN and kNN candidate planning over the IVF index, exact for the probed clusters.
 
-By default, columns of up to REEF_ANN_EXACT_BELOW vectors are scanned exactly, because probing can
-have low recall on data without clusters. Probing costs more per vector than the scan, so a probe
+By default a column is scanned exactly if it is in memory or fits there beside the columns in use
+(vector_cache.py), or if it has at most DEFAULT_EXACT_BELOW vectors. Others are probed, because reading
+a whole column from the database for every search costs several times as much. If REEF_ANN_EXACT_BELOW
+is set, that number of vectors decides alone. Probing costs more per vector than the scan, so a probe
 set above EXACT_PROBE_FRACTION of the column is scanned too.
+
+Probing finds little in data without clusters. So the first probes of a column are tried on some of
+its own vectors, and it is scanned if they find less than PROBED_RECALL of the right answers. A search
+gives such a trial at most TRIAL_SECONDS and half of the time it has left. If that is not enough, the
+column is probed, and a later search tries again only if it has twice the time.
 
 Recall falls when few of the probed vectors pass the filter for the size of the page. Unless
 REEF_ANN_PROBES fixes the number of clusters, a search therefore probes on until about OVERSAMPLE
@@ -18,19 +25,21 @@ import math
 import os
 from contextvars import ContextVar
 from dataclasses import dataclass
+from enum import Enum
 from itertools import batched
+from time import monotonic
 from typing import NamedTuple
 
 import numpy as np
 
 from . import bodies, bulk, vector_cache
-from .attributes import needs_corpus, select_keys
+from .attributes import listed_ids, needs_corpus, select_keys
 from .config import env_int
 from .config import index_settings as settings
-from .deadline import check, checked
+from .deadline import QueryTimeout, check, checked, query_deadline, remaining
 from .filters import candidate_safe, compile_filter
-from .index_meta import DENSE, columns
-from .ivf import SCAN, VECTORS, _matrix, stored_count
+from .index_meta import DENSE, columns, state_stamp
+from .ivf import PLACES, SCAN, VECTORS, _matrix, stored_count
 from .ranking import dense_distances, dense_query
 from .schema import type_of
 
@@ -43,8 +52,18 @@ FETCH_CHUNK_PER_NEEDED = 4
 KEY_BATCH = 1000
 SCAN_BATCH_ROWS = 1024
 EXACT_BELOW_VARIABLE = "REEF_ANN_EXACT_BELOW"
-DEFAULT_EXACT_BELOW = 100_000
+DEFAULT_EXACT_BELOW = 10_000
+PROBED_RECALL = 0.93
+TRIAL_ROWS = 20_000
+TRIAL_SHARE = 0.1
+TRIAL_NEIGHBOURS = 10
+TRIAL_TESTS = 160
+TRIAL_SECONDS = 5.0
 EXACT_PROBE_FRACTION = 0.25
+SAMPLED_FRACTION = 0.28
+SAMPLE_CLUSTERS = 64
+SAMPLE_CLUSTER_KEYS = 8
+CLUSTER = "ivf WHERE name=? AND col=? AND gen=? AND cluster=?"
 OVERSAMPLE = 20
 MIN_GROWTH = 1.25
 JOINED = """SELECT ivf.key, vec FROM ivf JOIN vectors USING(name, col, key)
@@ -67,6 +86,15 @@ class Fallback(Exception):
     def __init__(self, reason=None):
         super().__init__(reason)
         self.reason = reason
+
+
+class Way(Enum):
+    """How an ANN query compares the vectors of a column."""
+
+    SCAN = "all of them"
+    MEMORY = "all of them, if the column is in memory or this query loads it"
+    PROBE = "those of the nearest clusters"
+    MISSED = "all of them, because probing finds too few of the right ones"
 
 
 class Stub(dict):
@@ -107,12 +135,12 @@ def probes(k):
 
 
 def exact_below():
-    """Largest vector column whose ANN queries scan exactly (REEF_ANN_EXACT_BELOW; 0 disables)."""
+    """Largest vector column that is scanned wherever it is (REEF_ANN_EXACT_BELOW; 0 disables)."""
     return env_int(EXACT_BELOW_VARIABLE, DEFAULT_EXACT_BELOW)
 
 
 def exact_planned(db, name, col):
-    """Whether an ANN query on the column uses the exact scan instead of probing IVF clusters.
+    """Whether an ANN query on the column scans it even if it has to be read from the database.
 
     REEF_ANN_PROBES, when set, always probes. Otherwise a column of at most REEF_ANN_EXACT_BELOW
     vectors is scanned, and so is a column whose probe set would load more than EXACT_PROBE_FRACTION of it
@@ -127,12 +155,138 @@ def exact_planned(db, name, col):
     return k is None or probes(k) > EXACT_PROBE_FRACTION * k
 
 
+def way(source, name, dims, trial=True):
+    """The Way of an ANN query on a column of an IndexedSource.
+
+    Without `trial`, probing is taken for good enough on a column on which it was not tried yet.
+    """
+    if exact_planned(source.db, source.name, name):
+        return Way.SCAN
+    if probe_override() is not None or os.environ.get(EXACT_BELOW_VARIABLE, "").strip():
+        return Way.PROBE
+    if vector_cache.in_memory(source, name, dims):
+        return Way.MEMORY
+    return _way_without_memory(source, name, dims, trial)
+
+
+def _way_without_memory(source, name, dims, trial=True):
+    return Way.PROBE if _probes_find_enough(source, name, dims, trial) else Way.MISSED
+
+
+def answered_exactly(source, part, schema, planned):
+    """Whether a search is expected to compare every vector that can be on its page.
+
+    No vector is read to tell. So it may be wrong where only the search finds out.
+    """
+    if planned.exact or way(source, planned.column, planned.dims, trial=False) is not Way.PROBE:
+        return True
+    if probe_override() is not None:
+        return False
+    selected, _ = _membership(source, part, schema)
+    if _few_members(source, planned, selected) is not None:
+        return True
+    return OVERSAMPLE * planned.needed > _most_probed(source, planned)
+
+
+def _probes_find_enough(source, name, dims, trial):
+    """Whether the first probes reach PROBED_RECALL, tried once per training of a column and process.
+
+    True as long as it is not known.
+    """
+    column = columns(source.info["schema"], source.info["metric"])[name]
+    stamp, trained = state_stamp(source.db, source.name), _newest(source.db, source.name, name)
+    key = stamp and stamp[:2], trained
+    check()
+    seconds = max(0, min(TRIAL_SECONDS, remaining() / 2)) if trial else 0
+    with vector_cache.trial(source, name, key, seconds) as found:
+        if found is None:
+            return True
+        if found.share is None and seconds > 2 * found.spent:
+            started = monotonic()
+            try:
+                with query_deadline(seconds):
+                    found.share = _tried(source, name, dims, column.metric)
+            except QueryTimeout:
+                check()
+            finally:
+                found.spent = monotonic() - started
+        return found.share is None or found.share >= PROBED_RECALL
+
+
+def _tried(source, name, dims, metric):
+    """The share of the nearest neighbours of stored vectors that the first probes contain.
+
+    The neighbours are sought in an even sample of the column. The nearest few in a tenth of the
+    column are as far away on average as the nearest TRIAL_NEIGHBOURS in all of it.
+    """
+    db, place = source.db, (source.name, name)
+    keys = bulk.keys(db, f"{VECTORS}", place)
+    size = min(len(keys), max(TRIAL_ROWS, int(TRIAL_SHARE * len(keys))))
+    near = max(1, round(TRIAL_NEIGHBOURS * size / len(keys)))
+    places = np.linspace(0, len(keys) - 1, math.ceil(TRIAL_TESTS / near)).astype(np.int64)
+    asked = [keys[at] for at in dict.fromkeys(places.tolist())]
+    vectors = _stored_vectors(db, *place, dims, asked, None)
+    queries = np.array([vectors[key] for key in asked], dtype=np.float64)
+    among = [keys[at] for at in np.linspace(0, len(keys) - 1, size).astype(np.int64).tolist()]
+    best = [([], np.zeros(0))] * len(asked)
+    for group in batched(among, SCAN_BATCH_ROWS):
+        check()
+        found = _stored_vectors(db, *place, dims, group, None)
+        matrix, group_keys = np.array([*found.values()]), [*found]
+        for number, distances in enumerate(_estimated(matrix, queries, metric)):
+            kept, kept_distances = best[number]
+            nearer = np.argsort(distances)[: near + 1]
+            merged = [*kept, *(group_keys[at] for at in nearer.tolist())]
+            every = np.concatenate([kept_distances, distances[nearer]])
+            order = [at for at in np.argsort(every).tolist() if merged[at] != asked[number]][:near]
+            best[number] = [merged[at] for at in order], every[order]
+    return _share_probed(source, name, dims, metric, queries, [found for found, _ in best])
+
+
+def _estimated(matrix, queries, metric):
+    """Float32 distances of the rows of a matrix from each query, or what sorts like them."""
+    queries = queries.astype(np.float32)
+    products = queries @ matrix.T
+    if metric == "euclidean_squared":
+        return np.einsum("ij,ij->i", matrix, matrix) - 2 * products
+    norms = np.linalg.norm(matrix, axis=1)
+    return -np.divide(products, norms, where=norms > 0, out=np.zeros_like(products))
+
+
+def _share_probed(source, name, dims, metric, queries, neighbours):
+    """The share of the `neighbours`, a list of keys per query, that lie in its first probes."""
+    db, place = source.db, (source.name, name)
+    wanted = {key for found in neighbours for key in found}
+    rows = select_keys(db, "key,gen,cluster", PLACES, place, wanted)
+    clusters = {key: (gen, cluster) for key, gen, cluster in rows}
+    probed = [set() for _ in neighbours]
+    for gen, k, data in db.execute(
+        "SELECT gen,k,data FROM centroids WHERE name=? AND col=?", place
+    ).fetchall():
+        centroids = np.frombuffer(data, dtype="<f4").reshape(k, dims).astype(np.float64)
+        for query, near in zip(queries, probed):
+            check()
+            order = np.argsort(dense_distances(centroids, query, metric), kind="stable")
+            near.update((gen, cluster) for cluster in order[: probes(k)].tolist())
+    hits = [
+        clusters[key][0] == 0 or clusters[key] in near
+        for found, near in zip(neighbours, probed)
+        for key in found
+    ]
+    return sum(hits) / max(1, len(hits))
+
+
 def newest_clusters(db, name, col):
     """The number of clusters in the newest generation of a column, or None before its training."""
-    newest = db.execute(
-        "SELECT k FROM centroids WHERE name=? AND col=? ORDER BY gen DESC LIMIT 1", (name, col)
+    newest = _newest(db, name, col)
+    return newest and newest[1]
+
+
+def _newest(db, name, col):
+    """(number, clusters) of the newest generation of a column, or None before its training."""
+    return db.execute(
+        "SELECT gen,k FROM centroids WHERE name=? AND col=? ORDER BY gen DESC LIMIT 1", (name, col)
     ).fetchone()
-    return newest and newest[0]
 
 
 @dataclass
@@ -147,10 +301,11 @@ class _Probing:
 class Candidates:
     """Distances from one query vector to a column's stored vectors, loaded cluster by cluster."""
 
-    def __init__(self, source, planned, exact, keep=None, cached=True):
+    def __init__(self, source, planned, exact, keep=None, cached=True, load=False):
         """Score the exact scan or the first probes; with `keep`, hold only that many nearest.
 
-        Unless `cached`, a scan does not leave the column in memory for later queries.
+        Unless `cached`, a scan does not leave the column in memory for later queries. With `load` it
+        raises _ProbeInstead if it cannot do that.
         """
         self.db, self.name, self.col = source.db, source.name, planned.column
         self.dims, self.metric, self.query = planned.dims, planned.metric, planned.query
@@ -159,7 +314,7 @@ class Candidates:
         self.plans = []
         self.view = None
         if exact:
-            self.first = self._scan(source, cached)
+            self.first = self._scan(source, cached, load)
             return
         parts = [self._load(JOINED, (self.name, self.col, 0))]
         for gen, k, data in self.db.execute(
@@ -175,23 +330,31 @@ class Candidates:
             parts.append(self._clusters(gen, order[:count]))
         self.first = self._join(parts)
 
-    def _scan(self, source, cached):
-        """Keys and distances of the whole column in key order, from memory if it is there."""
+    def _scan(self, source, cached, load):
+        """Keys and distances of the whole column in key order, from memory if it is there.
+
+        From memory and without `keep` they are a vector_cache.Ranking.
+        """
         if self.dims > STABLE_DIMS:
+            if load:
+                raise _ProbeInstead
             return self._load(SCAN, (self.name, self.col))
         self.view = vector_cache.view(source, self.col)
         if self.view is None and not cached:
             return self._load(SCAN, (self.name, self.col))
         if self.view is None:
             with vector_cache.loading(source, self.col, self.dims) as collected:
+                if collected is None and load:
+                    raise _ProbeInstead
                 return self._load(SCAN, (self.name, self.col), collected)
         self.loaded += len(self.view.keys)
-        distances = self.view.distances(self.query, self.metric)
+        ranking = vector_cache.Ranking(self.view, self.query, self.metric)
+        if self.keep is None:
+            return ranking
+        places, distances = ranking.nearest(self.keep, _margin)
         if not np.isfinite(distances).all():
             raise Fallback
-        if self.keep is None:
-            return self.view.keys, distances
-        return nearest(self.view.keys, distances, self.keep)
+        return nearest([self.view.keys[place] for place in places.tolist()], distances, self.keep)
 
     def vectors(self, keys):
         """{key: float32 vector} of those `keys` that have one."""
@@ -311,18 +474,42 @@ def prepare(part, schema, metric):
     No document can make the returned filter fail. An invalid filter falls back, because the engine
     reports it before a wrong limit or query vector.
     """
+    planned = _planned(part, schema, metric)
+    return planned, _tested(part, schema)
+
+
+def _planned(part, schema, metric):
+    """What plan() returns, or a Fallback in place of None and of an error."""
     try:
         planned = plan(part, schema, metric)
     except ValueError as exc:
         raise Fallback from exc
     if planned is None:
         raise Fallback
+    return planned
+
+
+def _tested(part, schema):
+    """The compiled filter of a query part, which no document can make fail, or None without one."""
     if (expr := part.get("filters")) is None:
-        return planned, None
+        return None
     test = compile_filter(expr, schema, allow_ref_new=False)
     if not candidate_safe(expr, schema):
         raise Fallback(UNSAFE_FILTER)
-    return planned, test
+    return test
+
+
+def _membership(source, part, schema):
+    """(exact Predicate or None, compiled filter or None) of the filter of a query part.
+
+    In place of a Predicate, a list of IDs gives a _Listed. A filter that has either is valid and
+    safe, so it is not compiled again. Both are None if the part has no filter.
+    """
+    selected, expr = None, part.get("filters")
+    if expr is not None and "vector-membership" not in settings.disabled:
+        ids = listed_ids(expr, schema)
+        selected = source._exact_predicate(expr, schema) if ids is None else _Listed(ids)
+    return selected, _tested(part, schema) if selected is None else None
 
 
 def select(source, part, schema, metric, cached=True):
@@ -331,22 +518,34 @@ def select(source, part, schema, metric, cached=True):
     They may lack attributes; IndexedSource.complete adds those that are returned. Unless `cached`,
     an exact scan does not leave the column in memory for later queries.
     """
-    planned, test = prepare(part, schema, metric)
-    selected = None
-    if test is not None and "vector-membership" not in settings.disabled:
-        selected = source._exact_predicate(part["filters"], schema)
-    exact = planned.exact or exact_planned(source.db, source.name, planned.column)
-    wanted = None
-    if not exact and probe_override() is None:
+    planned = _planned(part, schema, metric)
+    if cached:
+        vector_cache.searched(source, planned.column)
+    selected, test = _membership(source, part, schema)
+    source.exact_search = True
+    chosen = Way.SCAN if planned.exact else way(source, planned.column, planned.dims)
+    if chosen is Way.MEMORY:
+        try:
+            return _search(source, part, schema, planned, test, selected, True, None, cached, load=True)
+        except _ProbeInstead:
+            chosen = _way_without_memory(source, planned.column, planned.dims)
+    exact, wanted = chosen is not Way.PROBE, None
+    if chosen is not Way.SCAN and probe_override() is None:
         if (keys := _few_members(source, planned, selected)) is not None:
             return _nearest_members(source, schema, planned, keys)
-        wanted = OVERSAMPLE * planned.needed
-        if wanted > _most_probed(source, planned):
+        wanted = None if exact else OVERSAMPLE * planned.needed
+        if wanted and wanted > _most_probed(source, planned):
             exact, wanted = True, None
+    source.exact_search = exact
     try:
         return _search(source, part, schema, planned, test, selected, exact, wanted, cached)
     except _ScanInstead:
+        source.exact_search = True
         return _search(source, part, schema, planned, test, selected, True, None, cached)
+
+
+class _ProbeInstead(Exception):
+    """The column is not in memory and this query may not load it."""
 
 
 class _ScanInstead(Exception):
@@ -359,53 +558,94 @@ def _most_probed(source, planned):
 
 
 def _few_members(source, planned, selected):
-    """The sorted keys that a Predicate selects, or None if the first probes may hold fewer vectors."""
-    if selected is None or selected.estimate > settings.filter_budget:
+    """The sorted keys that a Predicate selects, or None if probing is less work than ranking them.
+
+    The most selective condition of a filter tells little about how many documents pass all of them,
+    so the keys are read until they are more than EXACT_PROBE_FRACTION of the column. That takes long
+    for some filters, so a sample tells first whether many more pass.
+    """
+    if selected is None:
         return None
-    k = newest_clusters(source.db, source.name, planned.column)
-    if selected.estimate * k > probes(k) * stored_count(source.db, source.name, planned.column):
-        return None
+    limit = int(_most_probed(source, planned))
+    if not isinstance(selected, _Listed) and selected.estimate > min(limit, settings.filter_budget):
+        sample = _some_keys(source, planned)
+        if len(_Members(source, selected).passing(sample)) > SAMPLED_FRACTION * len(sample):
+            return None
+    found = _keys_of(source, selected, limit + 1)
+    return None if len(found) > limit else sorted(found)
+
+
+def _keys_of(source, selected, limit):
+    """The set of keys that a Predicate or a _Listed selects, or `limit` of them if they are more."""
+    if isinstance(selected, _Listed):
+        return selected.keys
     rows, params = selected.members()
-    return sorted(set(bulk.keys(source.db, f"({rows}) AS matching WHERE 1", params)))
+    check()
+    sql = f"SELECT key FROM ({rows}) LIMIT ?"
+    return set(bulk.columns(source.db, sql, (*params, limit), ["key"])[0])
+
+
+def _some_keys(source, planned):
+    """The first keys of clusters all over the newest generation of a trained column."""
+    place = (source.name, planned.column)
+    gen, k = _newest(source.db, *place)
+    clusters = np.unique(np.linspace(0, k - 1, SAMPLE_CLUSTERS).astype(np.int64)).tolist()
+    sql = f"SELECT key FROM {CLUSTER} LIMIT {SAMPLE_CLUSTER_KEYS}"
+    return [key for cluster in clusters for (key,) in source.db.execute(sql, (*place, gen, cluster))]
 
 
 def _nearest_members(source, schema, planned, members):
     """Rows for the page of a search of which `members` are the only keys that pass the filter."""
     view = vector_cache.view(source, planned.column) if planned.dims <= STABLE_DIMS else None
-    keys, parts = [], []
-    for group in batched(members, SCAN_BATCH_ROWS):
-        check()
-        found = _stored_vectors(source.db, source.name, planned.column, planned.dims, group, view)
-        if not found:
-            continue
-        source.vectors += len(found)
-        matrix = np.array([*found.values()], dtype=np.float64)
-        distances = dense_distances(matrix, planned.query, planned.metric)
-        if not np.isfinite(distances).all():
-            raise Fallback
-        keys, kept = nearest([*keys, *found], np.concatenate([*parts, distances]), planned.needed)
-        parts = [kept]
+    keys, distances, compared = _ranked(source, planned, members, view)
+    source.vectors += compared
     source.bill_stored(members)
     if not keys:
         return []
-    page = _page_keys(planned, keys, parts[0], identity_type(schema))
+    page = _page_keys(planned, keys, distances, identity_type(schema))
     if "vector-stubs" in settings.disabled:
         return list(source.fetch(page).values())
     vectors = _stored_vectors(source.db, source.name, planned.column, planned.dims, page, view)
     return _with_vectors(source, schema, planned, page, vectors)
 
 
-def _search(source, part, schema, planned, test, selected, exact, wanted, cached):
+def _ranked(source, planned, members, view):
+    """(keys, distances, vectors compared) of the nearest under `members`, from a View if not None."""
+    if view is not None:
+        places = view.places(members)
+        distances = view.exact(places, planned.query, planned.metric)
+        if not np.isfinite(distances).all():
+            raise Fallback
+        keys = [view.keys[place] for place in places.tolist()]
+        return *nearest(keys, distances, planned.needed), len(places)
+    keys, kept, compared = [], np.zeros(0), 0
+    for group in batched(members, SCAN_BATCH_ROWS):
+        check()
+        found = _stored_vectors(source.db, source.name, planned.column, planned.dims, group, None)
+        if not found:
+            continue
+        compared += len(found)
+        matrix = np.array([*found.values()], dtype=np.float64)
+        distances = dense_distances(matrix, planned.query, planned.metric)
+        if not np.isfinite(distances).all():
+            raise Fallback
+        keys, kept = nearest([*keys, *found], np.concatenate([kept, distances]), planned.needed)
+    return keys, kept, compared
+
+
+def _search(source, part, schema, planned, test, selected, exact, wanted, cached, load=False):
     """What select() returns, from the exact scan or from probed clusters.
 
     With `wanted`, it probes until about that many vectors pass the filter, or raises _ScanInstead.
+    With `load`, it compares the whole column only in memory, or raises _ProbeInstead.
     """
     needed = planned.needed
-    keep = needed if test is None else None
-    candidates = Candidates(source, planned, exact, keep, cached)
+    filtered = part.get("filters") is not None
+    keep = None if filtered else needed
+    candidates = Candidates(source, planned, exact, keep, cached, load)
     try:
-        keys, distances = candidates.first
-        if test is None:
+        if not filtered:
+            keys, distances = candidates.first
             while (len(keys) < needed or candidates.loaded < (wanted or 0)) and (
                 more := candidates.expand(_growth(wanted, candidates.loaded))
             ):
@@ -426,7 +666,7 @@ def _search(source, part, schema, planned, test, selected, exact, wanted, cached
         else:
             tester = _Documents(source, test, _every_vector(schema))
         most = _most_probed(source, planned)
-        keys, distances = _walk(candidates, keys, distances, needed, tester, wanted, most)
+        keys, distances = _walk(candidates, needed, tester, wanted, most)
         if "vector-stubs" in settings.disabled:
             return list(source.fetch(keys).values())
         page = _page_keys(planned, keys, np.array(distances), identity_type(schema))
@@ -456,21 +696,22 @@ def rank_few(source, part, schema, metric, keys):
     if "vector-stubs" in settings.disabled:
         return None
     try:
-        planned, test = prepare(part, schema, metric)
-        rows = source.fetch(keys, _every_vector(schema))
-        matching = [key for key, row in rows.items() if test(row)]
+        planned = _planned(part, schema, metric)
+        selected, test = _membership(source, part, schema)
+        if selected is None:
+            rows = source.fetch(keys, _every_vector(schema))
+            matching = [key for key, row in rows.items() if test(row)]
+        else:
+            source.bill_stored(keys)
+            matching = sorted(_keys_of(source, selected, len(keys)).intersection(keys))
+        view = vector_cache.view(source, planned.column) if planned.dims <= STABLE_DIMS else None
+        matching, distances, _ = _ranked(source, planned, matching, view)
     except (Fallback, ValueError):
         return None
-    view = vector_cache.view(source, planned.column) if planned.dims <= STABLE_DIMS else None
-    vectors = _stored_vectors(source.db, source.name, planned.column, planned.dims, matching, view)
-    if not vectors:
+    if not matching:
         return []
-    matrix = np.array([*vectors.values()], dtype=np.float64)
-    check()
-    distances = dense_distances(matrix, planned.query, planned.metric)
-    if not np.isfinite(distances).all():
-        return None
-    page = _page_keys(planned, [*vectors], distances, identity_type(schema))
+    page = _page_keys(planned, matching, distances, identity_type(schema))
+    vectors = _stored_vectors(source.db, source.name, planned.column, planned.dims, page, view)
     return _with_vectors(source, schema, planned, page, vectors)
 
 
@@ -535,6 +776,12 @@ class _Documents:
         """Do nothing, because fetch() has billed the documents."""
 
 
+class _Listed(NamedTuple):
+    """The keys of a filter that is a list of IDs. There may be no document with some of them."""
+
+    keys: frozenset
+
+
 class _Members:
     """Tests keys with a Predicate, without their documents, but bills those as if they were read.
 
@@ -545,7 +792,7 @@ class _Members:
     def __init__(self, source, selected):
         self.source, self.selected = source, selected
         self.tested = []
-        self.members = None
+        self.members = selected.keys if isinstance(selected, _Listed) else None
 
     def passing(self, keys):
         """The set of those `keys` whose document passes the filter."""
@@ -578,7 +825,23 @@ class _Members:
             self.source.bill_stored(self.tested)
 
 
-def _walk(candidates, keys, distances, needed, tester, wanted=None, most=0):
+class _Sorted:
+    """Keys in the order of their distances, those at the same distance as they came."""
+
+    def __init__(self, keys, distances):
+        self.keys, self.distances = keys, distances
+        self.order = np.argsort(distances, kind="stable")
+
+    def __len__(self):
+        return len(self.order)
+
+    def part(self, start, stop):
+        """(keys, distances) at the positions from `start` to before `stop`."""
+        among = self.order[start:stop]
+        return [self.keys[place] for place in among.tolist()], self.distances[among]
+
+
+def _walk(candidates, needed, tester, wanted=None, most=0):
     """(keys, distances) of rows that pass the filter, tested in distance order until the closest
     `needed` of them are settled.
 
@@ -588,22 +851,25 @@ def _walk(candidates, keys, distances, needed, tester, wanted=None, most=0):
     passing, passing_distances = [], []
     chunk = max(FETCH_CHUNK_PER_NEEDED * needed, MIN_FETCH_CHUNK)
     tested = 0
+    first = candidates.first
+    ranking = _Sorted(*first) if isinstance(first, tuple) else first
     while True:
         check()
-        order = np.argsort(distances, kind="stable")
         position = 0
-        while position < len(order):
+        while position < len(ranking):
             check()
             if len(passing) >= needed:
                 bound = np.partition(passing_distances, needed - 1)[needed - 1]
-                if distances[order[position]] > _margin(bound):
+                if ranking.part(position, position + 1)[1][0] > _margin(bound):
                     break
-            batch = [(keys[i], distances[i]) for i in order[position : position + chunk]]
-            position += len(batch)
-            tested += len(batch)
+            keys, distances = ranking.part(position, position + chunk)
+            if not np.isfinite(distances).all():
+                raise Fallback
+            position += len(keys)
+            tested += len(keys)
             chunk *= 2
-            found = tester.passing([key for key, _ in batch])
-            for key, distance in batch:
+            found = tester.passing(keys)
+            for key, distance in zip(keys, distances.tolist()):
                 if key in found:
                     passing.append(key)
                     passing_distances.append(distance)
@@ -615,6 +881,6 @@ def _walk(candidates, keys, distances, needed, tester, wanted=None, most=0):
             raise _ScanInstead
         if (more := candidates.expand(growth)) is None:
             break
-        keys, distances = more
+        ranking = _Sorted(*more)
     tester.finish()
     return passing, passing_distances

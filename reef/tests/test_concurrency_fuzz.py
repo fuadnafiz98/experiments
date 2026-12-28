@@ -89,6 +89,7 @@ class Recorder:
         self.states = [{}]
         self.commits = [("start", None)]
         self.visible = 0
+        self.shared = None, 0
         self.faults = []
         self.open = self.peak = self.injected = 0
         self.lock = threading.Lock()
@@ -97,8 +98,11 @@ class Recorder:
         store.transaction, store.write = self.transaction, self.write
 
     @contextmanager
-    def transaction(self, write=False):
-        """Run Store.transaction, counted; the record of a failed one is dropped before the lock is."""
+    def transaction(self, write=False, **options):
+        """Run Store.transaction, counted; the record of a failed one is dropped before the lock is.
+
+        An interrupted statement can end the whole transaction, with the earlier writes that share it.
+        """
         stack = self.local.__dict__.setdefault("stack", [])
         budget = None
         with self.lock:
@@ -109,9 +113,11 @@ class Recorder:
         stack.append(len(self.states) if write else None)
         recorded = False
         try:
-            with self.real_transaction(write=write) as db:
+            with self.real_transaction(write=write, **options) as db:
                 first = len(self.states)
                 stack[-1] = first
+                if write and self.shared[0] is not db:
+                    self.shared = db, first
                 try:
                     if budget:
                         db.set_progress_handler(self.interrupt, budget)
@@ -120,7 +126,9 @@ class Recorder:
                     if write:
                         self.follow_options(db)
                 except BaseException:
+                    db.set_progress_handler(None, 0)
                     if write:
+                        first = first if db.in_transaction else self.shared[1]
                         del self.states[first:], self.commits[first:]
                     raise
                 recorded = write and len(self.states) > first

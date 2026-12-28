@@ -483,6 +483,7 @@ def test_memory_is_bounded(tmp_path, monkeypatch):
     near = {name: NEAR | {"rank_by": [name, "kNN", [1, 2, 3, 4]]} for name in "vw"}
     one = 100 * (4 * 4 + vector_cache.KEY_BYTES)
     monkeypatch.setenv("REEF_VECTOR_CACHE_BYTES", str(one + 10))
+    monkeypatch.setattr(vector_cache, "IN_USE_SECONDS", 0.0)
     for name in "vwv":
         read(store, near[name])
         assert cached(store, name) is not None and vector_cache.used(store) <= one

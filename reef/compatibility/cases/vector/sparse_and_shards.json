@@ -125,57 +125,64 @@
   ]
  },
  {
-  "id": "V85",
-  "area": "vector search",
-  "title": "Pinning a sharded namespace",
-  "url": "https://turbopuffer.com/docs/sharding",
-  "classification": "done",
-  "steps": [
-   {
-    "method": "POST",
-    "path": "/v2/namespaces/ns",
-    "body": {
-     "distance_metric": "euclidean_squared",
-     "sharding": {"num_shards": 4},
-     "upsert_rows": [
-      {"id": 1, "vector": [1, 0]},
-      {"id": 2, "vector": [2, 0]},
-      {"id": 3, "vector": [3, 0]},
-      {"id": 4, "vector": [4, 0]},
-      {"id": 5, "vector": [5, 0]},
-      {"id": 6, "vector": [6, 0]},
-      {"id": 7, "vector": [7, 0]},
-      {"id": 8, "vector": [8, 0]}
-     ]
-    },
-    "expect": {"status": 200}
-   },
-   {
-    "method": "PATCH",
-    "path": "/v1/namespaces/ns/metadata",
-    "body": {"pinning": {"replicas": 1}},
-    "expect": {"status": 200}
-   },
-   {
-    "method": "POST",
-    "path": "/v2/namespaces/ns/query",
-    "body": {"rank_by": ["vector", "ANN", [1, 0]], "limit": 2},
-    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
-   },
-   {
-    "method": "GET",
-    "path": "/v2/namespaces/ns/metadata",
-    "wait": true,
-    "expect": {
-     "status": 200,
-     "body": [
-      ["pinning.replicas", "equals", 1],
-      ["pinning.status.ready_replicas", "equals", 1],
-      ["sharding.num_shards", "equals", 4]
-     ]
-    }
-   }
-  ]
+   "id": "V85",
+   "area": "vector search",
+   "title": "Pinning a sharded namespace",
+   "url": "https://turbopuffer.com/docs/sharding",
+   "classification": "partial",
+   "difference": "Pinning does not keep the shards warm: no replica is ready until the first query, and a write resets the state.",
+   "steps": [
+     {
+       "method": "POST",
+       "path": "/v2/namespaces/ns",
+       "body": {
+         "distance_metric": "euclidean_squared",
+         "sharding": {"num_shards": 4},
+         "upsert_rows": [
+           {"id": 1, "vector": [1, 0]},
+           {"id": 2, "vector": [2, 0]},
+           {"id": 3, "vector": [3, 0]},
+           {"id": 4, "vector": [4, 0]},
+           {"id": 5, "vector": [5, 0]},
+           {"id": 6, "vector": [6, 0]},
+           {"id": 7, "vector": [7, 0]},
+           {"id": 8, "vector": [8, 0]}
+         ]
+       },
+       "expect": {"status": 200}
+     },
+     {
+       "method": "PATCH",
+       "path": "/v1/namespaces/ns/metadata",
+       "body": {"pinning": {"replicas": 1}},
+       "expect": {"status": 200}
+     },
+     {
+       "method": "GET",
+       "path": "/v2/namespaces/ns/metadata",
+       "documented": {"status": 200, "body": [["pinning.status.ready_replicas", "equals", 1]]},
+       "observed": {"status": 200, "body": [["pinning.status.ready_replicas", "equals", 0]]}
+     },
+     {
+       "method": "POST",
+       "path": "/v2/namespaces/ns/query",
+       "body": {"rank_by": ["vector", "ANN", [1, 0]], "limit": 2},
+       "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+     },
+     {
+       "method": "GET",
+       "path": "/v2/namespaces/ns/metadata",
+       "wait": true,
+       "expect": {
+         "status": 200,
+         "body": [
+           ["pinning.replicas", "equals", 1],
+           ["pinning.status.ready_replicas", "equals", 1],
+           ["sharding.num_shards", "equals", 4]
+         ]
+       }
+     }
+   ]
  },
  {
   "id": "V91",

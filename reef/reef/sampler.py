@@ -1,7 +1,7 @@
 """Checks a small share of approximate vector searches again on the background worker.
 
-A sampled search is compared with the exact answer while no query waits. The recall of each column
-is reported in /metrics, and a column whose searches find too little is named in a warning. The
+A sampled search, with its filter, is compared with the exact answer while no query waits. The mean
+and the lowest recall of each column are reported in /metrics, and a column whose searches find too little is named in a warning. The
 results change neither an answer nor how many clusters a search probes.
 
 DEFAULT_SAMPLE is low because a check costs as much as a few searches, which slows a busy server.
@@ -32,6 +32,7 @@ from .deadline import (
     watch,
 )
 from .index_meta import state_stamp
+from .metrics import OTHER
 from .recall import exact_ids
 from .store import Missing, encode
 from .worker import SAMPLE
@@ -52,11 +53,12 @@ WINDOW = 200
 MIN_SAMPLES = 20
 MAX_COLUMNS = 1000
 NAMED_COLUMNS = 100
-OTHER = "<other>"
 WARNING_SECONDS = 600.0
 
 SHARE_HELP = "Mean recall of the latest sampled searches of a vector column"
 TOTAL_SHARE_HELP = "Mean recall of the latest sampled searches of all vector columns"
+LOWEST_HELP = "Lowest recall among the latest sampled searches of a vector column"
+TOTAL_LOWEST_HELP = "Lowest recall among the latest sampled searches of all vector columns"
 
 
 def share(variable, default):
@@ -246,15 +248,29 @@ class Sampler:
 
         Namespaces and columns are named only with REEF_METRICS_NAMESPACES=1, as a key that may read
         the metrics need not have the permission to list namespaces. The list is empty while the
-        database cannot be read, so that the other metrics still appear.
+        database cannot be read, so that the other metrics still appear. Only namespaces with
+        samples are looked up, since there can be hundreds of thousands of others.
         """
+        with self._lock:
+            sampled = {name for name, _ in self._columns}
+        if not sampled:
+            return []
         try:
             with self.store.transaction() as db:
-                identities = dict(db.execute("SELECT name,identity FROM index_meta").fetchall())
+                rows = db.execute(
+                    "SELECT name,identity FROM index_meta WHERE name IN (SELECT value FROM json_each(?))",
+                    (json.dumps(sorted(sampled)),),
+                )
+                identities = dict(rows.fetchall())
         except sqlite3.Error:
             return []
         with self._lock:
-            for key in [k for k, one in self._columns.items() if identities.get(k[0]) != one.place[0]]:
+            gone = [
+                key
+                for key, one in self._columns.items()
+                if key[0] in sampled and identities.get(key[0]) != one.place[0]
+            ]
+            for key in gone:
                 del self._columns[key]
             measured = [
                 (one.samples, key, list(one.recalls))
@@ -265,13 +281,19 @@ class Sampler:
             every = [recall for _, _, recalls in measured for recall in recalls]
             if not every:
                 return []
-            return [("reef_ann_recall_rolling", TOTAL_SHARE_HELP, sum(every) / len(every))]
+            return [
+                ("reef_ann_recall_rolling", TOTAL_SHARE_HELP, sum(every) / len(every)),
+                ("reef_ann_recall_lowest", TOTAL_LOWEST_HELP, min(every)),
+            ]
         measured.sort(reverse=True)
         rows = [(key, recalls) for _, key, recalls in measured[:NAMED_COLUMNS]]
         if rest := [recall for _, _, recalls in measured[NAMED_COLUMNS:] for recall in recalls]:
             rows.append(((OTHER, OTHER), rest))
         return [
             ("reef_ann_recall_rolling", SHARE_HELP, sum(recalls) / len(recalls), *_labels(*key))
+            for key, recalls in rows
+        ] + [
+            ("reef_ann_recall_lowest", LOWEST_HELP, min(recalls), *_labels(*key))
             for key, recalls in rows
         ]
 

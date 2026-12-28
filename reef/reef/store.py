@@ -9,7 +9,6 @@ import fcntl
 import json
 import logging
 import os
-import re
 import sqlite3
 import time
 import weakref
@@ -21,10 +20,10 @@ from pathlib import Path
 from threading import Event, Lock
 from typing import NamedTuple
 
-from . import attributes, bodies, builder, index, index_meta, metrics, sparse_index
+from . import attributes, bodies, builder, bulk, index, index_meta, metrics, sparse_index
 from .admission import QueryGate, QueryLimit, slots
 from .bodies import encode
-from .config import env_int
+from .config import env_int, is_name
 from .deadline import checked, query_deadline
 from .layout import Codec, KeyUnavailable, create_layout, load_keys, read_layout, shard
 from .models import Stale, auto_embed, embed_sources
@@ -39,7 +38,7 @@ from .schema import (
     type_of,
     validate_filterable_strings,
 )
-from .source import unread_vectors
+from .source import READ_COST, SCAN_COST, IndexedSource, unread_vectors
 from .worker import MAINTAIN, RECLAIM
 from .writes import (
     CONDITIONS,
@@ -69,12 +68,18 @@ CREATE TRIGGER IF NOT EXISTS namespace_deleted AFTER DELETE ON namespaces BEGIN
     INSERT INTO namespace_lifetimes VALUES(old.name, 1)
     ON CONFLICT(name) DO UPDATE SET generation=generation+1;
 END;
+CREATE TABLE IF NOT EXISTS dropped(name TEXT PRIMARY KEY) WITHOUT ROWID;
+CREATE TRIGGER IF NOT EXISTS namespace_dropped BEFORE INSERT ON namespaces
+WHEN EXISTS (SELECT 1 FROM dropped WHERE name=new.name) BEGIN
+    SELECT RAISE(ABORT, 'the rows of a deleted namespace of this name are still stored');
+END;
 CREATE TABLE IF NOT EXISTS payloads(
     pid INTEGER PRIMARY KEY, size INTEGER, body BLOB NOT NULL
 );
 CREATE TABLE IF NOT EXISTS docs(
     name TEXT REFERENCES namespaces ON DELETE CASCADE,
     key TEXT NOT NULL, pid INTEGER NOT NULL REFERENCES payloads,
+    logical INTEGER,
     PRIMARY KEY(name, key)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS owners ON docs(pid);
@@ -133,6 +138,10 @@ logger = logging.getLogger(__name__)
 BUSY_TIMEOUT_SECONDS = 15
 DEFAULT_WRITE_WAIT_SECONDS = 15
 MIN_WRITE_RETRY_MS = 200
+LONG_TURN_SECONDS = 60.0
+FIRST_DROP_SECONDS = 0.025
+GROUP_SECONDS = 0.025
+GROUP_DOCUMENTS = 10
 FILTER_WRITES_SNAPSHOT, FILTER_WRITES_LOCKED = "snapshot", "locked"
 BACKPRESSURE_WINDOW_MS = 1000
 MIN_RETRY_AFTER_MS = 500
@@ -224,66 +233,257 @@ class Backpressure(Exception):
 class WriteBusy(sqlite3.OperationalError):
     """Other writers held the write lock for the whole wait; `held` seconds so far for the current one."""
 
-    def __init__(self, held):
-        super().__init__("Timed out waiting for other writes to finish")
+    message = "Timed out waiting for other writes to finish"
+
+    def __init__(self, held=0.0):
+        super().__init__(self.message)
         self.sqlite_errorcode = sqlite3.SQLITE_BUSY
         delay = max(MIN_WRITE_RETRY_MS, round(held * 1000))
         self.headers = {"retry-after-ms": str(delay), "x-should-retry": "true"}
 
 
-class WriteQueue:
-    """Lets one writer of this process at a time ask SQLite for the write lock, in order of arrival.
+class StillDropped(WriteBusy):
+    """The rows of a deleted namespace of the same name are not all removed yet."""
 
+    message = "The namespace was deleted and its documents are still being removed"
+
+
+class Writer(NamedTuple):
+    """The namespace, or "", and the kind of a write, and the time since which it has its turn."""
+
+    name: str
+    kind: str
+    since: float
+
+
+class LongTurn(NamedTuple):
+    """A turn that ended at `ended`, or runs at that time, and took `held` seconds until then."""
+
+    ended: float
+    held: float
+    name: str
+    kind: str
+
+
+class Ticket(Event):
+    """The place of a waiting writer; it is set when the writer has its turn.
+
+    `name` is the namespace that it writes to, or "", and `shared` says that the writer can go on in the
+    transaction of the one before it.
+    """
+
+    def __init__(self, name, shared):
+        super().__init__()
+        self.name, self.shared = name, shared
+
+
+class Turn:
+    """The turn of one writer; `interrupted` is an exception that it has to raise as soon as it can."""
+
+    def __init__(self, queue):
+        self._queue = queue
+        self.over, self.interrupted = False, None
+
+    def pass_on(self, shared=False):
+        """End the turn, for the next writer; if `shared`, only if that one shares a transaction.
+
+        Return whether the turn has ended.
+        """
+        self.over = self.over or self._queue.pass_on(shared)
+        return self.over
+
+
+class WriteGroup:
+    """Writes that share the transaction of `db`; they get one commit, and one failure of it.
+
+    `begun` is the time of its start, `stored` counts the writes that did not fail, `error` is what
+    ended the transaction early, and `ended` is set when all that belongs to it is decided.
+    """
+
+    def __init__(self, db):
+        self.db, self.ended = db, Event()
+        self.stored, self.error = 0, None
+        db.execute("BEGIN IMMEDIATE")
+        self.begun = time.monotonic()
+
+    @contextmanager
+    def member(self):
+        """One write of the group; if it fails, only what it did is taken back."""
+        self.db.execute("SAVEPOINT member")
+        try:
+            yield
+            self.db.execute("RELEASE member")
+            self.stored += 1
+        except BaseException as error:
+            try:
+                self.db.execute("ROLLBACK TO member")
+                self.db.execute("RELEASE member")
+            except sqlite3.Error:
+                self.error = error
+            raise
+
+    def finish(self):
+        """Commit what the writes stored, and tell all of them how it ended; never raises."""
+        try:
+            if self.error is None and self.stored:
+                with self.db:
+                    pass
+            else:
+                self.db.rollback()
+        except BaseException as error:
+            self.error = self.error or error
+        finally:
+            self.ended.set()
+
+    def check(self):
+        """Raise an exception like the one that ended the transaction, if one did."""
+        if self.error is None:
+            return
+        error = sqlite3.OperationalError(str(self.error))
+        if code := getattr(self.error, "sqlite_errorcode", None):
+            error.sqlite_errorcode = code
+        raise error from self.error
+
+
+def shares_commit(body):
+    """Whether a write request is so small and plain that others may wait for its commit."""
+    if not isinstance(body, dict) or body.keys() & (FILTER_FIELDS | COPY_FIELDS):
+        return False
+    documents = 0
+    for field in (*UPSERT_FIELDS, *PATCH_FIELDS, "deletes"):
+        sent = body.get(field) or ()
+        if isinstance(sent, dict):
+            sent = sent.get("id") or ()
+        documents += len(sent) if isinstance(sent, list | tuple) else 0
+    return documents <= GROUP_DOCUMENTS
+
+
+class WriteQueue:
+    """Lets one writer of this process at a time ask SQLite for the write lock; namespaces take turns.
+
+    The next turn goes to the namespace that waits longest since its last turn, or since it began to
+    wait. Within a namespace, and among the writers that name none, the order of arrival decides. So a
+    writer waits for at most one turn of each other namespace for each writer before it in its own.
     SQLite's own waiting is a poll with growing pauses, which starves writers under load.
     """
 
     def __init__(self, wait):
         self.wait = wait
         self._lock = Lock()
-        self._waiting = deque()
+        self._line = {}
         self._since = None
+        self._writer = None
+        self._long = deque()
+
+    @property
+    def _waiting(self):
+        """The Tickets of all waiting writers, by namespace."""
+        return [ticket for own in self._line.values() for ticket in own]
+
+    @property
+    def writer(self):
+        """The Writer that has its turn now, or None."""
+        return self._writer
+
+    def longest(self, seconds=LONG_TURN_SECONDS):
+        """The LongTurn that took longest of the present one and those that ended in the last `seconds`.
+
+        None if there was none. Turns that ended more than LONG_TURN_SECONDS ago are forgotten.
+        """
+        now = time.monotonic()
+        with self._lock:
+            found = [turn for turn in self._long if turn.ended >= now - seconds]
+            if self._writer is not None:
+                name, kind, since = self._writer
+                found.append(LongTurn(now, now - since, name, kind))
+        return max(found, key=lambda turn: turn.held, default=None)
+
+    def _remember(self, writer):
+        """Note a turn that ends; a later one that took as long makes those before it irrelevant."""
+        now = time.monotonic()
+        ended = LongTurn(now, now - writer.since, writer.name, writer.kind)
+        while self._long and self._long[-1].held <= ended.held:
+            self._long.pop()
+        self._long.append(ended)
+        while self._long[0].ended < now - LONG_TURN_SECONDS:
+            self._long.popleft()
 
     @contextmanager
-    def turn(self):
-        """Wait for this writer's turn and hold it; raises WriteBusy after `wait` seconds."""
+    def turn(self, name="", kind="write", shared=False):
+        """Wait for this writer's Turn and hold it; raises WriteBusy after `wait` seconds.
+
+        `name` is the namespace that it writes to, if it is only one. A `shared` writer has to look
+        at Turn.interrupted, as the one before it may have left it an open transaction.
+        """
         with self._lock:
             ticket = None
             if self._since is None:
                 self._since = time.monotonic()
             else:
-                ticket = Event()
-                self._waiting.append(ticket)
+                ticket = Ticket(name, shared)
+                self._line.setdefault(name, deque()).append(ticket)
+        turn = Turn(self)
         if ticket is not None:
-            self._await(ticket)
+            turn.interrupted = self._await(ticket)
+        self._writer = Writer(name, kind, time.monotonic())
         try:
-            yield
+            if turn.interrupted and not shared:
+                raise turn.interrupted
+            yield turn
         finally:
-            self._pass_on()
+            turn.pass_on()
 
     def _await(self, ticket):
+        """Wait for a turn; return the KeyboardInterrupt that came too late to give the turn up."""
         try:
             if ticket.wait(self.wait):
-                return
+                return None
             with self._lock:
                 if ticket.is_set():
-                    return
-                self._waiting.remove(ticket)
+                    return None
+                self._remove(ticket)
                 raise WriteBusy(time.monotonic() - self._since)
-        except KeyboardInterrupt:
+        except KeyboardInterrupt as interrupt:
             with self._lock:
                 if not ticket.is_set():
-                    self._waiting.remove(ticket)
+                    self._remove(ticket)
                     raise
-            self._pass_on()
-            raise
+            return interrupt
 
-    def _pass_on(self):
+    def _remove(self, ticket):
+        """Take a writer out of the queue, and its namespace if no other waits."""
+        own = self._line[ticket.name]
+        own.remove(ticket)
+        if not own:
+            del self._line[ticket.name]
+
+    def _next(self):
+        """The Ticket that has the next turn, or None; `_line` has the namespaces in their order.
+
+        The namespace of the present writer comes last.
+        """
+        present = self._writer.name
+        name = next((name for name in self._line if name != present), present)
+        return self._line[name][0] if name in self._line else None
+
+    def pass_on(self, shared=False):
+        """Give the turn to the next writer, if `shared` only to one that shares; return whether."""
         with self._lock:
-            if self._waiting:
-                self._since = time.monotonic()
-                self._waiting.popleft().set()
-            else:
+            ticket = self._next()
+            if shared and not (ticket and ticket.shared):
+                return False
+            present = self._writer.name
+            if present in self._line:
+                self._line[present] = self._line.pop(present)
+            self._remember(self._writer)
+            self._writer = None
+            if ticket is None:
                 self._since = None
+            else:
+                self._since = time.monotonic()
+                self._remove(ticket)
+                ticket.set()
+            return True
 
 
 class PinMemory:
@@ -354,7 +554,7 @@ def stored_form(codec, key, raw):
 
 def check_name(name):
     """Raise ValueError unless `name` is a valid namespace name."""
-    if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,128}", name):
+    if not is_name(name):
         raise ValueError("Invalid namespace name")
 
 
@@ -492,6 +692,10 @@ class Rows:
         """Every stored (id, row) pair."""
         return self.scan().items()
 
+    def candidates(self, expr):
+        """(id, row) of every stored row that a valid filter may match: here, of all."""
+        return self.items()
+
     def loaded(self):
         """Rows read so far, without triggering a scan."""
         if self.scanned is not None:
@@ -506,65 +710,67 @@ class Rows:
 class FilterRows(Rows):
     """Stored rows for the filters of a write, decoded one at a time and not kept.
 
-    `items` and `some` leave out the vectors that no filter names: such a vector is an empty tuple,
-    which logical_size counts with its declared width like any other. `get` returns whole rows.
+    `candidates` and `some` leave out the vectors that no filter names: such a vector is an empty
+    tuple, which logical_size counts with its declared width like any other. `get` returns whole rows.
+    With an IndexedSource of the same snapshot, `candidates` reads only documents that its index
+    cannot rule out.
     """
 
-    def __init__(self, db, name, codec, body, schema):
+    def __init__(self, db, name, codec, body, schema, source=None):
         super().__init__(db, name, codec)
-        self.schema = schema
         filters = {key: body[key] for key in (*FILTER_FIELDS, *CONDITIONS) if key in body}
         self.unread = unread_vectors(filters, schema)
-        self._scans = []
-        self._bytes = 0
+        self.source = source
+        self._reads = []
 
     def get(self, row_id, default=None):
         """The whole stored row with this id, or `default`."""
         row = self._fetch(row_id)
         return default if row is None else row
 
-    def items(self):
-        """Every stored (id, row) pair; the first scan also adds up the rows' logical bytes."""
-        self._scans.append(self._scan() if self._scans else self._measured_scan())
-        return self._scans[-1]
+    def candidates(self, expr):
+        """(id, row) of every stored row that a valid filter may match, in the order of a scan."""
+        keys = self._possible_keys(expr)
+        rows = self._scan() if keys is None else self._read(keys)
+        self._reads.append(rows)
+        return ((row["id"], row) for row in rows)
 
     def some(self, ids):
         """(id, row) of those ids that are stored."""
-        sql = "SELECT body FROM docs JOIN payloads USING(pid) WHERE name=? AND key=?"
         for row_id in ids:
-            key = str(row_id)
-            found = self.db.execute(sql, (self.name, key)).fetchone()
-            row = found and self._lean(self.codec.open(key, found[0]))
-            if row and row["id"] == row_id:
-                yield row_id, row
+            for row in self._read([str(row_id)]):
+                if row["id"] == row_id:
+                    yield row_id, row
 
     def queried(self, schema):
-        """Logical bytes of every stored row, also when the first scan stopped at a limit."""
-        for _ in self._scans[0] if self._scans else ():
-            pass
-        return self._bytes
+        """Logical bytes of the namespace, as if every document was read."""
+        return index_meta.logical_totals(self.db, self.name)[1]
 
     def close(self):
-        """End the scans, in the thread that began them."""
-        for scan in self._scans:
-            scan.close()
+        """End the reads, in the thread that began them."""
+        for rows in self._reads:
+            rows.close()
 
-    def _measured_scan(self):
-        for row_id, row in self._scan():
-            self._bytes += logical_size(row, self.schema)
-            yield row_id, row
+    def _possible_keys(self, expr):
+        """The keys of the documents that a filter may match, or None if a scan is less work."""
+        if self.source is None or not self.source.covered:
+            return None
+        if (found := self.source._predicate(expr, self.source.info["schema"])) is None:
+            return None
+        rows, params = found.members()
+        keys = set(bulk.keys(self.db, f"({rows}) AS matching WHERE 1", params))
+        return sorted(keys) if len(keys) * READ_COST <= self.source.count * SCAN_COST else None
+
+    def _read(self, keys):
+        sql = "SELECT body FROM docs JOIN payloads USING(pid) WHERE name=? AND key=?"
+        for key in keys:
+            if found := self.db.execute(sql, (self.name, key)).fetchone():
+                yield bodies.lean(self.codec.open(key, found[0]), self.unread)
 
     def _scan(self):
         sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?"
         for key, body in self.db.execute(sql, (self.name,)):
-            row = self._lean(self.codec.open(key, body))
-            yield row["id"], row
-
-    def _lean(self, data):
-        left_out = [name for name, opening in self.unread.items() if bodies.holds(data, opening)]
-        row = bodies.decode(data, tuple(self.unread.values()))
-        row.update(dict.fromkeys(left_out, ()))
-        return row
+            yield bodies.lean(self.codec.open(key, body), self.unread)
 
 
 class Store:
@@ -584,6 +790,7 @@ class Store:
         self.clock = clock
         self.byte_limit = env_int("REEF_WRITE_BYTES_PER_SECOND", 0)
         self.wal_limit = env_int("REEF_WAL_CHECKPOINT_BYTES", 64 * 1024 * 1024)
+        self._group = None
         self.write_queue = WriteQueue(env_int("REEF_WRITE_WAIT_SECONDS", DEFAULT_WRITE_WAIT_SECONDS))
         self.filter_writes = os.environ.get("REEF_FILTER_WRITES") or FILTER_WRITES_SNAPSHOT
         if self.filter_writes not in (FILTER_WRITES_SNAPSHOT, FILTER_WRITES_LOCKED):
@@ -624,36 +831,41 @@ class Store:
                         WHERE EXISTS (SELECT 1 FROM docs WHERE name=namespaces.name)"""
                     )
                 index_meta.add_column(db, "pending", "lifetimes", "BLOB")
-                index_meta.install_revision(db)
+                index_meta.install_sizes(db)
                 sparse_index.install(db)
                 db.execute("INSERT OR IGNORE INTO namespace_lifetimes SELECT name,1 FROM namespaces")
 
     @contextmanager
-    def transaction(self, write=False):
+    def transaction(self, write=False, name="", kind="write", cascade=True, shared=False):
         """A connection in one read or write transaction.
 
+        `name` is the namespace that a write changes, if it is only one, and `kind` says what it does;
+        both are for the queue of writers. Without `cascade`, deleting a namespace leaves its rows.
+        A `shared` write may get one commit with others that wait, see _shared_write.
         Queued index maintenance runs after the commit: here, or on the worker if there was one at
         the start of the transaction, as a stop may have taken it away since. synchronous=FULL makes
         an acknowledged write durable, as some SQLite builds default to less.
         """
         worker, wasteful = self.worker, False
-        connection = self._connect(write)
-        with closing(connection) as db:
-            db.row_factory = sqlite3.Row
-            db.index_work, db.build_work = set(), set()
-            db.execute("PRAGMA foreign_keys=ON")
-            if write:
-                db.execute("PRAGMA synchronous=FULL")
-            if write and self.wal_limit:
-                db.execute(f"PRAGMA journal_size_limit={self.wal_limit}")
-            if write:
-                with self._write_lock(db):
-                    yield db
-                wasteful = worker is not None and worth_reclaiming(db)
-            else:
-                with db:
-                    db.execute("BEGIN")
-                    yield db
+        connection = None if shared and self.write_queue.writer else self._connect(write)
+        if connection is not None:
+            self._prepare(connection, write, cascade)
+        if shared:
+            with self._shared_write(connection, name, kind) as db:
+                db.index_work, db.build_work = index_work, build_work = set(), set()
+                yield db
+        else:
+            with closing(connection) as db:
+                db.index_work, db.build_work = index_work, build_work = set(), set()
+                if write:
+                    db.writer = name, kind
+                    with self._write_lock(db):
+                        yield db
+                    wasteful = worker is not None and worth_reclaiming(db)
+                else:
+                    with db:
+                        db.execute("BEGIN")
+                        yield db
         if write:
             self.full = False
             if self._pins is not None:
@@ -661,17 +873,83 @@ class Store:
             self.checkpoint_wal()
         if wasteful:
             worker.submit(RECLAIM)
-        for name in db.build_work:
+        for name in build_work:
             if worker is not None and builder.BUILD in worker._jobs:
                 worker.submit(builder.BUILD, name)
             else:
                 builder.finish_sets(self, name)
-        for name in db.index_work:
+        for name in index_work:
             if worker is not None:
                 worker.submit(MAINTAIN, name)
             else:
                 metrics.inc("reef_index_maintenance_runs_total")
                 index.maintain(self, name)
+
+    def _prepare(self, db, write, cascade=True):
+        """Set up a new connection for one transaction."""
+        db.row_factory = sqlite3.Row
+        db.execute(f"PRAGMA foreign_keys={'ON' if cascade else 'OFF'}")
+        if write:
+            db.execute("PRAGMA synchronous=FULL")
+            if self.wal_limit:
+                db.execute(f"PRAGMA journal_size_limit={self.wal_limit}")
+
+    @contextmanager
+    def _shared_write(self, connection, name, kind):
+        """One write in the transaction of a WriteGroup, from the queue to the end of the commit.
+
+        The first writer begins the transaction, on `connection` if that is not None. Each writer
+        leaves it to the next one if that shares it too and the group is younger than GROUP_SECONDS;
+        otherwise it commits. So a write waits at most that long, and for the last write, before it
+        is answered. Everybody waits for the commit, also a write that failed, as what it saw of the
+        others counts only then.
+        """
+        asked, group, last, own = time.monotonic(), None, True, None
+        try:
+            with self.write_queue.turn(name, kind, shared=True) as turn:
+                begun = time.monotonic()
+                group, self._group = self._group, None
+                if group is None:
+                    if connection is None:
+                        connection = self._connect(True)
+                        self._prepare(connection, True)
+                    group, connection = WriteGroup(connection), None
+                    begun = group.begun
+                try:
+                    metrics.REGISTRY.observe("reef_write_lock_wait_seconds", begun - asked)
+                    group.db.lock_wait = begun - asked
+                    with group.member():
+                        if turn.interrupted:
+                            raise turn.interrupted
+                        yield group.db
+                finally:
+                    if group.error is None and time.monotonic() - group.begun < GROUP_SECONDS:
+                        self._group = group
+                        last = not turn.pass_on(shared=True)
+                    if last:
+                        self._group = None
+                        group.finish()
+                    metrics.REGISTRY.observe("reef_write_lock_held_seconds", time.monotonic() - begun)
+        except BaseException as error:
+            own = error
+            raise
+        finally:
+            if connection is not None:
+                connection.close()
+            if group is not None:
+                self._leave(group, last)
+                if group.error is not own:
+                    group.check()
+
+    def _leave(self, group, last):
+        """Wait for the end of a group; its last writer cleans up."""
+        group.ended.wait()
+        if not last:
+            return
+        with closing(group.db) as db:
+            wasteful = self.worker is not None and group.error is None and worth_reclaiming(db)
+        if wasteful:
+            self.worker.submit(RECLAIM)
 
     def builds_later(self):
         """Whether index entries that a schema change asks for are built after its commit.
@@ -685,7 +963,7 @@ class Store:
     def _write_lock(self, db):
         """One write transaction of `db`, from this process's queue to the end of the commit."""
         asked = time.monotonic()
-        with self.write_queue.turn():
+        with self.write_queue.turn(*db.writer):
             begun = None
             try:
                 with db:
@@ -702,7 +980,9 @@ class Store:
     def _connect(self, write):
         """New connection for one transaction; read-only stores open the file with mode=ro."""
         if not self.read_only:
-            return sqlite3.connect(self.path, timeout=BUSY_TIMEOUT_SECONDS, factory=_Connection)
+            return sqlite3.connect(
+                self.path, timeout=BUSY_TIMEOUT_SECONDS, factory=_Connection, check_same_thread=False
+            )
         if write:
             raise sqlite3.OperationalError("This store was opened read-only")
         uri = self.path.resolve().as_uri() + "?mode=ro"
@@ -711,13 +991,14 @@ class Store:
             bodies.check_format(db)
             if not bodies.has_sizes(db):
                 bodies.add_sizes(db)
+            index_meta.view_sizes(db)
         except BaseException:
             db.close()
             raise
         return db
 
-    def checkpoint_wal(self):
-        """Checkpoint and truncate the WAL once it exceeds the limit; never raises.
+    def checkpoint_wal(self, share=1):
+        """Checkpoint and truncate the WAL once it exceeds a `share` of the limit; never raises.
 
         Readers holding older snapshots keep the WAL from restarting, so it could grow without
         bound. TRUNCATE holds off new writers for at most WAL_CHECKPOINT_WAIT_SECONDS while it waits
@@ -729,7 +1010,7 @@ class Store:
             size = os.path.getsize(f"{self.path}-wal")
         except OSError:
             return
-        if size <= self.wal_limit or not self._checkpoint_lock.acquire(blocking=False):
+        if size <= self.wal_limit * share or not self._checkpoint_lock.acquire(blocking=False):
             return
         try:
             with closing(sqlite3.connect(self.path, timeout=WAL_CHECKPOINT_WAIT_SECONDS)) as db:
@@ -771,7 +1052,7 @@ class Store:
         if record is None:
             if optional:
                 return None
-            raise Missing(f"Namespace {name} not found")
+            raise Missing(f"namespace '{name}' was not found")
         info = dict(record)
         info["schema"] = info["wanted_schema"] = json.loads(info.pop("schema_json"))
         if index_meta.enabled() and (sets := index_meta.field_sets(db, name)):
@@ -780,51 +1061,62 @@ class Store:
             info["schema"] = QuerySchema(info["schema"], untyped)
         return info
 
-    def scan(self, db, name, partition=None):
-        """(row, payload length) for every document, or for one shard partition."""
+    def scan(self, db, name, partition=None, spend=None):
+        """(row, logical bytes) for every document, or for one shard partition.
+
+        `spend` is called with the length of the JSON text of each.
+        """
         codec = Codec(read_layout(db, name), self.keys)
-        sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?"
+        sql = "SELECT key,body,logical FROM docs JOIN payloads USING(pid) WHERE name=?"
         args = (name,)
         if partition is not None:
             sql += " AND shard=?"
             args += (partition,)
-        for key, body in checked(db.execute(sql, args)):
-            data = codec.open(key, body)
-            yield bodies.read(data)
+        for key, body, logical in checked(db.execute(sql, args)):
+            row, length = bodies.read(codec.open(key, body))
+            if spend is not None:
+                spend(length)
+            yield row, length if logical is None else logical
 
     def documents(self, db, name):
         """Every decoded document of the namespace."""
         return (row for row, _ in self.scan(db, name))
 
     @staticmethod
-    def insert(db, name, codec, key, raw):
-        """Store one sealed payload and its document entry; `raw` is what bodies.py encoded."""
+    def insert(db, name, codec, key, raw, logical=None):
+        """Store one sealed payload and its document entry; `raw` is what bodies.py encoded.
+
+        `logical` is the logical_size of the document; without it, the document is measured later.
+        """
         size, body = stored_form(codec, key, raw)
         pid = db.execute("INSERT INTO payloads(size,body) VALUES(?,?)", (size, body)).lastrowid
         if size is not None:
             bodies.mark(db)
         db.execute(
-            "INSERT INTO docs(name,key,pid,shard) VALUES(?,?,?,?)",
-            (name, str(key), pid, shard(key, codec.count)),
+            "INSERT INTO docs(name,key,pid,shard,logical) VALUES(?,?,?,?,?)",
+            (name, str(key), pid, shard(key, codec.count), logical),
         )
 
     @staticmethod
     def insert_all(db, name, codec, rows):
-        """Store (id, encoded document) pairs like insert, many in one statement."""
+        """Store (id, encoded document, logical size) rows like insert, many in one statement."""
         pid = db.execute("SELECT coalesce(max(pid),0)+1 FROM payloads").fetchone()[0]
         binary = False
         for group in batched(rows, attributes.WRITE_BATCH):
-            stored = [(pid + position, key, raw) for position, (key, raw) in enumerate(group)]
-            binary = binary or any(bodies.is_binary(raw) for _, raw in group)
+            stored = [(pid + position, *row) for position, row in enumerate(group)]
+            binary = binary or any(bodies.is_binary(raw) for _, raw, _ in group)
             attributes.insert_rows(
                 db,
                 "payloads(pid,size,body)",
-                ((pid, *stored_form(codec, key, raw)) for pid, key, raw in stored),
+                ((pid, *stored_form(codec, key, raw)) for pid, key, raw, _ in stored),
             )
             attributes.insert_rows(
                 db,
-                "docs(name,key,pid,shard)",
-                ((name, str(key), pid, shard(key, codec.count)) for pid, key, _ in stored),
+                "docs(name,key,pid,shard,logical)",
+                (
+                    (name, str(key), pid, shard(key, codec.count), logical)
+                    for pid, key, _, logical in stored
+                ),
             )
             pid += len(group)
         if binary:
@@ -846,7 +1138,7 @@ class Store:
     @contextmanager
     def admit_query(self, name, body, db=None, weight=None):
         """Admit one query: process-wide ticket, per-namespace slots, then an executing slot."""
-        with self.query_limit.ticket(), self.query_slot(name, body, db, weight=weight):
+        with self.query_limit.ticket(name), self.query_slot(name, body, db, weight=weight):
             yield
 
     @contextmanager
@@ -893,6 +1185,8 @@ class Store:
                 raise ValueError("Only local namespaces can be copied")
             source = source["source_namespace"]
         info = self.info(db, source)
+        if builder.is_dropped(db, name):
+            raise StillDropped
         if source == name or db.execute("SELECT 1 FROM docs WHERE name=?", (name,)).fetchone():
             raise ValueError("Destination namespace must be empty")
         origin = read_layout(db, source)
@@ -929,14 +1223,15 @@ class Store:
         if branching:
             if origin.shards == destination.shards:
                 db.execute(
-                    "INSERT INTO docs(name,key,pid,shard) SELECT ?,key,pid,shard FROM docs WHERE name=?",
+                    """INSERT INTO docs(name,key,pid,shard,logical)
+                    SELECT ?,key,pid,shard,logical FROM docs WHERE name=?""",
                     (name, source),
                 )
             else:
                 db.create_function("reef_shard", 2, shard, deterministic=True)
                 db.execute(
-                    """INSERT INTO docs(name,key,pid,shard)
-                    SELECT ?,key,pid,reef_shard(key,?) FROM docs WHERE name=?""",
+                    """INSERT INTO docs(name,key,pid,shard,logical)
+                    SELECT ?,key,pid,reef_shard(key,?),logical FROM docs WHERE name=?""",
                     (name, destination.shards, source),
                 )
             db.execute(
@@ -960,7 +1255,9 @@ class Store:
         for key, body in checked(db.execute(sql, (source,))):
             data = opened(key, body)
             row = bodies.decode(data)
-            self.insert(db, name, codec, row["id"], encoders[bodies.is_binary(data)](row))
+            raw = encoders[bodies.is_binary(data)](row)
+            logical = logical_size(row, info["wanted_schema"])
+            self.insert(db, name, codec, row["id"], raw, logical)
             keys.append(key)
             size += logical_size(row, info["wanted_schema"], discounted=True)
         index.clone(self, db, source, name)
@@ -1036,12 +1333,45 @@ class Store:
             return None
         return docs, schema, embed_signature(schema)
 
+    def drop(self, name):
+        """Delete a namespace and its operations; return whether it existed.
+
+        Reads and lists miss it from the first commit on. Its rows are removed in short steps: some
+        in that transaction, which is all of a small namespace, and the rest on the worker, or here
+        without one.
+        """
+        from .operations import forget
+
+        check_name(name)
+        with self.transaction(write=True, name=name, kind=builder.DROP, cascade=False) as db:
+            if not db.execute("DELETE FROM namespaces WHERE name=?", (name,)).rowcount:
+                return False
+            forget(db, name)
+            finished = builder.drop(db, name, time.monotonic() + FIRST_DROP_SECONDS)
+        worker = self.worker
+        if finished:
+            return True
+        if worker is not None and builder.DROP in worker._jobs:
+            worker.submit(builder.DROP, name)
+        else:
+            builder.finish_drop(self, name)
+        return True
+
+    def finish_drop(self, name, due=None):
+        """Remove what is left of a deleted namespace, so that its name can be used again.
+
+        Raises StillDropped if that takes until `due`, by default as long as a write may wait.
+        """
+        due = time.monotonic() + self.write_queue.wait if due is None else due
+        if builder.finish_drop(self, name, make_way=lambda: time.monotonic() >= due) is not True:
+            raise StillDropped
+
     def update_schema(self, name, body):
         """Change the settings of attributes; return the (schema, distance metric) asked for since then."""
         request = {"schema": body, "create_namespace": False}
         with self.transaction() as db:
             fitting = self._stored_strings_fit(db, name, request)
-        with self.transaction(write=True) as db:
+        with self.transaction(write=True, name=name, kind="schema") as db:
             self.write(db, name, request, fitting=fitting)
             info = self.info(db, name)
             return info["wanted_schema"], info["metric"]
@@ -1049,6 +1379,7 @@ class Store:
     def submit(self, name, body):
         """Write one request, calling embedding providers before taking the write lock.
 
+        If it creates a namespace of which deleted rows are left, it removes those first.
         Contention is reported like a busy database, so that the client gets a 503 and retries.
         """
         for _ in range(EMBEDDING_WRITE_ATTEMPTS):
@@ -1065,11 +1396,18 @@ class Store:
                 prepared = Prepared(signature, stats, len(encode(body)) if self.byte_limit else None)
             try:
                 snapshot = self._evaluate_filters(name, request, prepared)
-                with self.transaction(write=True) as db:
-                    waited = db.lock_wait
-                    result = self.write(
-                        db, name, request, prepared=prepared, snapshot=snapshot, fitting=fitting
-                    )
+                result, due = None, time.monotonic() + self.write_queue.wait
+                while result is None:
+                    try:
+                        with self.transaction(
+                            write=True, name=name, shared=shares_commit(request)
+                        ) as db:
+                            waited = db.lock_wait
+                            result = self.write(
+                                db, name, request, prepared=prepared, snapshot=snapshot, fitting=fitting
+                            )
+                    except StillDropped:
+                        self.finish_drop(name, due)
             except Stale:
                 continue
             result.setdefault("performance", {})["lock_wait_ms"] = round(1000 * waited)
@@ -1095,7 +1433,9 @@ class Store:
             if self._discarded(db, name, merged, body):
                 return None
             codec = Codec(read_layout(db, name), self.keys)
-            with closing(FilterRows(db, name, codec, body, merged.schema)) as rows:
+            unchanged = info and merged.schema == info["wanted_schema"]
+            source = IndexedSource(self, db, info) if unchanged else None
+            with closing(FilterRows(db, name, codec, body, merged.schema, source)) as rows:
                 plan, selected = self._plan(db, name, info, merged, rows, body, prepared)
         queried = plan.response["billing"]["query"]["billable_logical_bytes_queried"]
         selection = Selection(selected, plan.response.get("rows_remaining", False), queried)
@@ -1130,6 +1470,11 @@ class Store:
             for field in named
             if field not in merged.schema or not holds_arrays(merged.schema[field])
         }
+
+    @staticmethod
+    def _holders(rows, fields):
+        """The ids of the stored rows with a value of at least one of these attributes."""
+        return {key for key, row in rows.items() if any(row.get(field) is not None for field in fields)}
 
     @staticmethod
     def _without_dropped(rows, dropped):
@@ -1296,6 +1641,7 @@ class Store:
         if prepared and prepared.signature not in (None, embed_signature(schema)):
             raise Stale
         dropped = self._discarded(db, name, merged, body)
+        lost = self._holders(rows, old.keys() - schema.keys()) if dropped and info else set()
         changed = self._without_dropped(rows, dropped) if dropped and info else {}
         embedded = prepared.stats if prepared else None
         upserts, deletes, response, schema, selected = apply(
@@ -1308,7 +1654,7 @@ class Store:
                 if "id" not in schema:
                     raise ValueError("Empty namespace requires an id type")
             else:
-                raise Missing(f"Namespace {name} not found")
+                raise Missing(f"namespace '{name}' was not found")
         if not metric and any(
             s.get("ann") and not (isinstance(s["ann"], dict) and s["ann"].get("distance_metric"))
             for s in schema.values()
@@ -1329,6 +1675,7 @@ class Store:
             raise ValueError(TOO_MANY_ATTRIBUTES)
         for key in deletes:
             changed.pop(key, None)
+        response["rows_affected"] += len(lost.difference(deletes, (row["id"] for row in upserts)))
         before = (old, previous) if info else None
         data_changed = bool(upserts or deletes)
         patched = None if dropped or retyped else patched_attributes(body, schema)
@@ -1347,6 +1694,8 @@ class Store:
 
     def _persist(self, db, name, body, plan):
         """Store a plan: the namespace record, the documents and their index."""
+        if plan.before is None and builder.is_dropped(db, name):
+            raise StillDropped
         if plan.data_changed or plan.before != (plan.schema, plan.metric):
             self._save_namespace(db, name, plan.schema, plan.metric, plan.data_changed)
         if plan.untyped is not None:
@@ -1357,7 +1706,10 @@ class Store:
         kept = self._kept_binary(db, name, plan)
         removed = attributes.delete_keys(db, "docs WHERE name=?", (name,), keys)
         encoders = [self._encoder(plan.schema, binary) for binary in (False, True)]
-        rows = ((key, encoders[str(key) in kept](row)) for key, row in plan.changed.items())
+        rows = (
+            (key, encoders[str(key) in kept](row), logical_size(row, plan.schema))
+            for key, row in plan.changed.items()
+        )
         self.insert_all(db, name, codec, rows)
         encrypted = codec.cipher is not None
         write = index.IndexedWrite(

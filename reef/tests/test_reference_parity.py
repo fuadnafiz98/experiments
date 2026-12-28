@@ -266,7 +266,7 @@ def test_roles_follow_the_reference_table(tmp_path, monkeypatch):
                 expected = role in allowed and name == "team-a"
                 assert response.is_success if expected else response.status_code == 403, (method, url)
     denied = client.get("/v1/namespaces/team-a/hint_cache_warm", headers=auth("list")).json()
-    assert denied == {"status": "error", "error": "read or write permission required"}
+    assert denied["status"] == "error" and "read or write permission required" in denied["error"]
 
 
 def test_the_metadata_patch_answers_the_v1_encryption_form(tmp_path, monkeypatch):
@@ -310,18 +310,19 @@ def test_reference_status_codes_are_a_setting(tmp_path, monkeypatch, setting):
     client = serve(tmp_path)
     monkeypatch.setenv("REEF_MAX_QUERY_BODY_BYTES", "1000")
     too_large = oversized(client)
-    assert [response.status_code for response in too_large] == [413 if setting == "1" else 400] * 2
+    assert [response.status_code for response in too_large] == [413] * 2
     assert [response.json()["error"] for response in too_large] == [
         "Request exceeds 1000 bytes",
         "Decoded request exceeds 1000 bytes",
     ]
     monkeypatch.setenv("REEF_QUERY_TIMEOUT_SECONDS", "0.000001")
     late = client.post(V2 + "/query", json={"rank_by": NEWEST, "limit": 1})
-    assert late.headers["x-should-retry"] == "false"
     if setting == "1":
+        assert "x-should-retry" not in late.headers
         assert late.status_code == 408
         assert late.json() == {"status": "error", "error": "Request timed out."}
     else:
+        assert late.headers["x-should-retry"] == "false"
         assert late.status_code == 503 and "REEF_QUERY_TIMEOUT_SECONDS" in late.json()["error"]
 
 
@@ -334,7 +335,7 @@ def test_errors_link_to_the_published_documentation(tmp_path, monkeypatch):
         yield client.post(V2 + "/query", json={}, headers=auth("unknown"))
         with monkeypatch.context() as patch:
 
-            def busy():
+            def busy(*_):
                 raise QueryBusy("busy")
 
             patch.setattr(client.app.state.query_limit, "ticket", busy)

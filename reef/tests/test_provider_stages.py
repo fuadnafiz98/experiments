@@ -74,8 +74,8 @@ def snapshots(monkeypatch):
     transaction = Store.transaction
 
     @contextmanager
-    def counted(self, write=False):
-        with transaction(self, write) as db:
+    def counted(self, write=False, **options):
+        with transaction(self, write, **options) as db:
             open_now.append(db)
             try:
                 yield db

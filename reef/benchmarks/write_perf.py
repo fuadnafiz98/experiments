@@ -100,13 +100,13 @@ def create_app():
                 record["locked"] = time.perf_counter() - record.pop("locked_at")
 
     @contextmanager
-    def transaction(self, write=False):
+    def transaction(self, write=False, **options):
         if not write:
             with original_transaction(self) as db:
                 yield db
             return
         started = time.perf_counter()
-        with original_transaction(self, write=True) as db:
+        with original_transaction(self, write=True, **options) as db:
             locked_at = time.perf_counter()
             record = db.phases = {"wait_lock": locked_at - started, "locked_at": locked_at}
             current.record = record

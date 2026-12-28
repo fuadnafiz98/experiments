@@ -233,6 +233,8 @@ FORMULAS = [
     ["Sum", [LEAF, ["Or", [["text", "Glob", "*sand"], ["text", "ContainsAllTokens", "kelp"]]]]],
 ]
 
+FROM_ARRAYS = FORMULAS[:2]
+
 
 @pytest.fixture
 def corpora(monkeypatch):
@@ -260,7 +262,8 @@ def test_formulas_take_their_statistics_from_the_postings(docs, monkeypatch, sca
     expected = [scanned(docs, monkeypatch, body) for body in bodies]
     corpora.clear()
     assert [ask(docs, body) for body in bodies] == expected
-    assert (len(scans), corpora) == (len(bodies), {ranking.BM25Corpus})
+    read = 0 if rank_by in FROM_ARRAYS else len(bodies)
+    assert (len(scans), corpora) == (read, {ranking.BM25Corpus})
 
 
 def test_other_rankings_that_read_every_document_do_too(text_docs, monkeypatch, scans, corpora):

@@ -7,10 +7,11 @@ from itertools import cycle
 
 import pytest
 
-from reef import bodies, index, source, text_index
+from reef import index, source, text_index
 from reef.deadline import QueryTimeout, query_deadline
 from reef.source import IndexedSource
 from reef.store import Store
+from reef.writes import logical_size
 
 URL = "/v2/namespaces/docs"
 SCHEMA = {
@@ -90,9 +91,9 @@ def parsed(monkeypatch):
         seen.append(key)
         return body(self, key)
 
-    def scanned(self, db, name, partition=None):
+    def scanned(self, *args, **options):
         seen.append("scan")
-        return scan(self, db, name, partition)
+        return scan(self, *args, **options)
 
     monkeypatch.setattr(IndexedSource, "_body", read)
     monkeypatch.setattr(Store, "scan", scanned)
@@ -117,10 +118,11 @@ def reference(client, monkeypatch, body):
 
 
 def stored_sizes(client):
-    """Return the length by key of the JSON text of each document, which is billed in either format."""
+    """Return the logical bytes by key of each document, which are billed in either format."""
     with client.app.state.startup.store.transaction() as db:
-        sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name='docs'"
-        return {key: len(bodies.text(body)) for key, body in db.execute(sql)}
+        store = client.app.state.startup.store
+        schema = store.info(db, "docs")["schema"]
+        return {str(row["id"]): logical_size(row, schema) for row in store.documents(db, "docs")}
 
 
 def use_path(patch, path):

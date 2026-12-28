@@ -2,7 +2,8 @@
 
 An entry of REEF_EMBED_MODELS under a name of HOSTED_DIMS that states no size takes its sizes from
 there, the default last. A text longer than the context length of its model is cut at its end: at
-`max_input_bytes` of the entry, or else at four bytes to a token of CONTEXT_TOKENS.
+`max_input_bytes` of the entry, or else at four bytes to a token of CONTEXT_TOKENS. A vector longer than
+the column is refused, unless the entry has `truncate`: then its first values are used.
 """
 
 import hashlib
@@ -181,6 +182,32 @@ def _finite(x):
     return type(x) in (float, int) and -1e38 < x < 1e38
 
 
+def _fitted(vector, dims, dtype, truncate):
+    """A provider's vector as it is stored, or a ModelUnavailable that says what is wrong with it.
+
+    With `truncate`, a vector longer than `dims` is cut to its first values, scaled to unit length.
+    The error asks clients not to repeat the request where the model would answer the same again.
+    """
+    if not isinstance(vector, list) or not all(map(_finite, vector)):
+        raise ModelUnavailable("Invalid vector from model")
+    lasting = {"x-should-retry": "false"}
+    if len(vector) > dims and truncate:
+        vector = vector[:dims]
+        length = math.hypot(*vector)
+        if not length:
+            raise ModelUnavailable("Invalid vector from model: its first values are all zero", lasting)
+        vector = [value / length for value in vector]
+    if len(vector) != dims:
+        hint = "; set truncate for the model if its vectors may be cut" if len(vector) > dims else ""
+        raise ModelUnavailable(
+            f"Invalid vector from model: it returned {len(vector)} numbers for {dims} dimensions{hint}",
+            lasting,
+        )
+    if dtype == "f16" and any(abs(value) > 65504 for value in vector):
+        raise ModelUnavailable("Invalid vector from model", lasting)
+    return vector
+
+
 def _positive_integer(value, name):
     if type(value) is not int or value < 1:
         raise ValueError(f"{name} must be a positive integer")
@@ -232,6 +259,9 @@ def _remote_embeddings(texts, model, dims, dtype, document):
     )
     inputs = [_cut(prefix + text, input_bytes) for text in texts]
     upstream = config.get("alias", model)
+    truncate = config.get("truncate", False)
+    if type(truncate) is not bool:
+        raise ValueError("truncate must be true or false")
     remembered = cache_bytes()
 
     def request_batch(batch):
@@ -252,13 +282,7 @@ def _remote_embeddings(texts, model, dims, dtype, document):
         if not isinstance(result, dict):
             raise ModelUnavailable("Invalid embedding response")
         vectors = _ordered(result.get("data"), len(batch), "embedding")
-        if any(
-            not isinstance(vector, list)
-            or len(vector) != dims
-            or any(not _finite(value) or dtype == "f16" and abs(value) > 65504 for value in vector)
-            for vector in vectors
-        ):
-            raise ModelUnavailable("Invalid vector from model")
+        vectors = [_fitted(vector, dims, dtype, truncate) for vector in vectors]
         usage = result.get("usage")
         count = usage.get("prompt_tokens") if isinstance(usage, dict) else None
         if type(count) is not int or count < 0:
@@ -287,21 +311,21 @@ def _remote_embeddings(texts, model, dims, dtype, document):
         return vectors, sum(count for _, count in results)
 
     if remembered:
-        keys = {text: _memory_key(upstream, dims, dtype, text) for text in inputs}
+        keys = {text: _memory_key(upstream, dims, dtype, truncate, text) for text in inputs}
         vectors, count = _remembered(keys, send)
     else:
         vectors, count = send(dict.fromkeys(inputs))
     return [list(vectors[text]) for text in inputs], count
 
 
-def _memory_key(upstream, dims, dtype, text):
+def _memory_key(upstream, dims, dtype, truncate, text):
     """Identify a vector by all that decides it: the endpoint, the model, its shape and the text sent.
 
     The text includes the prompt prefix of the query or document template. The authorization is part
     of the key, so that the provider checks a changed token.
     """
     endpoint = os.environ.get("REEF_EMBED_URL"), os.environ.get("REEF_EMBED_TOKEN")
-    return hashlib.sha256(repr((*endpoint, upstream, dims, dtype, text)).encode()).digest()
+    return hashlib.sha256(repr((*endpoint, upstream, dims, dtype, truncate, text)).encode()).digest()
 
 
 def _remembered(keys, send):

@@ -14,6 +14,7 @@ import logging
 import os
 import shutil
 import sqlite3
+import sys
 import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
@@ -29,11 +30,12 @@ from fastapi import BackgroundTasks, Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import access, index, legacy, metrics, operations, plan, readers, recall, vector_cache
-from .admission import LIMIT, QueryBusy, QueryLimit, env_count, is_knn, slots
-from .config import index_settings
+from .admission import LIMIT, QueryBusy, QueryLimit, asking_key, env_count, is_knn, slots
+from .config import FileReloader, index_settings
 from .deadline import (
     TIMEOUT_VARIABLE,
     QueryCancelled,
@@ -47,8 +49,8 @@ from .deadline import (
     watch,
 )
 from .filters import MAX_FILTER_NESTING, UnknownOperator
-from .layout import Codec, KeyUnavailable, read_layout
-from .maintenance import RUNNING, Startup, reclaim, reclaim_pages, storage_stats
+from .layout import Codec, KeyUnavailable, any_lost, load_keys, read_layout
+from .maintenance import RUNNING, Startup, reclaim_pages, storage_stats
 from .models import (
     ModelRateLimited,
     ModelUnavailable,
@@ -71,8 +73,9 @@ from .source import (
     mentioned,
     payload_totals,
 )
-from .store import Backpressure, Missing, Store, check_name, encode, is_full
+from .store import Backpressure, Missing, StillDropped, Store, WriteBusy, encode, is_full
 from .warm import Warmer
+from .worker import RECLAIM
 
 logger = logging.getLogger("reef")
 
@@ -104,6 +107,24 @@ def error(message, status=400, help_section=None):
     if help_section and (address := os.environ.get("REEF_HELP_URL")):
         body["help_url"] = f"{address}#{help_section}"
     return JSONResponse(body, status_code=status, headers=getattr(message, "headers", None))
+
+
+def retry_after(response, seconds=1):
+    """The response with a `Retry-After` header, unless it has one."""
+    response.headers.setdefault("Retry-After", str(seconds))
+    return response
+
+
+UNAUTHORIZED = "You are not authorized to perform this action; is your API key correct and active?"
+UNEXPECTED = "Internal server error, if this persists, please contact support"
+PROVIDER_FAILED = (
+    "Internal network error, please retry. If this keeps happening, please contact support."
+)
+WRITE_QUEUE_BUSY = "The write queue is busy: other writes did not finish in time, please retry"
+NO_ROUTE = "No endpoint has this path"
+NO_ROUTE_BELOW_NAMESPACES = (
+    f"{NO_ROUTE}; a namespace name has 1 to 128 letters, digits, underscores, dots and hyphens"
+)
 
 
 class BodyTooLarge(ValueError):
@@ -172,9 +193,7 @@ async def payload(request: Request):
     if route in RANKING_ROUTES:
         accept_order_by(body)
     if route in (V1, V2, V2 + "/async"):
-        body = request.state.grant.check_sources(
-            body, request.app.state.grants, request.app.state.region
-        )
+        body = request.state.grant.check_sources(body, request.state.grants, request.app.state.region)
     if request.app.state.require_knn_filters and route in (V1 + "/query", V2 + "/query"):
         parts = body.get("queries", [body]) if route == V2 + "/query" else [body]
         if isinstance(parts, list) and any(
@@ -185,10 +204,7 @@ async def payload(request: Request):
 
 
 def metadata(db, info, v1=False, cache=None):
-    """The metadata response of a namespace.
-
-    Sizes exclude the 28 bytes of AES-GCM nonce and tag that each sealed document adds.
-    """
+    """The metadata response of a namespace."""
     count, size = payload_totals(db, info["name"])
     result = {
         "schema": public_schema(info["wanted_schema"], info["metric"], metadata=True),
@@ -201,7 +217,6 @@ def metadata(db, info, v1=False, cache=None):
     if shards > 1:
         result["sharding"] = {"num_shards": shards}
     if key is not None:
-        size -= 28 * count
         result["encryption"] = {"mode": "customer-managed", "key_name": key}
     if v1:
         result.update(approx_num_rows=count, approx_size_bytes=size)
@@ -220,6 +235,33 @@ def metadata(db, info, v1=False, cache=None):
     if info["read_only"]:
         result["read_only"] = True
     return result
+
+
+def names_below(db, prefixes, exact, last, limit):
+    """The first `limit` namespaces after `last` that start with one of `prefixes` or are in `exact`.
+
+    The names that start with a prefix lie between the prefix and the prefix with the highest
+    character added, and names have no such character.
+    """
+    found = {
+        name
+        for prefix in prefixes
+        for (name,) in db.execute(
+            f"SELECT name FROM namespaces WHERE name {'>' if last >= prefix else '>='} ? AND name < ?"
+            " ORDER BY name LIMIT ?",
+            (max(last, prefix), prefix + chr(sys.maxunicode), limit),
+        )
+    }
+    if exact:
+        found.update(
+            name
+            for (name,) in db.execute(
+                "SELECT name FROM namespaces WHERE name IN (SELECT value FROM json_each(?)) AND name > ?"
+                " ORDER BY name LIMIT ?",
+                (encode(exact).decode(), last, limit),
+            )
+        )
+    return sorted(found)[:limit]
 
 
 def v1_encryption(encryption):
@@ -381,7 +423,11 @@ STORAGE_HELP = {
 
 
 def scrape_gauges(store, startup, warmer):
-    """(name, help, value) gauges computed at scrape: query slots, background work and storage sizes."""
+    """(name, help, value, *labels) gauges computed at scrape, about the state of the server.
+
+    Namespaces are named only with REEF_METRICS_NAMESPACES=1.
+    """
+    named = env_count("REEF_METRICS_NAMESPACES", 0, 0)
     stats = store.query_limit.stats()
     waiting = stats["tickets"] - stats["executing"]
     gauges = [
@@ -392,6 +438,15 @@ def scrape_gauges(store, startup, warmer):
         *warmer.gauges(),
         ("reef_vector_cache_bytes", "Memory of the cached vector columns", vector_cache.used(store)),
     ]
+    gauges += metrics.resident_gauges()
+    if longest := store.write_queue.longest():
+        labels = [("kind", longest.kind)]
+        if named:
+            labels.append(("namespace", longest.name))
+        text = "Time of the write of the last minute that held up the others longest"
+        gauges.append(("reef_write_lock_longest_seconds", text, longest.held, *labels))
+    if named:
+        gauges += metrics.NAMESPACES.gauges()
     for field, value in storage_stats(store.path).items():
         gauges.append((f"reef_{field}", STORAGE_HELP[field], value))
     return gauges
@@ -427,6 +482,12 @@ def create_app(path=None, key=None):
     """
     configure_logging()
     key = key or access.admin_key_from_env()
+    reloader = FileReloader(
+        {
+            "REEF_ACCESS_FILE": lambda path: replace_grants(access.load(key, path)),
+            "REEF_KEYS_FILE": lambda path: replace_keys(load_keys(path)),
+        }
+    )
     grants = access.load(key)
     configured_timeout()
     reclaim_pages()
@@ -435,15 +496,27 @@ def create_app(path=None, key=None):
     startup = Startup(store)
     warmer = Warmer(store)
 
+    def replace_grants(grants):
+        app.state.grants = grants
+
+    def replace_keys(keys):
+        """Use another set of encryption keys, and forget what was read with a key that is gone."""
+        former, store.keys = store.keys, keys
+        if any_lost(former, keys):
+            for name in {*cache.pools, *(name for name, _ in [*cache.loads])}:
+                cache.release(name)
+
     @asynccontextmanager
     async def lifespan(app):
         """Start the background threads once serving; on shutdown stop them, the reader pools and the WAL."""
         startup.start()
         warmer.start()
+        reloader.start()
         try:
             async with cache.lifespan(app):
                 yield
         finally:
+            reloader.stop()
             await asyncio.to_thread(warmer.stop, STARTUP_STOP_TIMEOUT_SECONDS)
             await asyncio.to_thread(startup.stop, STARTUP_STOP_TIMEOUT_SECONDS)
             await asyncio.to_thread(store.final_checkpoint)
@@ -460,14 +533,16 @@ def create_app(path=None, key=None):
     @app.middleware("http")
     async def authorize(request, call_next):
         if request.scope["path"] != "/healthz":
+            grants = app.state.grants
             grant = access.authenticate(request, grants)
             if grant is None:
-                return error("Invalid API key", 401, HELP_ACCESS)
+                return error(UNAUTHORIZED, 401, HELP_ACCESS)
             try:
                 grant.authorize(request)
             except access.Forbidden as exc:
                 return error(exc, 403, HELP_ACCESS)
-            request.state.grant = grant
+            request.state.grant, request.state.grants = grant, grants
+            asking_key.set(access.fingerprint(request.headers["authorization"].encode()))
         if (
             request.method in ("POST", "PATCH")
             and request.headers.get("content-type", "application/json").split(";")[0].strip().lower()
@@ -479,6 +554,22 @@ def create_app(path=None, key=None):
     @app.exception_handler(access.Forbidden)
     def denied(request, exc):
         return error(exc, 403, HELP_ACCESS)
+
+    @app.exception_handler(HTTPException)
+    def unrouted(request, exc):
+        """The router's answer to an unknown path or method, in the form of all errors."""
+        message = exc.detail
+        if exc.status_code == 404:
+            below = request.scope["path"].startswith(("/v1/namespaces/", "/v2/namespaces/"))
+            message = NO_ROUTE_BELOW_NAMESPACES if below else NO_ROUTE
+        response = error(message, exc.status_code)
+        response.headers.update(exc.headers or {})
+        return response
+
+    @app.exception_handler(Exception)
+    def unexpected(request, exc):
+        """The server logs the exception itself, which is raised again after this answer."""
+        return error(UNEXPECTED, 500)
 
     @app.exception_handler(RequestValidationError)
     def invalid_params(request, exc):
@@ -496,7 +587,7 @@ def create_app(path=None, key=None):
         if isinstance(exc, (UnknownOperator, DuplicateField)):
             return error(exc, 422)
         if isinstance(exc, BodyTooLarge):
-            return error(exc, 413 if reference_status else 400, HELP_LIMITS)
+            return error(exc, 413, HELP_LIMITS)
         return error(exc, 404 if isinstance(exc, Missing) else 400)
 
     @app.exception_handler(Backpressure)
@@ -523,9 +614,7 @@ def create_app(path=None, key=None):
             request.state.plan = f"{plan.SCAN} ({exc.reason})"
         if not reference_status:
             return error(exc, 503, HELP_LIMITS)
-        response = error("Request timed out.", 408, HELP_LIMITS)
-        response.headers.update(exc.headers)
-        return response
+        return error("Request timed out.", 408, HELP_LIMITS)
 
     @app.exception_handler(QueryTooLarge)
     def query_too_large(request, exc):
@@ -537,7 +626,12 @@ def create_app(path=None, key=None):
 
     @app.exception_handler(ModelUnavailable)
     def unavailable_model(request, exc):
-        return error(exc, getattr(exc, "status", 502), HELP_MODELS)
+        """The answer to a provider's failure; only one that may pass is asked to be repeated."""
+        status = getattr(exc, "status", 502)
+        may_pass = status == 502 and exc.headers.get("x-should-retry") != "false"
+        response = error(f"{PROVIDER_FAILED} {exc}" if may_pass else exc, status, HELP_MODELS)
+        response.headers.update(exc.headers)
+        return retry_after(response)
 
     @app.exception_handler(KeyUnavailable)
     def unavailable_key(request, exc):
@@ -561,9 +655,14 @@ def create_app(path=None, key=None):
             response.headers["x-should-retry"] = "false"
             return response
         log_storage_error(request, exc)
-        response = error("Storage unavailable", 503)
-        response.headers.update(getattr(exc, "headers", {}))
-        return response
+        if isinstance(exc, WriteBusy):
+            message = (
+                f"{exc.message}, please retry" if isinstance(exc, StillDropped) else WRITE_QUEUE_BUSY
+            )
+            response = error(message, 503, HELP_LIMITS)
+            response.headers.update(exc.headers)
+            return retry_after(response, (int(exc.headers["retry-after-ms"]) + 999) // 1000)
+        return retry_after(error("Storage unavailable", 503))
 
     health_probe = HealthProbe(store.path)
     app.state.health_probe = health_probe
@@ -586,7 +685,7 @@ def create_app(path=None, key=None):
                 blame_wait(timeout)
                 raise
 
-        with store.query_limit.ticket():
+        with store.query_limit.ticket(name):
             return await to_thread.run_sync(admitted, limiter=query_workers)
 
     provider_limit = QueryLimit(store.query_limit.executing, store.query_limit.waiting)
@@ -615,21 +714,10 @@ def create_app(path=None, key=None):
     def namespaces(request: Request, prefix: str = "", cursor: str = "", page_size: int = 100):
         if not 1 <= page_size <= 1000:
             raise ValueError("page_size out of range")
-        scope = request.state.grant.prefix
-        if scope.startswith(prefix):
-            prefix = scope
-        elif not prefix.startswith(scope):
-            return {"namespaces": [], "next_cursor": None}
         last = base64.b64decode(cursor, altchars=b"-_", validate=True).decode()
+        prefixes, exact = request.state.grant.below(prefix)
         with store.transaction() as db:
-            names = [
-                row[0]
-                for row in db.execute(
-                    """SELECT name FROM namespaces WHERE name > ? AND substr(name,1,length(?))=?
-                   ORDER BY name LIMIT ?""",
-                    (last, prefix, prefix, page_size + 1),
-                )
-            ]
+            names = names_below(db, prefixes, exact, last, page_size + 1)
         more = len(names) > page_size
         return {
             "namespaces": [{"id": n} for n in names[:page_size]],
@@ -644,7 +732,7 @@ def create_app(path=None, key=None):
             "copy_from_namespace" in body
             and "respond-async" in request.headers.get("prefer", "").lower()
         ):
-            response = start_copy(tasks, name, body)
+            response = queue_copy(tasks, name, body)
             response.headers["Preference-Applied"] = "respond-async"
             return response
         start = time.monotonic()
@@ -654,6 +742,12 @@ def create_app(path=None, key=None):
 
     @app.post(V2 + "/async")
     def start_copy(tasks: BackgroundTasks, name: str, body=Depends(payload)):
+        if body.keys() != {"copy_from_namespace"}:
+            raise ValueError("The body of an asynchronous copy must contain only copy_from_namespace")
+        return queue_copy(tasks, name, body)
+
+    def queue_copy(tasks, name, body):
+        """Queue an asynchronous copy; answer where its state can be read."""
         token = operations.enqueue(store, name, body)
         tasks.add_task(operations.run, store, token)
         return JSONResponse(
@@ -680,15 +774,12 @@ def create_app(path=None, key=None):
 
     @app.delete(V1)
     @app.delete(V2)
-    def delete(request: Request, tasks: BackgroundTasks, name: str):
-        check_name(name)
-        with store.transaction(write=True) as db:
-            deleted = db.execute("DELETE FROM namespaces WHERE name=?", (name,)).rowcount
-            if not deleted:
-                raise Missing(f"namespace '{name}' was not found")
-            operations.forget(db, name)
+    def delete(request: Request, name: str):
+        if not store.drop(name):
+            raise Missing(f"namespace '{name}' was not found")
         cache.release(name)
-        tasks.add_task(reclaim, store.path)
+        vector_cache.forget(store, name)
+        startup.worker.submit(RECLAIM)
         return {"status": "ok" if request.url.path.startswith("/v1/") else "OK"}
 
     @app.get(V1 + "/metadata")
@@ -698,21 +789,21 @@ def create_app(path=None, key=None):
             return metadata(db, store.info(db, name), request.url.path.startswith("/v1/"), cache)
 
     @app.delete(V1 + "/index")
-    def delete_index(tasks: BackgroundTasks, name: str):
-        with store.transaction(write=True) as db:
+    def delete_index(name: str):
+        with store.transaction(write=True, name=name, kind="delete index") as db:
             info = store.info(db, name)
             if info["read_only"]:
                 raise ValueError("💔 Writes not permitted. This namespace is read-only.")
             index.drop(db, name)
         cache.release(name)
-        tasks.add_task(reclaim, store.path)
+        startup.worker.submit(RECLAIM)
         return {"status": "ok"}
 
     @app.patch(V1 + "/metadata")
     def update_metadata(request: Request, name: str, body=Depends(payload)):
         if not body or body.keys() - {"read_only", "pinning"}:
             raise ValueError("Expected read_only or pinning")
-        with store.transaction(write=True) as db:
+        with store.transaction(write=True, name=name, kind="metadata") as db:
             store.info(db, name)
             if "read_only" in body:
                 if type(body["read_only"]) is not bool:

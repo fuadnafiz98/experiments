@@ -7,7 +7,7 @@ Event == Traces[trace].events[step]
 
 Shown(columns) ==
     [i \in DOMAIN columns |->
-        <<columns[i].place, columns[i].identity, columns[i].revision, columns[i].vec>>]
+        <<columns[i].place, columns[i].identity, columns[i].revision, columns[i].vec, columns[i].used>>]
 
 ShownBusy == {<<reader[r].place, Size(reader[r].snap.vec)>> : r \in Busy}
 
@@ -22,6 +22,16 @@ StoreOpens(new) ==
     /\ tx' = new
     /\ \A p \in Places : new[p] = db[p] \/ StoreStep(db[p], new[p])
     /\ UNCHANGED <<db, cache, reader>>
+
+ForgetIsRight(e) ==
+    /\ cache' = Kept(Places \ {e.cache[i][1] : i \in DOMAIN e.cache})
+    /\ Shown(cache') = e.cache
+    /\ UNCHANGED <<db, reader, tx>>
+
+RestIsRight(e) ==
+    /\ cache' = Rested(Len(cache))
+    /\ Shown(cache') = e.cache
+    /\ UNCHANGED <<db, reader, tx>>
 
 BeginIsRight(e) ==
     /\ IF e.inside THEN BeginInside(e.r, e.p) ELSE Begin(e.r, e.p)
@@ -67,6 +77,8 @@ EventHappens(e) ==
       [] e.kind = "again" -> Again(e.r)
       [] e.kind = "answer" -> AnswerIsRight(e)
       [] e.kind = "end" -> End(e.r)
+      [] e.kind = "rest" -> RestIsRight(e)
+      [] e.kind = "forget" -> ForgetIsRight(e)
 
 TraceInit ==
     /\ trace \in DOMAIN Traces

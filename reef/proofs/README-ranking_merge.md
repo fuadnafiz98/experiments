@@ -25,6 +25,8 @@
 | `topk_invariant` | A page does not depend on the order in which documents arrive |
 | `merge_two`, `merge_shards` | If each shard sends only its own first `k`, the first `k` of what arrives are the first `k` of the union, for any number of shards |
 | `running_topk`, `batches_rank` | Batches read one after the other, keeping `k` documents in between, give the same page |
+| `topk_superset`, `formula_page` | The page of a formula may be taken from any set of documents that holds its best ones |
+| `sort_filter`, `rank_filter` | Ranking first and dropping the rows that a filter refuses gives the same page as filtering first |
 | `fuse_invariant` | Subqueries in another order, each with its weight, give the same rows, order and scores |
 | `fuse_scores` | A row has exactly the sum of weight / (constant + rank) over the subqueries that returned it, and no returned document is missing |
 | `fuse_once` | A document appears at most once in a fusion |
@@ -37,12 +39,13 @@
 
 ## What the comparison runs
 
-There are 1,500 random cases of each kind by default, 9,000 in all, in about ten seconds. IDs are integers up to 2^64 - 1 or strings, scores have many ties and zeros, and documents arrive in random order.
+There are 1,500 random cases of each kind by default, 10,500 in all, in about ten seconds. IDs are integers up to 2^64 - 1 or strings, scores have many ties and zeros, and documents arrive in random order.
 
 * **Formula pages** go through `query.query` with a sparse dot product, with limit and offset.
 * **Vector pages** go through `query.query` with squared Euclidean distance in one dimension.
 * **Heap pages** go through `ranking.bm25_page` and `ranking.rank`. The BM25 formula is replaced by given scores.
 * **Batched pages** go through `text_index._single_term_winners`. The postings and the BM25 formula are replaced.
+* **Combined pages** go through `text_index` with formulas of several weighted BM25 parts, for which the best documents of each part are not enough. The scores of the parts are replaced.
 * **Exact fusions** go through `query.query` with two to six subqueries, in two orders. The weights make every contribution a whole number below 2^53, so floats are exact. Rows and scores must be equal.
 * **Rounded fusions** use ordinary weights, and in some cases a rank constant so large that all scores of a subquery round to one float. The rows must be those of the model, in its order, and every score must be within a relative 2^-50 of the exact one. The subqueries in reverse must give the same rows and scores.
 
@@ -59,7 +62,7 @@ There are 1,500 random cases of each kind by default, 9,000 in all, in about ten
 * Python's `sorted` and CPython's `heapq`: the model has its own heap, a melding tree instead of an array. The comparison connects the two for the generated cases only.
 * `heapq.nsmallest` has special paths for one element and for more elements than the stream has. The comparison runs them; the model does not have them.
 * IDs are natural numbers in the model. The comparison maps integers and strings to them in order. Documents have distinct IDs, which the store guarantees, and the IDs of one namespace have one type. The type name in the sort key of `_exact_order` is not modelled.
-* `limit.per` is in [ReadPaths.lean](ReadPaths.lean). Sorts by attributes, late interaction, reranking models, the approximate vector index, BM25 over several terms and the checks of request options are not covered.
+* `limit.per` is in [ReadPaths.lean](ReadPaths.lean). Sorts by attributes, late interaction, reranking models, the approximate vector index, the parts of a formula that are a filter or a `Decay`, bounds of BM25 over several terms and the checks of request options are not covered.
 * Reef has no shards today. `merge_shards` is about any division of the documents; only the batches of postings use it.
 
 ## Commands

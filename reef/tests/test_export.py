@@ -252,7 +252,7 @@ def test_command_line(tmp_path, store):
     assert run(store.path, "load", "three", "--input", str(target)).returncode == 0
     assert dumped(store, "two") == dumped(store, "three") == piped.stdout
     failed = run(store.path, "dump", "absent", "--output", str(tmp_path / "absent"))
-    assert failed.returncode == 1 and failed.stderr == b"dump failed: Namespace absent not found\n"
+    assert failed.returncode == 1 and failed.stderr == b"dump failed: namespace 'absent' was not found\n"
     assert not list(tmp_path.glob("absent*"))
     missing = tmp_path / "missing.sqlite"
     assert run(missing, "load", "x", input=piped.stdout).returncode == 2 and not missing.exists()

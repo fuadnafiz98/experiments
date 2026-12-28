@@ -5,6 +5,7 @@ import json
 import math
 import os
 import random
+import re
 import sqlite3
 import struct
 import subprocess
@@ -359,20 +360,23 @@ def test_dumps_load_into_either_form(tmp_path):
 
 BEFORE = """
 DROP TRIGGER size_insert; DROP TRIGGER size_delete;
+DROP TRIGGER size_measured; DROP TRIGGER size_begun; DROP INDEX unmeasured;
 DROP TRIGGER build_insert; DROP TRIGGER build_delete;
 ALTER TABLE payloads DROP COLUMN size;
+ALTER TABLE docs DROP COLUMN logical;
+ALTER TABLE namespace_sizes DROP COLUMN logical;
 """
 
 
 def make_old(path):
-    """Take from a database what this release added to it."""
+    """Take from a database what later releases added to it: format 2 and the logical sizes."""
     with closing(sqlite3.connect(path)) as db:
         triggers = [
-            sql.replace(bodies.SIZE, "length(body)")
-            for (sql,) in db.execute("SELECT sql FROM sqlite_master WHERE type='trigger'")
-            if bodies.SIZE in sql
+            re.sub(r",\s+logical=logical.* WHERE", " WHERE", sql).replace(bodies.SIZE, "length(body)")
+            for name, sql in db.execute("SELECT name,sql FROM sqlite_master WHERE type='trigger'")
+            if bodies.SIZE in sql and name not in ("size_measured", "size_begun")
         ]
-        assert len(triggers) == 4
+        assert len(triggers) == 4 and "logical" not in "".join(triggers)
         db.executescript(BEFORE + ";\n".join(triggers) + ";")
 
 

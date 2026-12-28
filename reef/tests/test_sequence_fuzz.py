@@ -182,6 +182,13 @@ def predict(rows, body, select=None):
     return rows, affected
 
 
+def losing(rows, body, affected):
+    """The ids of documents that lose a value to a schema drop and that the write does not change."""
+    dropped = [name for name, spec in (body.get("schema") or {}).items() if spec == {"drop": True}]
+    holders = {key for key, row in rows.items() if any(row.get(name) is not None for name in dropped)}
+    return holders.difference(*affected.values())
+
+
 def translated(body):
     """Return a v1 write of `upserts` as the v2 body that means the same."""
     documents = body["upserts"]
@@ -655,7 +662,8 @@ class Machine:
                     {str(key): stored.get(key) for key in wrong[:3]},
                 )
             if affected:
-                self.check_report(request.body, answer, affected)
+                lost = losing(self.model.get(name, {}), request.body, affected)
+                self.check_report(request.body, answer, affected, lost)
         self.model[name] = stored
         self.verify(name)
 
@@ -665,9 +673,9 @@ class Machine:
             problems = index.verify(self.store, db, name)
         ensure(not problems, "index verifier", [], problems)
 
-    def check_report(self, body, answer, affected):
+    def check_report(self, body, answer, affected, lost):
         """Check the counts and ids a write response gives for the documents it changed."""
-        total = sum(map(len, affected.values()))
+        total = sum(map(len, affected.values())) + len(lost)
         ensure(answer["rows_affected"] == total, "rows_affected", total, answer)
         for action, ids in affected.items():
             count = answer.get(f"rows_{action}", 0)

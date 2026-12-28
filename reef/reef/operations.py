@@ -19,7 +19,7 @@ from .config import env_int
 from .deadline import QueryTimeout
 from .layout import Codec, KeyUnavailable, Layout, read_layout
 from .source import QueryTooLarge
-from .store import Missing, check_name, encode, normalize_copy, now
+from .store import Missing, StillDropped, check_name, encode, normalize_copy, now
 
 
 def enqueue(store, name, body):
@@ -253,14 +253,19 @@ def complete(store, token):
 
     _percent_done[token] = 0
     try:
-        _copy(store, token, _copy_size(store, body["copy_from_namespace"]))
+        size = _copy_size(store, body["copy_from_namespace"])
+        try:
+            _copy(store, name, token, size)
+        except StillDropped:
+            store.finish_drop(name)
+            _copy(store, name, token, size)
     finally:
         _percent_done.pop(token, None)
 
 
-def _copy(store, token, size):
+def _copy(store, name, token, size):
     """Run a pending copy of a namespace of `size`, as from _copy_size, and record its result."""
-    with store.transaction(write=True) as db:
+    with store.transaction(write=True, name=name, kind="copy") as db:
         row = db.execute(
             "SELECT name,result,body,lifetimes FROM operations JOIN pending USING(token) WHERE token=?",
             (token,),

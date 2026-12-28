@@ -131,3 +131,62 @@ def test_matches_of_a_selective_filter_rank_as_in_the_scan(tmp_path, probing, mo
                     )
                     assert found == scanned, body
     assert len(used) == 27
+
+
+@pytest.fixture
+def topics(tmp_path, monkeypatch):
+    """A namespace that is too large for the memory and probed, with vectors in tight topics."""
+    monkeypatch.delenv("REEF_ANN_PROBES", raising=False)
+    monkeypatch.delenv(ann.EXACT_BELOW_VARIABLE, raising=False)
+    monkeypatch.setattr(ann, "DEFAULT_EXACT_BELOW", 1000)
+    monkeypatch.setattr(index.settings, "attribute_cap", 16)
+    monkeypatch.setenv("REEF_VECTOR_CACHE_BYTES", "1000")
+    rng = np.random.default_rng(11)
+    topic = rng.integers(0, 40, DOCS)
+    data = rng.normal(size=(40, DIMS))[topic] + 0.35 * rng.normal(size=(DOCS, DIMS))
+    rows = [
+        {"id": key, "half": key % 4, "part": key // 4 % 4, "vector": vector}
+        for key, vector in enumerate(data.tolist())
+    ]
+    schema = {"id": "uint", "half": "uint", "part": "uint"}
+    schema["vector"] = {"type": f"[{DIMS}]f32", "ann": True}
+    store = Store(tmp_path / "topics.db")
+    body = {"upsert_rows": rows, "schema": schema, "distance_metric": "cosine_distance"}
+    write(store, NAMESPACE, body)
+    return store, topic, data
+
+
+def compared_with_the_scan(store, query, expr):
+    """(recall, path, vectors compared) of a filtered search for ten neighbours."""
+    with store.transaction() as db:
+        info, found = store.info(db, NAMESPACE), {}
+        for operator in ("kNN", "ANN"):
+            source = IndexedSource(store, db, info)
+            body = {"rank_by": ["vector", operator, query.tolist()], "limit": 10, "filters": expr}
+            rows = search(source, body, info["schema"], info["metric"])[0]["rows"]
+            found[operator] = {row["id"] for row in rows}
+    shared = len(found["ANN"] & found["kNN"]) / len(found["kNN"])
+    return shared, source.plans[-1].path, source.vectors
+
+
+def test_two_conditions_that_keep_few_documents_together_are_ranked_exactly(topics):
+    """Each condition alone keeps a quarter of the documents, both together 6 %."""
+    store, _, data = topics
+    expr = ["And", [["half", "Eq", 1], ["part", "Eq", 2]]]
+    for query in data[:20]:
+        assert compared_with_the_scan(store, query, expr) == (1.0, "vector-exact", DOCS // 16)
+
+
+def test_a_list_of_ids_far_from_the_query_is_ranked_exactly(topics):
+    store, topic, data = topics
+    for number in range(10):
+        far = np.flatnonzero(topic % 20 == (topic[number] + 7) % 20)[:900].tolist()
+        shared, path, compared = compared_with_the_scan(store, data[number], ["id", "In", far])
+        assert (shared, path, compared) == (1.0, "vector-exact", len(far))
+
+
+def test_a_filter_that_keeps_many_documents_is_probed(topics):
+    store, _, data = topics
+    found = [compared_with_the_scan(store, query, ["half", "Lt", 2]) for query in data[:40]]
+    assert {path for _, path, _ in found} == {"vector-probe"}
+    assert np.mean([shared for shared, _, _ in found]) >= 0.95

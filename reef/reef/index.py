@@ -7,6 +7,7 @@ which tells by itself whether its sets are complete). Stored documents stay the 
 everything here can be dropped, rebuilt and verified.
 """
 
+import json
 import logging
 import sqlite3
 import sys
@@ -89,6 +90,7 @@ DDL = (
 )
 REBUILD_BATCH_ROWS = 1000
 MAX_RETRY_SECONDS = 60.0
+SURVEYED_SCHEMAS = 1000
 _left = WeakKeyDictionary()
 TABLES = {
     **index_meta.TABLES,
@@ -115,7 +117,7 @@ def install(db):
         if "identity" not in fields:
             db.execute("ALTER TABLE index_meta ADD COLUMN identity BLOB")
             db.execute("UPDATE index_meta SET identity=randomblob(16)")
-        index_meta.install_revision(db)
+        index_meta.install_sizes(db)
         builder.request_grams(db)
         ivf.restart_logs(db)
 
@@ -374,8 +376,15 @@ def clone(store, db, source, name):
 
 
 def backfill(store, stop=None):
+    """Index every namespace that lacks an index, then measure documents of older releases."""
+    _backfill_indexes(store, stop)
+    _until_free(stop, "measuring documents", lambda: builder.measure_documents(store, stop))
+
+
+def _backfill_indexes(store, stop):
     """Index every unindexed, unencrypted namespace in short write transactions.
 
+    One read finds the namespaces that need any of it, so the others cost no transaction of their own.
     `stop` is an optional threading.Event checked between namespaces and between the steps of a
     build, which the next start resumes. With `stop`, a namespace that fails is tried again, after
     pauses that grow, until it succeeds, as another writer may have held the write lock for too
@@ -388,6 +397,10 @@ def backfill(store, stop=None):
         names = [row[0] for row in db.execute("SELECT name FROM namespaces ORDER BY name")]
     left.update(dict.fromkeys(names))
     started = time.monotonic()
+    due = _survey(store, stop)
+    for name in names:
+        if name not in due:
+            del left[name]
     rebuilt, pause = 0, RETRY_SECONDS
     while left:
         for position, name in enumerate(names, 1):
@@ -429,6 +442,66 @@ def backfill_left(store):
     return len(_left.get(store, ()))
 
 
+def _maybe_maintained(db):
+    """The names of all namespaces that ivf.run_maintenance may have work for, and some more.
+
+    A column that was never trained, has too few vectors for it and a short log needs none.
+    """
+    found = """SELECT DISTINCT name FROM centroids UNION SELECT name FROM ivf_state WHERE count>=?
+        UNION SELECT name FROM vector_changes GROUP BY name,col HAVING count(*)>?"""
+    return {name for (name,) in db.execute(found, (settings.train_min, ivf.LOG_ROWS))}
+
+
+def _survey(store, stop):
+    """The names of namespaces that _backfill_one has to look at, found in one read transaction.
+
+    For those whose index is valid and has nothing to clean up, it queues the unfinished FieldSets and
+    the maintenance of the vector index, if there may be any. All that `stop` leaves unread is returned.
+    """
+    due, signatures = set(), {}
+    with store.transaction() as db:
+        special = {
+            name
+            for table in ("layouts", "untyped_arrays", "field_sets")
+            for (name,) in db.execute(f"SELECT DISTINCT name FROM {table}")
+        }
+        unclean = {name for (name,) in db.execute("SELECT name FROM index_builds")}
+        unclean.update(builder.void_sets(db))
+        maintained = _maybe_maintained(db)
+        rows = db.execute(
+            """SELECT name,schema_json,metric,version,signature,changes
+            FROM namespaces LEFT JOIN index_meta USING(name)"""
+        )
+        for name, schema, metric, version, stored, changes in rows:
+            if name in unclean or stop is not None and stop.is_set():
+                due.add(name)
+                continue
+            try:
+                if name in special:
+                    info = store.info(db, name)
+                    if read_layout(db, name).encrypted:
+                        continue
+                    ready = valid(db, info)
+                else:
+                    if (schema, metric) not in signatures:
+                        if len(signatures) == SURVEYED_SCHEMAS:
+                            signatures.clear()
+                        signatures[schema, metric] = signature(json.loads(schema), metric)
+                    ready = (version, stored, changes) == (FORMAT, signatures[schema, metric], 0)
+                if not ready:
+                    due.add(name)
+                    continue
+                if name in special or '"sparse_knn"' in schema:
+                    request_sets(db, name)
+            except Exception:
+                logger.exception("could not tell whether the index of namespace %s is complete", name)
+                due.add(name)
+                continue
+            if name in maintained:
+                request_maintenance(db, name)
+    return due
+
+
 def _backfill_one(store, name, position, total, stop=None):
     """Rebuild or upgrade one namespace's index if it is not valid, else queue its maintenance.
 
@@ -467,17 +540,23 @@ def _backfill_one(store, name, position, total, stop=None):
 
 
 def _build(store, name, stop):
-    """Run a build to its end; return whether it got there.
+    """Run a build to its end; return whether it got there."""
+    what = f"index build of namespace {name}"
+    return _until_free(stop, what, lambda: builder.run(store, name, stop))
 
-    When other writers keep the write lock for too long, it goes on after a pause.
+
+def _until_free(stop, what, work):
+    """work(), called again after a pause when other writers keep the write lock for too long.
+
+    `what` names it in the log. Without `stop`, a threading.Event, the error is raised.
     """
     while True:
         try:
-            return builder.run(store, name, stop)
+            return work()
         except sqlite3.OperationalError as error:
             if stop is None or not is_busy(error):
                 raise
-            logger.info("index build of namespace %s found the database busy; will retry", name)
+            logger.info("%s found the database busy; will retry", what)
             stop.wait(RETRY_SECONDS)
 
 
@@ -607,11 +686,14 @@ def verify_ordered(db, name, expected):
 
 def verify_sizes(db, name, expected):
     """Problems with the tracked document count and bytes compared with the stored documents."""
-    row = db.execute("SELECT docs,bytes FROM namespace_sizes WHERE name=?", (name,)).fetchone()
-    tracked, measured = row and tuple(row), tuple(measured_totals(db, name))
-    if tracked == measured:
+    row = db.execute("SELECT docs,bytes,logical FROM namespace_sizes WHERE name=?", (name,)).fetchone()
+    logical = db.execute(
+        f"SELECT coalesce(sum({bodies.LOGICAL}),0) FROM docs WHERE name=?", (name,)
+    ).fetchone()
+    tracked, measured = row and tuple(row), (*measured_totals(db, name), *logical)
+    if tracked == measured or tracked == (*measured[:2], None):
         return []
-    return [f"{name}: namespace_sizes is {tracked}, documents and bytes are {measured}"]
+    return [f"{name}: namespace_sizes is {tracked}, documents, bytes and logical bytes are {measured}"]
 
 
 def verify_text(db, name, expected):

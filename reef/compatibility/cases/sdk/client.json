@@ -1,9 +1,8 @@
 [
  {
-  "id": "A43",
-  "also_shows": ["K61"],
-  "area": "service",
-  "title": "SDK retries 408/409/429/5xx",
+  "id": "K61",
+  "area": "SDK",
+  "title": "Client options: max_retries and server retry headers",
   "url": "https://turbopuffer.com/docs/errors",
   "classification": "done",
   "environment": {"REEF_WRITE_BYTES_PER_SECOND": "2000"},
@@ -359,5 +358,59 @@
     "expect": {"status": 200, "body": [["", "equals", false]]}
    }
   ]
- }
+ },
+  {
+    "id": "K81",
+    "area": "SDK",
+    "title": "write: upsert_columns.vector as one flat list of numbers in the JSON body",
+    "url": "https://turbopuffer.com/docs/write",
+    "classification": "done",
+    "steps": [
+      {
+        "method": "POST",
+        "path": "/v2/namespaces/ns",
+        "body": {
+          "distance_metric": "euclidean_squared",
+          "upsert_columns": {"id": [9, 10], "vector": [[9, 1], [10, 1]]}
+        },
+        "expect": {"status": 200}
+      },
+      {
+        "method": "POST",
+        "path": "/v2/namespaces/ns",
+        "body": {"distance_metric": "euclidean_squared", "upsert_columns": {"id": [9, 10], "vector": [9, 1, 10, 1]}},
+        "expect": {"status": 200, "body": [["rows_upserted", "equals", 2]]}
+      }
+    ]
+  },
+  {
+    "id": "K82",
+    "area": "SDK",
+    "title": "write: packed vector column for a vector attribute that is not named vector",
+    "url": "https://turbopuffer.com/docs/write",
+    "classification": "done",
+    "steps": [
+      {
+        "method": "POST",
+        "path": "/v2/namespaces/ns",
+        "body": {
+          "schema": {"x": {"type": "[2]f32", "ann": {"distance_metric": "euclidean_squared"}}},
+          "upsert_columns": {"id": [1, 2], "x": "AACAPwAAAEAAAEBAAACAQA=="}
+        },
+        "expect": {"status": 200, "body": [["rows_upserted", "equals", 2]]}
+      },
+      {
+        "method": "POST",
+        "path": "/v2/namespaces/ns",
+        "body": {"upsert_columns": {"id": [1, 2], "x": [1, 2, 3, 4]}},
+        "expect": {"status": 200, "body": [["rows_upserted", "equals", 2]]}
+      },
+      {
+        "method": "POST",
+        "path": "/v2/namespaces/ns/query",
+        "body": {"rank_by": ["id", "asc"], "limit": 2, "include_attributes": ["x"]},
+        "expect": {"status": 200, "body": [["rows.*.x", "close", [[1, 2], [3, 4]]]]}
+      }
+    ]
+  }
 ]

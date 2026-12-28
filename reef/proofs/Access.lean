@@ -9,10 +9,19 @@ inductive Permission where
   | list | read | write | admin | metrics
   deriving DecidableEq
 
+/-- `names` are namespaces by their whole name, `prefixes` are beginnings of names. -/
 structure Grant where
-  scope : Str
+  names : List Str
+  prefixes : List Str
   permissions : List Permission
   deriving DecidableEq
+
+/-- `Grant.everywhere`: the empty prefix begins every name. -/
+def Grant.everywhere (g : Grant) : Bool := decide ([] ∈ g.prefixes)
+
+/-- `Grant.covers`: a namespace is one of the names or starts with one of the prefixes. -/
+def Grant.covers (g : Grant) (ns : Str) : Bool :=
+  decide (ns ∈ g.names) || g.prefixes.any fun p => p.isPrefixOf ns
 
 /-- `Grant.allows`: admin stands for every permission. -/
 def Grant.allows (g : Grant) (p : Permission) : Bool :=
@@ -110,16 +119,16 @@ def accepted (method tail : Str) : List Permission :=
 
 /-- `Grant.authorize`: false stands for `Forbidden`. -/
 def authorize (g : Grant) (method path : Str) : Bool :=
-  if g.scope = [] ∧ g.allows .admin = true then true
+  if g.everywhere = true ∧ g.allows .admin = true then true
   else if path = "/v1/namespaces".toList then g.allows .list
   else if path = "/".toList ∧ g.allows .read = true then true
   else if path = "/metrics".toList then
-    decide (g.scope = []) && (g.allows .metrics || g.allows .read)
+    g.everywhere && (g.allows .metrics || g.allows .read)
   else
     match target path with
     | none => false
     | some (_, ns, tail) =>
-      g.scope.isPrefixOf ns && (accepted method (tail.getD [])).any g.allows
+      g.covers ns && (accepted method (tail.getD [])).any g.allows
 
 def printable (c : Char) : Bool := 32 ≤ c.toNat && c.toNat ≤ 126
 
@@ -157,7 +166,7 @@ def checkRegion (region : Option Str) : Value → Verdict Unit
 
 /-- Let `out` pass if the grant may read the namespace that the value names. -/
 def permit (g : Grant) (out : Source) : Value → Verdict Source
-  | .text s => if g.allows .read && g.scope.isPrefixOf s then .ok out else .forbidden
+  | .text s => if g.allows .read && g.covers s then .ok out else .forbidden
   | _ => .forbidden
 
 def checkCopy (caller : Grant) (gs : Grants) (region : Option Str) : Source → Verdict Source
@@ -214,19 +223,29 @@ def decide (gs : Grants) (region : Option Str) (r : Request) : Decision :=
       else if writesBody r.method r.path then (checkBody g gs region r.body).decision
       else .allowed r.body
 
-/-- The namespaces that a listing shows: those below the scope and below the asked prefix. -/
+/-- The part of a prefix that a listing by the asked prefix has to look at. -/
+def narrow (asked own : Str) : Option Str :=
+  if asked.isPrefixOf own then some own
+  else if own.isPrefixOf asked then some asked
+  else none
+
+/-- `Grant.below` and `names_below`: the names that start with a narrowed prefix, and those of the
+exact names that start with the asked prefix. -/
 def visible (g : Grant) (asked : Str) (names : List Str) : List Str :=
-  if asked.isPrefixOf g.scope then names.filter g.scope.isPrefixOf
-  else if g.scope.isPrefixOf asked then names.filter asked.isPrefixOf
-  else []
+  names.filter fun n =>
+    g.prefixes.any (fun own => (narrow asked own).any fun p => p.isPrefixOf n) ||
+      (Decidable.decide (n ∈ g.names) && asked.isPrefixOf n)
 
 /-- `Grant.change_answer`: the answer to a change of metadata or schema. -/
 def changeAnswer (g : Grant) (stored changed : α) : α :=
   if g.allows .read then stored else changed
 
+/-- An entry of the access file. A scope field that the entry does not have is none. -/
 structure Entry where
   key : Str
-  scope : Str
+  pre : Option Str
+  prefixes : Option (List Str)
+  names : Option (List Str)
   permissions : List Str
 
 def permission (name : Str) : Option Permission :=
@@ -240,21 +259,31 @@ def permission (name : Str) : Option Permission :=
 def nameChar (c : Char) : Bool :=
   ('a' ≤ c && c ≤ 'z') || ('A' ≤ c && c ≤ 'Z') || ('0' ≤ c && c ≤ '9') || c ∈ ['_', '.', '-']
 
+def validName (n : Str) : Bool := !n.isEmpty && (Decidable.decide (n.length ≤ 128) && n.all nameChar)
+
+/-- `_scope`: at least one field, no empty list, and only names or beginnings of names. -/
+def Entry.validScope (e : Entry) : Bool :=
+  (e.pre.isSome || e.prefixes.isSome || e.names.isSome) &&
+    e.pre.all (fun p => p.isEmpty || validName p) &&
+    e.prefixes.all (fun ps => !ps.isEmpty && ps.all fun p => p.isEmpty || validName p) &&
+    e.names.all (fun ns => !ns.isEmpty && ns.all validName)
+
 def Entry.valid (e : Entry) : Bool :=
-  validToken e.key && (e.scope.length ≤ 128 && e.scope.all nameChar)
+  validToken e.key && e.validScope
     && !e.permissions.isEmpty && e.permissions.all fun p => (permission p).isSome
 
 def Entry.grant (e : Entry) : Str × Grant :=
-  (e.key, { scope := e.scope, permissions := e.permissions.filterMap permission })
+  (e.key, { names := e.names.getD [], prefixes := e.pre.toList ++ e.prefixes.getD []
+            permissions := e.permissions.filterMap permission })
 
 def distinct : List Str → Bool
   | [] => true
   | k :: ks => Decidable.decide (k ∉ ks) && distinct ks
 
-def adminEntry (admin : Str) : Entry := ⟨admin, [], ["admin".toList]⟩
+def adminEntry (admin : Str) : Entry := ⟨admin, some [], none, none, ["admin".toList]⟩
 
 def readerEntries (reader : Str) : List Entry :=
-  if reader = [] then [] else [⟨reader, [], ["read".toList]⟩]
+  if reader = [] then [] else [⟨reader, some [], none, none, ["read".toList]⟩]
 
 /-- `access.load`: none if the server refuses to start. An empty reader key is an unset one. -/
 def load (admin reader : Str) (file : List Entry) : Option Grants :=
@@ -370,6 +399,20 @@ theorem prefix_nil : ∀ (a : Str), a.isPrefixOf [] = true → a = []
   | [], _ => rfl
   | _ :: _, h => by simp [List.isPrefixOf] at h
 
+theorem covers_iff (g : Grant) (n : Str) :
+    g.covers n = true ↔ n ∈ g.names ∨ ∃ p, p ∈ g.prefixes ∧ p.isPrefixOf n = true := by
+  simp [Grant.covers]
+
+theorem everywhere_covers (g : Grant) (n : Str) (all : g.everywhere = true) :
+    g.covers n = true :=
+  (covers_iff g n).mpr (.inr ⟨[], by simpa [Grant.everywhere] using all, by simp⟩)
+
+/-- A grant that has names only covers a namespace if and only if it is one of the names, so a key
+for `tenant-1` does not reach `tenant-10`. -/
+theorem names_cover_themselves_only (g : Grant) (n : Str) (exact : g.prefixes = []) :
+    g.covers n = true ↔ n ∈ g.names := by
+  simp [Grant.covers, exact]
+
 theorem cut_append : ∀ (a rest : Str), '/' ∉ a → cut (a ++ '/' :: rest) = some (a, rest)
   | [], _, _ => by simp [cut]
   | c :: cs, rest, h => by
@@ -427,8 +470,8 @@ theorem target_metrics : target "/metrics".toList = none := by decide
 theorem authorize_namespace (g : Grant) (method path : Str) (v : Version) (ns : Str)
     (tail : Option Str) (h : target path = some (v, ns, tail)) :
     authorize g method path = true ↔
-      (g.scope = [] ∧ g.allows .admin = true) ∨
-        (g.scope.isPrefixOf ns = true ∧
+      (g.everywhere = true ∧ g.allows .admin = true) ∨
+        (g.covers ns = true ∧
           ∃ p, p ∈ accepted method (tail.getD []) ∧ g.allows p = true) := by
   have n1 : path ≠ "/v1/namespaces".toList := by
     intro e; subst e; simp only [target_listing] at h
@@ -437,7 +480,7 @@ theorem authorize_namespace (g : Grant) (method path : Str) (v : Version) (ns : 
   have n3 : path ≠ "/metrics".toList := by
     intro e; subst e; simp only [target_metrics] at h
   unfold authorize
-  by_cases root : g.scope = [] ∧ g.allows .admin = true
+  by_cases root : g.everywhere = true ∧ g.allows .admin = true
   · simp [root]
   · rw [if_neg root, if_neg n1, if_neg (fun e => n2 e.1), if_neg n3, h]
     simp [root]
@@ -560,12 +603,12 @@ theorem read_only_key_never_mutates (g : Grant) (c : Call) (ro : g.readOnly) (ro
     cases c.endpoint <;> simp only [Endpoint.mutates, Endpoint.below, Endpoint.method] <;>
       intro m below <;> simp at m below <;> obtain ⟨_, rfl⟩ := below <;> decide
 
-/-- A key reaches only namespaces below its prefix, whatever the endpoint and the method. -/
-theorem scoped_key_confined_to_prefix (g : Grant) (method path : Str) (v : Version) (ns : Str)
+/-- A key reaches only namespaces that its grant covers, whatever the endpoint and the method. -/
+theorem scoped_key_confined_to_grant (g : Grant) (method path : Str) (v : Version) (ns : Str)
     (tail : Option Str) (h : target path = some (v, ns, tail))
-    (ok : authorize g method path = true) : g.scope.isPrefixOf ns = true := by
+    (ok : authorize g method path = true) : g.covers ns = true := by
   rcases (authorize_namespace g method path v ns tail h).mp ok with ⟨all, _⟩ | ⟨within, _⟩
-  · simp [all]
+  · exact everywhere_covers g ns all
   · exact within
 
 /-- The namespace that a body passed on names as its source. -/
@@ -580,7 +623,7 @@ def Source.clean : Source → Prop
   | _ => True
 
 theorem permit_ok (g : Grant) (out passed : Source) (n : Value) (h : permit g out n = .ok passed) :
-    passed = out ∧ ∃ s, n = .text s ∧ g.allows .read = true ∧ g.scope.isPrefixOf s = true := by
+    passed = out ∧ ∃ s, n = .text s ∧ g.allows .read = true ∧ g.covers s = true := by
   unfold permit at h
   cases n <;> simp at h
   rename_i s
@@ -594,7 +637,7 @@ theorem copy_ok (caller : Grant) (gs : Grants) (region : Option Str) (asked pass
     (h : checkCopy caller gs region asked = .ok passed) :
     passed.clean ∧ passed.named = asked.named ∧ (passed = .absent ↔ asked = .absent) ∧
       (asked = .absent ∨ ∃ s g, passed.named = some s ∧ g.allows .read = true ∧
-        g.scope.isPrefixOf s = true ∧
+        g.covers s = true ∧
         (g = caller ∨ ∃ k r, asked = .object (.text k) r (.text s) ∧ (k, g) ∈ gs)) := by
   cases asked with
   | absent => simp [checkCopy] at h; subst h; simp [Source.clean, Source.named]
@@ -633,7 +676,7 @@ theorem branch_ok (caller : Grant) (asked passed : Source)
     (h : checkBranch caller asked = .ok passed) :
     passed = asked ∧ passed.named = asked.named ∧ (passed = .absent ↔ asked = .absent) ∧
       (asked = .absent ∨ ∃ s, passed.named = some s ∧ caller.allows .read = true ∧
-        caller.scope.isPrefixOf s = true) := by
+        caller.covers s = true) := by
   cases asked with
   | absent => simp [checkBranch] at h; subst h; simp [Source.named]
   | plain n =>
@@ -668,30 +711,30 @@ source may read. The namespace checked is the one that is passed on. -/
 theorem copy_source_is_readable (g : Grant) (gs : Grants) (region : Option Str) (b passed : Body)
     (h : checkBody g gs region b = .ok passed) (copies : b.copy ≠ .absent) :
     ∃ s by', passed.copy.named = some s ∧ b.copy.named = some s ∧ by'.allows .read = true ∧
-      by'.scope.isPrefixOf s = true ∧
+      by'.covers s = true ∧
       (by' = g ∨ ∃ k r, b.copy = .object (.text k) r (.text s) ∧ (k, by') ∈ gs) := by
   obtain ⟨_, copy, _, _⟩ := checkBody_ok g gs region b passed h
   obtain ⟨_, same, _, missing | ⟨s, by', name, rest⟩⟩ := copy_ok g gs region _ _ copy
   · exact absurd missing copies
   · exact ⟨s, by', name, same ▸ name, rest⟩
 
-/-- A branch that passes names a source below the prefix of the caller, who may read it: a key
+/-- A branch that passes names a source that the grant of the caller covers, who may read it: a key
 given for the source does not help. -/
 theorem branch_source_is_readable_by_caller (g : Grant) (gs : Grants) (region : Option Str)
     (b passed : Body) (h : checkBody g gs region b = .ok passed) (branches : b.branch ≠ .absent) :
     ∃ s, passed.branch.named = some s ∧ g.allows .read = true ∧
-      g.scope.isPrefixOf s = true := by
+      g.covers s = true := by
   obtain ⟨_, _, branch, _⟩ := checkBody_ok g gs region b passed h
   obtain ⟨_, _, _, missing | found⟩ := branch_ok g _ _ branch
   · exact absurd missing branches
   · exact found
 
-/-- Without a key for the source, no copy or branch leaves the prefix of the caller. -/
-theorem scoped_key_never_reads_outside_its_prefix (g : Grant) (gs : Grants) (region : Option Str)
+/-- Without a key for the source, no copy or branch leaves the grant of the caller. -/
+theorem scoped_key_never_reads_outside_its_grant (g : Grant) (gs : Grants) (region : Option Str)
     (b passed : Body) (h : checkBody g gs region b = .ok passed)
     (own : ∀ k r n, b.copy = .object k r n → k = .absent) (s : Str)
     (named : passed.copy.named = some s ∨ passed.branch.named = some s) :
-    g.scope.isPrefixOf s = true := by
+    g.covers s = true := by
   obtain ⟨_, copy, branch, _⟩ := checkBody_ok g gs region b passed h
   rcases named with name | name
   · obtain ⟨_, _, both, missing | ⟨s', by', name', _, within, who⟩⟩ := copy_ok g gs region _ _ copy
@@ -779,33 +822,46 @@ theorem without_read_answers_ignore_storage (g : Grant) (c : Call) (routed : c.r
 theorem schema_change_passes_without_read :
     ∃ (g : Grant) (c : Call), g.allows .read = false ∧ c.endpoint.answersChange = true ∧
       authorize g c.endpoint.method (c.endpoint.path c.ns c.token) = true :=
-  ⟨⟨[], [.write]⟩, ⟨.updateSchema, ['n'], [], ⟨[], .absent, .absent⟩⟩, by decide⟩
+  ⟨⟨[], [[]], [.write]⟩, ⟨.updateSchema, ['n'], [], ⟨[], .absent, .absent⟩⟩, by decide⟩
 
-/-- A listing shows a name if and only if it exists, lies below the prefix of the key and below
-the prefix that was asked for. -/
-theorem listing_is_confined (g : Grant) (asked n : Str) (names : List Str) :
-    n ∈ visible g asked names ↔
-      n ∈ names ∧ g.scope.isPrefixOf n = true ∧ asked.isPrefixOf n = true := by
-  unfold visible
+theorem narrow_spec (asked own n : Str) :
+    ((narrow asked own).any fun p => p.isPrefixOf n) = true ↔
+      own.isPrefixOf n = true ∧ asked.isPrefixOf n = true := by
+  unfold narrow
   split
   · rename_i wider
-    simp only [List.mem_filter]
-    exact ⟨fun h => ⟨h.1, h.2, prefix_trans _ _ _ wider h.2⟩, fun h => ⟨h.1, h.2.1⟩⟩
+    simp only [Option.any]
+    exact ⟨fun h => ⟨h, prefix_trans _ _ _ wider h⟩, fun h => h.1⟩
   · rename_i a
     split
     · rename_i narrower
-      simp only [List.mem_filter]
-      exact ⟨fun h => ⟨h.1, prefix_trans _ _ _ narrower h.2, h.2⟩, fun h => ⟨h.1, h.2.2⟩⟩
+      simp only [Option.any]
+      exact ⟨fun h => ⟨prefix_trans _ _ _ narrower h, h⟩, fun h => h.2⟩
     · rename_i b
       constructor
-      · intro h; simp at h
-      · intro ⟨_, h, k⟩
+      · intro h; simp [Option.any] at h
+      · intro ⟨h, k⟩
         rcases prefix_comparable _ _ n h k with e | e
         · exact absurd e b
         · exact absurd e a
 
+/-- A listing shows a name if and only if it exists, the grant of the key covers it and it starts
+with the prefix that was asked for. -/
+theorem listing_is_confined (g : Grant) (asked n : Str) (names : List Str) :
+    n ∈ visible g asked names ↔
+      n ∈ names ∧ g.covers n = true ∧ asked.isPrefixOf n = true := by
+  simp only [visible, List.mem_filter, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true,
+    decide_eq_true_eq, covers_iff, narrow_spec]
+  constructor
+  · rintro ⟨a, ⟨p, member, starts, c⟩ | ⟨b, c⟩⟩
+    · exact ⟨a, .inr ⟨p, member, starts⟩, c⟩
+    · exact ⟨a, .inl b, c⟩
+  · rintro ⟨a, b | ⟨p, member, starts⟩, c⟩
+    · exact ⟨a, .inr ⟨b, c⟩⟩
+    · exact ⟨a, .inl ⟨p, member, starts, c⟩⟩
+
 /-- A grant with admin on every namespace passes for every method and path. -/
-theorem admin_authorizes_everything (g : Grant) (method path : Str) (all : g.scope = [])
+theorem admin_authorizes_everything (g : Grant) (method path : Str) (all : g.everywhere = true)
     (admin : g.allows .admin = true) : authorize g method path = true := by
   simp [authorize, all, admin]
 
@@ -815,9 +871,9 @@ def Source.ownNamed (region : Option Str) : Source → Prop
   | .plain n => ∃ s, n = .text s
   | .object k r n => k = .absent ∧ checkRegion region r = .ok () ∧ ∃ s, n = .text s
 
-theorem permit_all (g : Grant) (out : Source) (s : Str) (all : g.scope = [])
+theorem permit_all (g : Grant) (out : Source) (s : Str) (all : g.everywhere = true)
     (admin : g.allows .admin = true) : permit g out (.text s) = .ok out := by
-  simp [permit, all, allows_admin g .read admin]
+  simp [permit, everywhere_covers g s all, allows_admin g .read admin]
 
 theorem load_spec (admin reader : Str) (file : List Entry) (gs : Grants)
     (h : load admin reader file = some gs) :
@@ -832,9 +888,10 @@ theorem load_spec (admin reader : Str) (file : List Entry) (gs : Grants)
     exact ⟨by simpa using h.symm, good⟩
   · contradiction
 
-theorem admin_grant (admin : Str) : (adminEntry admin).grant = (admin, ⟨[], [.admin]⟩) := by
+theorem admin_grant (admin : Str) : (adminEntry admin).grant = (admin, ⟨[], [[]], [.admin]⟩) := by
   have : [("admin".toList : Str)].filterMap permission = [.admin] := by decide
   simp only [adminEntry, Entry.grant, this]
+  rfl
 
 /-- The admin key is never refused: every request passes, unless its body names a source
 wrongly or brings another key for it. -/
@@ -845,16 +902,16 @@ theorem admin_key_is_never_refused (admin reader : Str) (file : List Entry) (gs 
   unfold decide
   split
   · exact ⟨_, rfl⟩
-  · have found : lookup gs r.authorization = some ⟨[], [.admin]⟩ := by
+  · have found : lookup gs r.authorization = some ⟨[], [[]], [.admin]⟩ := by
       rw [(load_spec _ _ _ _ loaded).1, key]
       simp only [List.map, admin_grant]
       simp [lookup, List.find?]
-    have ok := fun m p => admin_authorizes_everything ⟨[], [.admin]⟩ m p rfl (by decide)
+    have ok := fun m p => admin_authorizes_everything ⟨[], [[]], [.admin]⟩ m p (by decide) (by decide)
     simp only [found, ok]
     simp only [Bool.true_eq_false, if_false]
     split
-    · have named := fun out s => permit_all ⟨[], [.admin]⟩ out s rfl (by decide)
-      have reads : Grant.allows ⟨[], [.admin]⟩ .read = true := by decide
+    · have named := fun out s => permit_all ⟨[], [[]], [.admin]⟩ out s (by decide) (by decide)
+      have reads : Grant.allows ⟨[], [[]], [.admin]⟩ .read = true := by decide
       unfold checkBody
       rw [if_neg (by simp [reads])]
       cases c : r.body.copy <;> cases d : r.body.branch <;>
@@ -864,15 +921,32 @@ theorem admin_key_is_never_refused (admin reader : Str) (file : List Entry) (gs 
         simp_all [checkCopy, checkBranch, sourceGrant, Verdict.bind, Verdict.decision]
     · exact ⟨_, rfl⟩
 
-/-- `h` covers `g`: its prefix is the same or shorter and it has every permission of `g`. -/
+/-- `h` is as wide as `g`: it covers each name of `g`, begins each prefix of `g` with one of its own
+and has every permission of `g`. -/
 def Grant.le (g h : Grant) : Prop :=
-  h.scope.isPrefixOf g.scope = true ∧ ∀ p, p ∈ g.permissions → p ∈ h.permissions
+  ((∀ n, n ∈ g.names → h.covers n = true) ∧
+      ∀ p, p ∈ g.prefixes → ∃ q, q ∈ h.prefixes ∧ q.isPrefixOf p = true) ∧
+    ∀ p, p ∈ g.permissions → p ∈ h.permissions
 
 theorem prefix_refl (a : Str) : a.isPrefixOf a = true := by
   have := prefix_append a []
   simpa using this
 
-theorem Grant.le_refl (g : Grant) : g.le g := ⟨prefix_refl _, fun _ h => h⟩
+theorem Grant.le_refl (g : Grant) : g.le g :=
+  ⟨⟨fun n h => (covers_iff g n).mpr (.inl h), fun p h => ⟨p, h, prefix_refl p⟩⟩, fun _ h => h⟩
+
+theorem covers_mono (g h : Grant) (le : g.le h) (n : Str) (ok : g.covers n = true) :
+    h.covers n = true := by
+  rcases (covers_iff g n).mp ok with name | ⟨p, member, starts⟩
+  · exact le.1.1 n name
+  · obtain ⟨q, member', shorter⟩ := le.1.2 p member
+    exact (covers_iff h n).mpr (.inr ⟨q, member', prefix_trans _ _ _ shorter starts⟩)
+
+theorem everywhere_mono (g h : Grant) (le : g.le h) (ok : g.everywhere = true) :
+    h.everywhere = true := by
+  simp only [Grant.everywhere, decide_eq_true_eq] at ok ⊢
+  obtain ⟨q, member, shorter⟩ := le.1.2 [] ok
+  exact prefix_nil q shorter ▸ member
 
 theorem allows_mono (g h : Grant) (le : g.le h) (p : Permission) (ok : g.allows p = true) :
     h.allows p = true := by
@@ -883,7 +957,7 @@ theorem allows_mono (g h : Grant) (le : g.le h) (p : Permission) (ok : g.allows 
 theorem authorize_mono (g h : Grant) (le : g.le h) (method path : Str)
     (ok : authorize g method path = true) : authorize h method path = true := by
   have wider := allows_mono g h le
-  have all : g.scope = [] → h.scope = [] := fun e => prefix_nil _ (e ▸ le.1)
+  have all := everywhere_mono g h le
   unfold authorize at ok ⊢
   split
   · rfl
@@ -909,7 +983,7 @@ theorem authorize_mono (g h : Grant) (le : g.le h) (method path : Str)
           | some found =>
             obtain ⟨v, ns, tail⟩ := found
             simp [t] at ok ⊢
-            exact ⟨prefix_trans _ _ _ le.1 ok.1, ok.2.imp fun p e => ⟨e.1, wider _ e.2⟩⟩
+            exact ⟨covers_mono g h le ns ok.1, ok.2.imp fun p e => ⟨e.1, wider _ e.2⟩⟩
 
 /-- Every header that `gs` accepts is accepted by `hs` with a grant that covers the old one. -/
 def Grants.le (gs hs : Grants) : Prop :=
@@ -918,7 +992,7 @@ def Grants.le (gs hs : Grants) : Prop :=
 theorem permit_mono (g h : Grant) (le : g.le h) (out passed : Source) (n : Value)
     (ok : permit g out n = .ok passed) : permit h out n = .ok passed := by
   obtain ⟨rfl, s, rfl, reads, within⟩ := permit_ok _ _ _ _ ok
-  simp [permit, allows_mono g h le _ reads, prefix_trans _ _ _ le.1 within]
+  simp [permit, allows_mono g h le _ reads, covers_mono g h le s within]
 
 theorem checkBody_mono (g h : Grant) (gs hs : Grants) (region : Option Str) (b passed : Body)
     (le : g.le h) (les : Grants.le gs hs) (ok : checkBody g gs region b = .ok passed) :
@@ -1081,7 +1155,7 @@ def serve (run : Run α) (gs : Grants) (region : Option Str) (authorization : St
 theorem serve_change (run : Run α) (frame : Frame run) (gs : Grants) (region : Option Str)
     (a : Str) (g : Grant) (key : lookup gs a = some g) (s : Store α) (c : Call)
     (routed : c.routed) (n : Str) (changed : serve run gs region a s c n ≠ s n) :
-    g.allows .write = true ∧ g.scope.isPrefixOf n = true := by
+    g.allows .write = true ∧ g.covers n = true := by
   unfold serve at changed
   cases d : decide gs region (c.request a) with
   | unauthenticated => simp [d] at changed
@@ -1102,7 +1176,7 @@ theorem serve_change (run : Run α) (frame : Frame run) (gs : Grants) (region : 
       have found : lookup gs a = some g' := found
       rw [key] at found; simp at found; exact found.symm
     subst this
-    refine ⟨?_, scoped_key_confined_to_prefix g' _ _ v c.ns tail at' ok⟩
+    refine ⟨?_, scoped_key_confined_to_grant g' _ _ v c.ns tail at' ok⟩
     cases w : g'.allows .write with
     | true => rfl
     | false => rw [read_only_key_never_mutates g' c w routed ok] at mutates; contradiction
@@ -1124,10 +1198,10 @@ theorem read_only_history_changes_nothing (run : Run α) (frame : Frame run) (gs
     exact read_only_history_changes_nothing run frame gs region a g key ro cs s
       (fun c m => routed c (by simp [m]))
 
-/-- No sequence of requests with a scoped key changes a namespace outside its prefix. -/
-theorem scoped_history_stays_below_prefix (run : Run α) (frame : Frame run) (gs : Grants)
+/-- No sequence of requests with a scoped key changes a namespace that its grant does not cover. -/
+theorem scoped_history_stays_in_its_grant (run : Run α) (frame : Frame run) (gs : Grants)
     (region : Option Str) (a : Str) (g : Grant) (key : lookup gs a = some g) (n : Str)
-    (outside : g.scope.isPrefixOf n = false) :
+    (outside : g.covers n = false) :
     ∀ (calls : List Call) (s : Store α), (∀ c, c ∈ calls → c.routed) →
       calls.foldl (serve run gs region a) s n = s n
   | [], _, _ => rfl
@@ -1138,7 +1212,7 @@ theorem scoped_history_stays_below_prefix (run : Run α) (frame : Frame run) (gs
       · have := (serve_change run frame gs region a g key s c (routed c (by simp)) n e).2
         rw [outside] at this; contradiction
     simp only [List.foldl]
-    rw [scoped_history_stays_below_prefix run frame gs region a g key n outside cs _
+    rw [scoped_history_stays_in_its_grant run frame gs region a g key n outside cs _
       (fun c m => routed c (by simp [m])), same]
 
 end Access
@@ -1178,9 +1252,17 @@ def writeSource : Source → Json
   | .plain n => .arr #[writeValue n]
   | .object k r n => .arr #[writeValue k, writeValue r, writeValue n]
 
+def texts (j : Json) : Except String (List Str) := do (← j.getArr?).toList.mapM text
+
+def optionally (read : Json → Except String α) (j : Json) (name : String) :
+    Except String (Option α) :=
+  match j.getObjVal? name with
+  | .error _ => return none
+  | .ok value => return some (← read value)
+
 def readEntry (j : Json) : Except String Entry := do
-  let permissions ← (← (← field j "permissions").getArr?).toList.mapM text
-  return ⟨← text (← field j "key"), ← text (← field j "prefix"), permissions⟩
+  return ⟨← text (← field j "key"), ← optionally text j "prefix", ← optionally texts j "prefixes",
+    ← optionally texts j "names", ← texts (← field j "permissions")⟩
 
 def readOption (j : Json) : Except String (Option Str) :=
   match j with

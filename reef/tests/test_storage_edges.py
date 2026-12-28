@@ -136,8 +136,8 @@ def test_async_failed_rekey_rolls_back_partially_inserted_copy(tmp_path, monkeyp
     inserted = []
     insert = store.insert
 
-    def track_insert(db, name, codec, key, raw):
-        insert(db, name, codec, key, raw)
+    def track_insert(db, name, codec, key, raw, logical):
+        insert(db, name, codec, key, raw, logical)
         inserted.append((name, key))
 
     monkeypatch.setattr(store, "insert", track_insert)
