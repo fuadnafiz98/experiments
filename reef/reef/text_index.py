@@ -28,8 +28,19 @@ from .attributes import (
 )
 from .config import index_settings
 from .deadline import check, checked
-from .filters import candidate_safe, compile_filter
-from .ranking import BM25Corpus, BM25Field, BM25Union, _bm25_query, bm25_page, bm25_term_scores, rank
+from .filters import _datetime, candidate_safe, compile_filter
+from .ranking import (
+    BM25Corpus,
+    BM25Field,
+    BM25Union,
+    _bm25_query,
+    _score,
+    bm25_page,
+    bm25_term_scores,
+    formula_scores,
+    rank,
+    saturations,
+)
 from .schema import type_of
 from .text import tokenize
 
@@ -188,7 +199,11 @@ class _Fallback(Exception):
         self.reason = reason
 
 
-def _leaves(expr, depth=0):
+def _leaves(expr, depth=0, others=None):
+    """The BM25 leaves of a formula, or _Fallback if it has clauses that are not combined in arrays.
+
+    The clauses that are filters or a Decay are added to the list `others`, or refused without one.
+    """
     if (
         depth >= MAX_EXPRESSION_DEPTH
         or not isinstance(expr, (list, tuple))
@@ -199,18 +214,39 @@ def _leaves(expr, depth=0):
     op = expr[0]
     if op in {"Sum", "Max"} and len(expr) == 2 and isinstance(expr[1], (list, tuple)) and expr[1]:
         for child in expr[1]:
-            yield from _leaves(child, depth + 1)
+            yield from _leaves(child, depth + 1, others)
     elif op == "Product" and len(expr) == 3:
         if type(expr[1]) is float or type(expr[1]) is int:
-            yield from _leaves(expr[2], depth + 1)
+            yield from _leaves(expr[2], depth + 1, others)
         elif type(expr[2]) is float or type(expr[2]) is int:
-            yield from _leaves(expr[1], depth + 1)
+            yield from _leaves(expr[1], depth + 1, others)
         else:
             raise _Fallback
     elif len(expr) in (3, 4) and expr[1] == "BM25" and op not in {"Dist", "Saturate", "Decay"}:
         yield expr
+    elif others is not None and (_dated(expr) or _filters(expr)):
+        others.append(expr)
     else:
         raise _Fallback
+
+
+def _dated(expr):
+    """Whether a clause has the shape of a Decay over the distance of an attribute to an origin."""
+    if expr[0] != "Decay" or len(expr) != 3 or not isinstance(expr[2], dict):
+        return False
+    distance = expr[1]
+    if not isinstance(distance, (list, tuple)) or len(distance) != 3 or distance[0] != "Dist":
+        return False
+    value = distance[1]
+    shaped = isinstance(value, (list, tuple)) and len(value) == 2 and value[0] == "Attribute"
+    return shaped and isinstance(value[1], str)
+
+
+def _filters(expr):
+    """Whether ranking._score takes a clause that is no BM25 leaf for a filter."""
+    if expr[0] in {"Sum", "Max", "Product", "Attribute", "Dist", "Saturate", "Decay"}:
+        return False
+    return len(expr) == 2 or len(expr) > 2 and expr[1] not in ("BM25", "SparseKNN")
 
 
 def _lookup(source, field, term, budget, filtered):
@@ -233,13 +269,13 @@ def _lookup(source, field, term, budget, filtered):
     return rows, frequency, budget
 
 
-def _over_budget(source, field, terms, budget):
-    """Whether the terms have more than ``budget`` postings together, reading at most one more."""
-    stored = stored_field(source, field)
-    for term in checked(terms, interval=1):
+def _over_budget(source, words, budget):
+    """Whether the exact terms of {field: _Words} have more than ``budget`` postings together."""
+    pairs = ((field, term) for field, found in words.items() for term in found.terms)
+    for field, term in checked(pairs, interval=1):
         budget -= source.db.execute(
             "SELECT count(*) FROM (SELECT 1 FROM postings WHERE name=? AND field=? AND term=? LIMIT ?)",
-            (source.name, stored, term, budget + 1),
+            (source.name, stored_field(source, field), term, budget + 1),
         ).fetchone()[0]
         if budget < 0:
             return True
@@ -378,12 +414,16 @@ def _posting_batches(source, field, terms, filtered):
 
 
 class _Scored(NamedTuple):
-    """The scores of a leaf's documents, each in the slot of its first posting; other slots hold 0."""
+    """The scores of documents, each in the slot of its first posting; other slots hold 0.
+
+    The parts are the postings: of a leaf (term, slots, frequencies), of a formula _Hits, which have
+    the lengths too.
+    """
 
     keys: list
     scores: np.ndarray
-    lengths: np.ndarray
     parts: list
+    lengths: np.ndarray | None = None
 
 
 def _score_union(source, expr, corpus, schema, filtered=None):
@@ -411,7 +451,7 @@ def _score_union(source, expr, corpus, schema, filtered=None):
         union.add(term, slots, frequencies.astype(np.float64), lengths[slots].astype(np.float64))
         parts.append((term, slots, frequencies))
     check()
-    return _Scored(keys, union.scores(len(keys)), lengths, parts)
+    return _Scored(keys, union.scores(len(keys)), parts, lengths)
 
 
 def _in_rank_order(scored, numeric, size):
@@ -505,14 +545,15 @@ def _page_of(winners, corpus, field):
     return [str(key) for key, _, _, _ in winners], corpus
 
 
-def _stream(source, expr, terms, schema, metric, needed, filtered=None, selected=None):
+def _stream(source, expr, terms, schema, metric, needed, filtered=None, selected=None, corpus=None):
     """(stored keys, BM25Corpus) of the ``needed`` best documents of one exact-term BM25 leaf.
 
     ``filtered`` restricts the documents to an iterable of keys, ``selected`` to those of an exact
-    Predicate; the postings may then be MAX_UNION_POSTINGS at most.
+    Predicate; the postings may then be MAX_UNION_POSTINGS at most. ``corpus`` is the _leaf_corpus
+    if the caller has it.
     """
     field = expr[0]
-    corpus = _leaf_corpus(source, field, terms)
+    corpus = corpus or _leaf_corpus(source, field, terms)
     stats = corpus.fields[field]
     numeric = type_of(schema.get("id")) == "uint"
     if selected is not None:
@@ -595,7 +636,15 @@ def _first_kept(groups, needed, kept, most=None):
 
 
 def _selected_winners(source, expr, corpus, schema, needed, selected, kept=set):
-    """Like _union_winners, for the documents that a Predicate accepts and whose keys `kept` returns.
+    """Like _union_winners, for the documents that a Predicate accepts and whose keys `kept` returns."""
+    if not corpus.fields[expr[0]].frequencies.total():
+        return []
+    scored = _score_union(source, expr, corpus, schema)
+    return _winners(scored, _best_selected(source, scored, schema, needed, selected, kept))
+
+
+def _best_selected(source, scored, schema, needed, selected, kept=set):
+    """The first `needed` hits of _in_rank_order that a Predicate accepts and whose keys `kept` returns.
 
     A small page of a filter that many documents match is found by testing them in rank() order. If
     that takes too many tests, or the page is large or the filter selective, the matching keys are
@@ -603,10 +652,7 @@ def _selected_winners(source, expr, corpus, schema, needed, selected, kept=set):
     """
     from .walk import selective
 
-    if not corpus.fields[expr[0]].frequencies.total():
-        return []
     numeric = type_of(schema.get("id")) == "uint"
-    scored = _score_union(source, expr, corpus, schema)
     size = max(MIN_TESTED_KEYS, needed)
     best = None
     if needed <= MAX_TESTED_PAGE and not selective(selected, source.count):
@@ -621,7 +667,7 @@ def _selected_winners(source, expr, corpus, schema, needed, selected, kept=set):
         outside = (key not in accepted for key in scored.keys)
         scored.scores[np.fromiter(outside, dtype=bool, count=len(scored.keys))] = 0
         best = _first_kept(_in_rank_order(scored, numeric, size), needed, kept)
-    return _winners(scored, best)
+    return best
 
 
 class _Words(NamedTuple):
@@ -646,22 +692,22 @@ def _words(leaves, schema):
 
 
 def _postings_of(source, words):
-    """[(field, whether they are of one exact term, terms, keys, term frequencies, lengths)].
+    """[(field, prefix or None, terms, keys, term frequencies, lengths)].
 
-    Raises _Fallback if the terms, and all terms with one of the prefixes, have more than
-    MAX_UNION_POSTINGS postings together.
+    An entry without a prefix is of one exact term. Raises _Fallback if the terms, and all terms with
+    one of the prefixes, have more than MAX_UNION_POSTINGS postings together.
     """
     from .predicate import _after
 
-    names, table = ("term", *POSTING), "postings WHERE name=? AND field=?"
+    table = "postings WHERE name=? AND field=?"
     ranges = []
     for field, (terms, prefixes) in words.items():
-        ranges += [(field, True, " AND term=?", (term,)) for term in terms]
+        ranges += [(field, None, " AND term=?", (term,)) for term in terms]
         for prefix in prefixes:
             if (end := _after(prefix)) is None:
-                ranges.append((field, False, " AND term>=?", (prefix,)))
+                ranges.append((field, prefix, " AND term>=?", (prefix,)))
             else:
-                ranges.append((field, False, " AND term>=? AND term<?", (prefix, end)))
+                ranges.append((field, prefix, " AND term>=? AND term<?", (prefix, end)))
     budget = MAX_UNION_POSTINGS
     for field, _, among, operands in checked(ranges, interval=1):
         sql = f"SELECT count(*) FROM (SELECT 1 FROM {table}{among} LIMIT ?)"
@@ -670,45 +716,167 @@ def _postings_of(source, words):
         if budget < 0:
             raise _Fallback(MANY_POSTINGS)
     found = []
-    for field, exact, among, operands in ranges:
+    for field, prefix, among, operands in ranges:
         args = (source.name, stored_field(source, field))
-        options = {"order": ("term", "key"), "rest": among, "rest_params": operands}
-        found += [(field, exact, *page) for page in bulk.pages(source.db, table, args, names, **options)]
+        if prefix is None:
+            pages = bulk.pages(source.db, TERM, (*args, *operands), POSTING)
+            found += [(field, None, operands * len(page[0]), *page) for page in pages]
+        else:
+            options = {"order": ("term", "key"), "rest": among, "rest_params": operands}
+            pages = bulk.pages(source.db, table, args, ("term", *POSTING), **options)
+            found += [(field, prefix, *page) for page in pages]
     return found
 
 
-def _corpus_of(source, words, schema, selected=None):
-    """The BM25Corpus of the documents that have one of the words, or of those a Predicate accepts.
+def _statistics_of(source, words, postings):
+    """The BM25Corpus of the namespace for the _postings_of() of some words, without any document."""
+    stats = {field: BM25Field(_total(source, field), Counter(), {}, {}) for field in words}
+    for field, prefix, terms, *_ in postings:
+        if prefix is None:
+            stats[field].frequencies[terms[0]] += len(terms)
+    return BM25Corpus(source.count, stats)
 
-    Its statistics are those of the whole namespace either way.
-    """
+
+def _corpus_of(source, words, schema):
+    """The BM25Corpus with every document that has one of the words."""
     postings = _postings_of(source, words)
-    if selected is not None:
-        accepted = _accepted(source, selected, [key for _, _, _, keys, _, _ in postings for key in keys])
+    corpus = _statistics_of(source, words, postings)
     numeric = type_of(schema.get("id")) == "uint"
-    fields = {field: BM25Field(_total(source, field), Counter(), {}, {}) for field in words}
-    for field, exact, terms, *columns in postings:
-        stats = fields[field]
-        if exact:
-            stats.frequencies[terms[0]] += len(terms)
-        for term, key, tf, length in checked(zip(terms, *columns, strict=True)):
-            if selected is None or key in accepted:
-                key = int(key) if numeric else key
-                stats.documents.setdefault(key, {})[term] = tf
-                stats.lengths[key] = length
-    return BM25Corpus(source.count, fields)
+    for field, _, *columns in postings:
+        stats = corpus.fields[field]
+        for term, key, tf, length in checked(zip(*columns, strict=True)):
+            key = int(key) if numeric else key
+            stats.documents.setdefault(key, {})[term] = tf
+            stats.lengths[key] = length
+    return corpus
 
 
-def _combined_page(source, expr, words, schema, metric, needed, selected, kept=set):
-    """(stored keys, BM25Corpus) of the page of any combination of BM25 leaves, ranked by rank()."""
-    corpus = _corpus_of(source, words, schema, selected)
-    ids = {key for stats in corpus.fields.values() for key in stats.documents}
-    ranked = rank([{"id": key} for key in ids], expr, schema, metric, corpus=corpus)
-    hits = [(-score, row["id"], None) for row, score in ranked]
-    return [str(key) for _, key, _ in _first_kept([hits], needed, kept)], corpus
+class _Hits(NamedTuple):
+    """Postings of one field as arrays, with the slots of their documents; see _postings_of."""
+
+    field: str
+    prefix: str | None
+    terms: tuple | list
+    slots: np.ndarray
+    frequencies: np.ndarray
+    lengths: np.ndarray
 
 
-def _select_unbounded(source, query, filters, part, schema, metric):
+def _clause_values(source, clause, schema):
+    """(keys, their scores, the score of other documents) of a filter or Decay clause of a formula.
+
+    Raises _Fallback if the index does not hold what the clause reads, and ValueError if the clause
+    is invalid. Conditions on words are left to _matching_ids().
+    """
+    from .source import mentioned
+
+    _score([], clause, schema, [])
+    if source.count > MAX_UNION_POSTINGS:
+        raise _Fallback
+    if not _dated(clause):
+        if not WORD_OPERATORS.isdisjoint(mentioned({"rank_by": clause})):
+            raise _Fallback
+        if (selected := source._exact_predicate(clause, schema)) is None:
+            raise _Fallback
+        rows, params = selected.members()
+        (keys,) = bulk.columns(source.db, f"SELECT key FROM ({rows})", params, ["key"])
+        return keys, np.ones(len(keys)), 0.0
+    _, (_, (_, field), origin), options = clause
+    if type_of(schema.get(field)) != "datetime" or source.ranges.kind(field) != "datetime":
+        raise _Fallback
+    origin, keys, distances = _datetime(origin, field), [], []
+    entries, names = "ordered WHERE name=? AND field=?", ("value", "key")
+    pages = bulk.pages(source.db, entries, (source.name, field), names, order=names)
+    for values, found in checked(pages, interval=1):
+        keys.extend(found)
+        distances.extend(float(abs(value - origin)) for value in values)
+    (absent,) = saturations("Decay", options, [float(abs(origin))])
+    return keys, np.array(saturations("Decay", options, distances), dtype=np.float64), absent
+
+
+def _score_formula(source, expr, words, schema, others=()):
+    """(_Scored documents of a formula, BM25Corpus without documents).
+
+    The clauses are BM25 leaves and the `others` that _leaves() found. The scores equal those of
+    _score bit for bit.
+    """
+    clauses = {id(clause): _clause_values(source, clause, schema) for clause in others}
+    postings = _postings_of(source, words)
+    corpus = _statistics_of(source, words, postings)
+    slot_of, keys, parts, hits_of = {}, [], [], {}
+
+    def slots_of(batch):
+        slots = np.fromiter(
+            map(slot_of.setdefault, batch, count(len(keys))), dtype=np.int64, count=len(batch)
+        )
+        keys.extend(batch)
+        return slots
+
+    for field, prefix, terms, batch, frequencies, lengths in postings:
+        check()
+        slots = slots_of(batch)
+        columns = (np.array(column, dtype=np.int64) for column in (frequencies, lengths))
+        parts.append(_Hits(field, prefix, terms, slots, *columns))
+        found = (field, None, terms[0]) if prefix is None else (field, prefix, None)
+        hits_of.setdefault(found, []).append(parts[-1])
+
+    every = []
+    if any(rest for _, _, rest in clauses.values()):
+        every = slots_of(bulk.keys(source.db, "docs WHERE name=?", (source.name,)))
+    placed = {name: (slots_of(found), scores, rest) for name, (found, scores, rest) in clauses.items()}
+
+    def leaf_scores(leaf):
+        check()
+        if (clause := placed.get(id(leaf))) is not None:
+            slots, scores, rest = clause
+            values = np.zeros(len(keys))
+            if rest:
+                values[every] = rest
+            values[slots] = scores
+            return values
+        field, _, query, *options = leaf
+        _, _, prefix, *_ = _bm25_query(field, query, schema, *options)
+        if not keys:
+            return np.zeros(0)
+        union = BM25Union(corpus, leaf, schema, len(keys), exact_part=True)
+        for term in union.terms:
+            for hits in hits_of.get((field, None, term), ()):
+                columns = (hits.frequencies.astype(np.float64), hits.lengths.astype(np.float64))
+                union.add(term, hits.slots, *columns)
+        scores = union.scores(len(keys))
+        begins = np.zeros(len(keys))
+        for hits in hits_of.get((field, prefix, None), ()) if prefix is not None else ():
+            begins[hits.slots] = 1
+        return scores + begins
+
+    return _Scored(keys, formula_scores(expr, leaf_scores), parts), corpus
+
+
+def _combined_page(source, query, schema, selected, kept=set):
+    """(stored keys, BM25Corpus) of the page of a _Query, whatever formula it has.
+
+    The corpus has the words of just those documents, which is all that ranking the page reads.
+    """
+    needed = query.needed
+    scored, corpus = _score_formula(source, query.expr, query.words, schema, query.others)
+    if selected is None:
+        numeric = type_of(schema.get("id")) == "uint"
+        best = next(_in_rank_order(scored, numeric, needed), [])[:needed]
+    else:
+        best = _best_selected(source, scored, schema, needed, selected, kept)
+    key_of = {slot: key for _, key, slot in best}
+    wanted = np.zeros(len(scored.keys), dtype=bool)
+    wanted[[*key_of]] = True
+    for hits in scored.parts:
+        stats = corpus.fields[hits.field]
+        for place in np.flatnonzero(wanted[hits.slots]).tolist():
+            key = key_of[int(hits.slots[place])]
+            stats.documents.setdefault(key, {})[hits.terms[place]] = int(hits.frequencies[place])
+            stats.lengths[key] = int(hits.lengths[place])
+    return [str(key) for _, key, _ in best], corpus
+
+
+def _select_unbounded(source, query, filters, part, schema):
     """(stored keys, BM25Corpus) of the page of a query that _select_bounded declines, or _Fallback.
 
     Such a query is billed for every document. What the index cannot answer of the filter is tested
@@ -722,7 +890,7 @@ def _select_unbounded(source, query, filters, part, schema, metric):
             raise _Fallback
         if selected.residual is not None:
             kept = _filter_test(source, part, schema)
-    expr, words, needed, terms = query
+    expr, words, needed, terms, _ = query
     if any(found.prefixes for found in words.values()):
         path = "bm25-prefix"
     else:
@@ -736,7 +904,7 @@ def _select_unbounded(source, query, filters, part, schema, metric):
         winners = _selected_winners(source, expr, corpus, schema, needed, selected, kept)
         page = _page_of(winners, corpus, expr[0])
     else:
-        page = _combined_page(source, expr, words, schema, metric, needed, selected, kept)
+        page = _combined_page(source, query, schema, selected, kept)
     source.account_scan()
     return page
 
@@ -847,9 +1015,16 @@ def select(source, part, schema, metric, budget, attribute_cap):
         return _scan_ranked(source, part, schema, budget)
     except ValueError:
         return None
-    if part.get("filters") is None:
+    if ranks_by_id(part):
         return _stubs(source, keys, schema), corpus
     return list(source.fetch(keys, unread_vectors(part, schema)).values()), corpus
+
+
+def ranks_by_id(part):
+    """Whether the IDs and the corpus are all that ranking the _select_keys() of a part reads."""
+    others = []
+    list(_leaves(part["rank_by"], others=others))
+    return part.get("filters") is None and not others
 
 
 def _scan_ranked(source, part, schema, budget):
@@ -861,32 +1036,45 @@ def _scan_ranked(source, part, schema, budget):
     return source.scan(part, schema), corpus
 
 
-def _listed(source, filters, schema, field, terms):
-    """The exact Predicate of a filter that scalar_equality_keys reads as an In, or None.
+def _postings_first(source, filters, schema, frequencies):
+    """The exact Predicate of an Eq or In that is better tested after scoring, or None.
 
-    None too if the leaf has too many postings to score at once. An Eq keeps its stream, which costs
-    no more than its matches.
+    `frequencies` are those of the words. Scoring a posting takes about as long as looking up one
+    word of one key. So all postings are scored first if they are fewer than the lookups for the
+    matching keys and the postings that those find.
     """
-    expr = attributes.normalised(filters)
-    if len(expr) != 3 or expr[1] != "In" or len(expr[2]) > attributes.MAX_STREAM_OPERANDS:
+    field, op, value = attributes.normalised(filters)
+    if value is None or attributes.fields(schema).get(field, "[]").startswith("[]"):
         return None
-    if "in-stream" in index_settings.disabled or "bm25-filter" in index_settings.disabled:
+    if op == "In" and (
+        len(value) > attributes.MAX_STREAM_OPERANDS or "in-stream" in index_settings.disabled
+    ):
         return None
-    if attributes.fields(schema).get(expr[0], "[]").startswith("[]"):
-        return None
-    if _over_budget(source, field, terms, MAX_UNION_POSTINGS):
+    if "bm25-filter" in index_settings.disabled or frequencies.total() > MAX_UNION_POSTINGS:
         return None
     selected = source._predicate(filters, schema)
-    return selected if selected is not None and selected.residual is None else None
+    if selected is None or selected.residual is not None:
+        return None
+    rows, params = selected.members()
+    matches = source.db.execute(f"SELECT count(*) FROM ({rows})", params).fetchone()[0]
+    check()
+    found = frequencies.total() * matches / max(1, source.count)
+    return selected if frequencies.total() <= matches * len(frequencies) + found else None
+
+
+def combines(rank_by):
+    """Whether a ranking that select() answers is a formula, not a single BM25 leaf."""
+    return len(rank_by) not in (3, 4) or rank_by[1] != "BM25"
 
 
 class _Query(NamedTuple):
-    """A ranking that only combines BM25 leaves, and the page it is for."""
+    """A ranking that combines BM25 leaves and `others`, filters and Decays, and the page it is for."""
 
     expr: list
     words: dict
     needed: int
     leaf_terms: set | None
+    others: list = []
 
 
 def _parse(part, schema, budget):
@@ -894,36 +1082,41 @@ def _parse(part, schema, budget):
     from .query import _parse_limit
 
     expr = part.get("rank_by")
-    words = _words(_leaves(expr), schema)
+    others = []
+    words = _words(_leaves(expr, others=others), schema)
+    if not words:
+        raise _Fallback
     limit, offset, per = _parse_limit(part, schema, required=True)
     if per is not None:
         raise _Fallback
     if sum(len(found.terms) for found in words.values()) > budget:
         raise _Fallback(MANY_TERMS)
     leaf_terms = None
-    if len(expr) in (3, 4) and expr[1] == "BM25":
+    if not combines(expr):
         terms, prefixes = words[expr[0]]
         leaf_terms = terms if not prefixes and len(terms) <= MAX_STREAM_TERMS else None
-    return _Query(expr, words, limit + offset, leaf_terms)
+    return _Query(expr, words, limit + offset, leaf_terms, others)
 
 
 def _select_keys(source, part, schema, metric, budget, attribute_cap):
     """(stored keys, BM25Corpus) of documents among which are those of the page, or _Fallback."""
     query, filters = _parse(part, schema, budget), part.get("filters")
     try:
-        if any(found.prefixes for found in query.words.values()):
+        if query.others or any(found.prefixes for found in query.words.values()):
             raise _Fallback
         if filters is None:
             return _select_unfiltered(source, query, schema, metric, budget)
         return _select_bounded(source, query, filters, schema, metric, budget, attribute_cap)
     except _Fallback:
-        return _select_unbounded(source, query, filters, part, schema, metric)
+        return _select_unbounded(source, query, filters, part, schema)
 
 
 def _select_unfiltered(source, query, schema, metric, budget):
     """The page of exact words without a filter: a stream for many postings, else from all of them."""
-    expr, words, needed, leaf_terms = query
-    if leaf_terms is not None and _over_budget(source, expr[0], leaf_terms, budget):
+    expr, words, needed, leaf_terms, _ = query
+    if _over_budget(source, words, budget):
+        if leaf_terms is None:
+            raise _Fallback
         return _stream(source, expr, leaf_terms, schema, metric, needed)
     ids, corpus = _load(source, words, schema, budget, None)
     if leaf_terms is not None:
@@ -955,11 +1148,13 @@ def _select_bounded(source, query, filters, schema, metric, budget, attribute_ca
 
 def _along_filter(source, query, filters, schema, metric):
     """The page of one leaf for a filter that amounts to an Eq or In, or None."""
-    expr, _, needed, terms = query
-    if terms is None:
+    expr, _, needed, terms, _ = query
+    if terms is None or attributes.normalised(filters)[1] not in ("Eq", "In"):
         return None
-    if (selected := _listed(source, filters, schema, expr[0], terms)) is not None:
-        return _stream(source, expr, terms, schema, metric, needed, None, selected)
+    corpus = _leaf_corpus(source, expr[0], terms)
+    frequencies = corpus.fields[expr[0]].frequencies
+    if (selected := _postings_first(source, filters, schema, frequencies)) is not None:
+        return _stream(source, expr, terms, schema, metric, needed, None, selected, corpus)
     if (keys := scalar_equality_keys(source, filters, schema)) is None:
         return None
-    return _stream(source, expr, terms, schema, metric, needed, keys)
+    return _stream(source, expr, terms, schema, metric, needed, keys, None, corpus)

@@ -397,6 +397,29 @@ class Replay:
 
         return [pool.submit(chat, seat) for seat in range(clients)]
 
+    def neighbour(self):
+        """One reader imports with 16 batches of 1,000 at once; another saves one highlight at a time."""
+        loud, quiet = self.client.namespace(f"{PREFIX}import"), self.client.namespace(f"{PREFIX}quiet")
+        batches = [highlights(8, chunk) for chunk in range(16)]
+        singles = highlights(7, 0, 200)
+        self.write(quiet, singles[:1])
+        saved = []
+        with self.quiet(), ThreadPoolExecutor(16) as pool:
+            start = time.perf_counter()
+            imports = [pool.submit(self.timed, lambda b=b: self.write(loud, b)) for b in batches]
+            time.sleep(1)
+            while not all(one.done() for one in imports):
+                row = singles[len(saved) % len(singles)]
+                saved.append(self.timed(lambda row=row: self.write(quiet, [row])))
+                time.sleep(0.2)
+            seconds = time.perf_counter() - start
+        longest = round(max((took for took, _ in saved), default=0) * 1000)
+        return {
+            "import_s": round(seconds, 1),
+            "batches": spread([one.result() for one in imports]),
+            "saves": spread(saved) | {"longest_ms": longest},
+        }
+
     def crowd(self):
         """Many readers chat for 10 s at once, while new highlights arrive.
 

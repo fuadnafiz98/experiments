@@ -4,12 +4,16 @@ READ_DEPENDENT_WRITE_FIELDS also need read permission, because their results rev
 contents.
 """
 
+import gc
+import hashlib
 import hmac
 import json
 import logging
 import os
-from dataclasses import dataclass
+from bisect import bisect_left
+from contextlib import contextmanager
 from pathlib import Path
+from typing import NamedTuple
 
 from .store import check_name
 from .writes import CONDITIONS, FILTER_FIELDS
@@ -21,6 +25,14 @@ READ_DEPENDENT_WRITE_FIELDS = frozenset({*CONDITIONS, *FILTER_FIELDS, "return_af
 WRITE_ROUTES = frozenset(
     {("POST", ""), ("POST", "schema"), ("POST", "async"), ("DELETE", ""), ("PATCH", "metadata")}
 )
+
+
+HASH_KEY = os.urandom(32)
+
+
+def fingerprint(auth):
+    """A keyed hash of an authorization header, which says which key asks without revealing it."""
+    return hashlib.blake2b(auth, key=HASH_KEY, digest_size=16).digest()
 
 
 NOT_PERMITTED = "Your API key does not have permission to perform this action."
@@ -38,8 +50,7 @@ def _refusal(reason):
     return Forbidden(f"{NOT_PERMITTED} ({reason})")
 
 
-@dataclass(frozen=True)
-class Grant:
+class Grant(NamedTuple):
     """What a key may do, and the namespaces it may do it to: exact names and beginnings of names."""
 
     names: frozenset[str]
@@ -119,7 +130,10 @@ class Grant:
             raise _refusal(f"read permission required for {min(used)}")
 
     def check_sources(self, body, grants, region):
-        """Check the read access a write body needs: inspecting fields and copy sources."""
+        """Check the read access a write body needs: inspecting fields and copy sources.
+
+        `grants` are the Grants that a source key is looked up in.
+        """
         self.check_reads_in_write(body)
         for field in ("copy_from_namespace", "branch_from_namespace"):
             if field not in body:
@@ -138,7 +152,7 @@ class Grant:
                             or key.strip() != key
                         ):
                             raise ValueError("Invalid source API key")
-                        grant = _lookup(f"Bearer {key}".encode(), grants)
+                        grant = grants.find(f"Bearer {key}".encode())
                         if grant is None:
                             raise _refusal("Source namespace access denied")
                     if "source_region" in source:
@@ -176,46 +190,57 @@ def admin_key_from_env():
 SCOPE_FIELDS = frozenset({"prefix", "prefixes", "names"})
 
 
+PERMISSIONS = frozenset({"list", "read", "write", "admin", "metrics"})
+ENTRY_FIELDS = SCOPE_FIELDS | {"key", "permissions"}
+SEVERAL = -1
+
+
 def _scope(entry):
     """The (names, prefixes) of an entry of the access file, which states at least one of either."""
-    scope = {field: entry[field] for field in SCOPE_FIELDS & entry.keys()}
-    if "prefix" in scope:
-        scope["prefix"] = [scope["prefix"]]
+    lists = [entry[field] for field in ("prefixes", "names") if field in entry]
     if (
-        not scope
-        or not all(isinstance(values, list) and values for values in scope.values())
-        or entry.keys() - SCOPE_FIELDS != {"key", "permissions"}
+        not entry.keys() <= ENTRY_FIELDS
+        or not {"key", "permissions"} <= entry.keys()
+        or not (lists or "prefix" in entry)
+        or not all(isinstance(values, list) and values for values in lists)
     ):
         raise RuntimeError(
             "Each grant requires key, permissions and a prefix, a list of prefixes or a list of names"
         )
-    names = scope.get("names", [])
-    prefixes = scope.get("prefix", []) + scope.get("prefixes", [])
-    for text in [*names, *(prefix for prefix in prefixes if prefix != "")]:
+    names = entry.get("names", ())
+    prefixes = ([entry["prefix"]] if "prefix" in entry else []) + entry.get("prefixes", [])
+    for text in names:
         check_name(text)
+    for text in prefixes:
+        if text != "":
+            check_name(text)
     return frozenset(names), tuple(prefixes)
 
 
 def _warn_about_prefixes(grants):
     """Log each prefix that also begins a longer prefix or a name of another grant.
 
-    The empty prefix is left out, since it means every namespace.
+    The empty prefix is left out, since it means every namespace. `owners` and `named` hold the
+    number of the only grant with a text, or SEVERAL.
     """
     owners, named = {}, {}
     for number, grant in enumerate(grants):
-        for text in {*grant.names, *grant.prefixes}:
-            owners.setdefault(text, set()).add(number)
         for text in grant.names:
-            named.setdefault(text, set()).add(number)
+            if named.setdefault(text, number) != number:
+                named[text] = SEVERAL
+            if owners.setdefault(text, number) != number:
+                owners[text] = SEVERAL
+        for text in grant.prefixes:
+            if owners.setdefault(text, number) != number:
+                owners[text] = SEVERAL
     ordered = sorted(owners)
-    places = {text: place for place, text in enumerate(ordered)}
     for number, grant in enumerate(grants):
-        for prefix in sorted(set(grant.prefixes) - {""}):
-            for place in range(places[prefix], len(ordered)):
+        for prefix in sorted({*grant.prefixes} - {""}):
+            for place in range(bisect_left(ordered, prefix), len(ordered)):
                 other = ordered[place]
                 if not other.startswith(prefix):
                     break
-                if (named.get(prefix, set()) if other == prefix else owners[other]) - {number}:
+                if (named.get(prefix, number) if other == prefix else owners[other]) != number:
                     logger.warning(
                         "REEF_ACCESS_FILE: the prefix %r of one grant also covers %r of another grant; "
                         "use names to cover a namespace alone",
@@ -225,9 +250,47 @@ def _warn_about_prefixes(grants):
                     break
 
 
-def load(admin):
-    """The configured (authorization header, grant) pairs; raises an error for a malformed setting."""
-    grants = {}
+class Grants:
+    """One whole set of keys with their grants, which never changes; iterates over the pairs.
+
+    A key is found by a keyed hash of its authorization header and then compared once in constant
+    time, so that a request costs the same with one key as with many.
+    """
+
+    def __init__(self, grants):
+        self._pairs = {}
+        for key, grant in grants.items():
+            auth = f"Bearer {key}".encode()
+            self._pairs[fingerprint(auth)] = auth, grant
+
+    def __iter__(self):
+        return iter(self._pairs.values())
+
+    def find(self, auth):
+        """The grant of the key in an authorization header, or None."""
+        found = self._pairs.get(fingerprint(auth))
+        return found[1] if found is not None and hmac.compare_digest(auth, found[0]) else None
+
+
+@contextmanager
+def _without_collector():
+    """Pause the garbage collector, which would go through all objects again and again while many are made."""
+    paused = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if paused:
+            gc.enable()
+
+
+@_without_collector()
+def load(admin, path=None):
+    """The configured Grants; raises an error for a malformed setting.
+
+    The file of grants is the one at `path` or in REEF_ACCESS_FILE.
+    """
+    grants, known = {}, {}
 
     def add(key, names, prefixes, permissions):
         if (
@@ -240,18 +303,18 @@ def load(admin):
             raise RuntimeError("Expected a nonempty ASCII bearer token")
         if key in grants:
             raise RuntimeError("API keys must be distinct")
-        if (
-            not isinstance(permissions, list)
-            or not permissions
-            or any(p not in ("list", "read", "write", "admin", "metrics") for p in permissions)
-        ):
+        try:
+            allowed = frozenset(permissions) if isinstance(permissions, list) else frozenset()
+        except TypeError:
+            allowed = frozenset()
+        if not allowed or not allowed <= PERMISSIONS:
             raise RuntimeError("Invalid permissions")
-        grants[key] = Grant(names, prefixes, frozenset(permissions))
+        grants[key] = Grant(names, prefixes, known.setdefault(allowed, allowed))
 
     add(admin, frozenset(), ("",), ["admin"])
     if reader := os.getenv("REEF_READ_KEY"):
         add(reader, frozenset(), ("",), ["read"])
-    if path := os.getenv("REEF_ACCESS_FILE"):
+    if path := path or os.getenv("REEF_ACCESS_FILE"):
         entries = json.loads(Path(path).read_text())
         if not isinstance(entries, list):
             raise RuntimeError("Expected API key grants")
@@ -261,12 +324,9 @@ def load(admin):
             names, prefixes = _scope(entry)
             add(entry["key"], names, prefixes, entry["permissions"])
         _warn_about_prefixes(list(grants.values()))
-    return [(f"Bearer {key}".encode(), grant) for key, grant in grants.items()]
-
-
-def _lookup(auth, grants):
-    return next((grant for key, grant in grants if hmac.compare_digest(auth, key)), None)
+    return Grants(grants)
 
 
 def authenticate(request, grants):
-    return _lookup(request.headers.get("authorization", "").encode(), grants)
+    """The grant of the key that a request carries, or None."""
+    return grants.find(request.headers.get("authorization", "").encode())

@@ -9,8 +9,10 @@ import random
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from fractions import Fraction
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from reef import query, ranking, text_index
@@ -18,11 +20,13 @@ from reef import query, ranking, text_index
 MODEL = Path(__file__).resolve().parent.parent / "proofs" / "RankingMerge.lean"
 WEIGHTS = (0.5, 1, 2, 3.25)
 LEGS = 6
+PARTS = 3
 SCHEMA = {
     "sparse": {"type": "{}f32", "sparse_knn": True},
     "vector": {"type": "[1]f32", "ann": True},
     "text": {"type": "string", "full_text_search": True},
     **{f"leg{number}": "uint" for number in range(LEGS)},
+    **{f"part{number}": {"type": "string", "full_text_search": True} for number in range(PARTS)},
 }
 BM25 = ["text", "BM25", "x"]
 
@@ -158,6 +162,92 @@ def batches_case(rng):
     return f"merge|{needed}|{parts}", check
 
 
+def some_formula(rng, depth=0):
+    """Return a formula of two or three parts and the same in the notation of the model."""
+    if depth == 2 or depth and rng.random() < 0.4:
+        number = rng.randrange(PARTS)
+        return [f"part{number}", "BM25", "x"], str(number)
+    if rng.random() < 0.3:
+        weight = rng.choice((0, *WEIGHTS))
+        clause, text = some_formula(rng, depth + 1)
+        pair = [weight, clause] if rng.random() < 0.5 else [clause, weight]
+        return ["Product", *pair], f"* {fraction(weight)} {text}"
+    (first, one), (second, other) = some_formula(rng, depth + 1), some_formula(rng, depth + 1)
+    op, sign = rng.choice((("Sum", "+"), ("Max", "^")))
+    return [op, [first, second]], f"{sign} {one} {other}"
+
+
+class GivenUnion:
+    """A BM25Union whose scores are the lengths of the postings, divided by a scale."""
+
+    def __init__(self, corpus, expr, schema, slots, exact_part=False):
+        self.terms = ["x"]
+        self.sums = ranking.CompensatedSums(slots)
+
+    def add(self, term, slots, frequencies, lengths):
+        """Add the given scores."""
+        self.sums.add(slots, lengths / SCALE)
+
+    def scores(self, used):
+        """Return the scores of the first slots."""
+        return self.sums.totals(used)
+
+
+SCALE = 8
+
+
+def combined_case(rng):
+    """Compare the page of a formula of BM25 parts, with and without a filter, with `_combined_page`."""
+    ids = some_ids(rng, rng.randint(0, 25))
+    numeric = not ids or type(ids[0]) is int
+    top = rng.choice((1, 2, 5, 400))
+    parts = [[rng.randint(0, top) for _ in ids] for _ in range(PARTS)]
+    formula, text = some_formula(rng)
+    needed = rng.choice((1, 1, 2, 3, 5, 8, 13, 40))
+    accepted = [n for n in range(len(ids)) if rng.random() < rng.choice((0.2, 0.8))]
+    selected = None if rng.random() < 0.3 else SimpleNamespace(estimate=rng.choice((1, 10**6)))
+    if selected is None:
+        accepted = list(range(len(ids)))
+    names = {str(ids[number]) for number in accepted}
+    postings = []
+    for part, scores in enumerate(parts):
+        order = [number for number in range(len(ids)) if scores[number]]
+        rng.shuffle(order)
+        cut = rng.randint(0, len(order))
+        for page in filter(None, (order[:cut], order[cut:])):
+            keys = [str(ids[number]) for number in page]
+            columns = keys, [1] * len(page), [scores[number] for number in page]
+            postings.append((f"part{part}", None, ("x",) * len(page), *columns))
+    words = {f"part{part}": text_index._Words({"x"}, set()) for part in range(PARTS)}
+    source = SimpleNamespace(count=len(ids))
+    schema = SCHEMA | {"id": "uint" if numeric else "string"}
+
+    def check(expected):
+        with (
+            mock.patch.object(text_index, "_postings_of", lambda *_: postings),
+            mock.patch.object(text_index, "_total", lambda *_: 1),
+            mock.patch.object(text_index, "BM25Union", GivenUnion),
+            mock.patch.object(text_index, "_tested", lambda _, __, keys: names & set(keys)),
+            mock.patch.object(text_index, "_accepted", lambda *_: names),
+            mock.patch.object(text_index, "MIN_TESTED_KEYS", rng.choice((1, 3, 256))),
+            mock.patch.object(text_index, "MAX_TESTED_PAGE", rng.choice((0, 1000))),
+        ):
+            query = text_index._Query(formula, words, needed, None)
+            page, _ = text_index._combined_page(source, query, schema, selected)
+            scored, _ = text_index._score_formula(source, formula, words, schema)
+        score_of = Counter()
+        for key, score in zip(scored.keys, scored.scores.tolist(), strict=True):
+            score_of[key] += score
+        typed = [(int(key) if numeric else key, score_of[key]) for key in page]
+        return exactly(typed, ids, expected)
+
+    rows = " ".join(
+        f"{','.join(fraction(scores[number] / SCALE) for scores in parts)}:{number}"
+        for number in range(len(ids))
+    )
+    return f"formula|{needed}|{text}|{' '.join(map(str, accepted))}|{rows}", check
+
+
 def some_legs(rng, ids, longest):
     """Return the rows of each subquery, best first, as positions in `ids`."""
     everything = range(len(ids))
@@ -258,6 +348,7 @@ def main():
         "vector pages": vector_case,
         "heap pages": heap_case,
         "batched pages": batches_case,
+        "combined pages": combined_case,
         "exact fusions": fusion_case,
         "rounded fusions": rounded_case,
     }

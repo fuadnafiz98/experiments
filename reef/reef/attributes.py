@@ -531,8 +531,10 @@ def scalar_equality_keys(source, expr, schema):
         )
         return (row[0] for row in checked(rows))
     among = ",".join("?" for _ in encoded)
-    matching = f"{found.table} WHERE name=? AND field=? AND value IN ({among})"
-    return iter(bulk.keys(source.db, matching, (source.name, field, *encoded)))
+    matching = f"""{found.table} {bulk.by_value(found.table)}
+        WHERE name=? AND field=? AND value IN ({among})"""
+    keys = bulk.keys(source.db, matching, (source.name, field, *encoded), order=("value", "key"))
+    return iter(sorted(keys))
 
 
 def value_counts(source, found):

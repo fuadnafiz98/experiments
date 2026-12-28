@@ -723,7 +723,9 @@ def sparse_request(rng, world):
 
 def per_request(rng, world):
     """Return a request for at most a few results per value of some attributes."""
-    family = rng.choice([ordered_request, bm25_request, bm25_filter_request, vector_request])
+    family = rng.choice(
+        [ordered_request, bm25_request, bm25_filter_request, formula_request, vector_request]
+    )
     body = family(rng, world)
     total = body.pop("limit", None) or body.pop("top_k")
     names = rng.sample(["cat", "s", "b", "ss", "u", "f", "id"], rng.choice([1, 1, 2]))

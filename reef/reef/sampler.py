@@ -32,6 +32,7 @@ from .deadline import (
     watch,
 )
 from .index_meta import state_stamp
+from .metrics import OTHER
 from .recall import exact_ids
 from .store import Missing, encode
 from .worker import SAMPLE
@@ -52,7 +53,6 @@ WINDOW = 200
 MIN_SAMPLES = 20
 MAX_COLUMNS = 1000
 NAMED_COLUMNS = 100
-OTHER = "<other>"
 WARNING_SECONDS = 600.0
 
 SHARE_HELP = "Mean recall of the latest sampled searches of a vector column"
@@ -248,15 +248,29 @@ class Sampler:
 
         Namespaces and columns are named only with REEF_METRICS_NAMESPACES=1, as a key that may read
         the metrics need not have the permission to list namespaces. The list is empty while the
-        database cannot be read, so that the other metrics still appear.
+        database cannot be read, so that the other metrics still appear. Only namespaces with
+        samples are looked up, since there can be hundreds of thousands of others.
         """
+        with self._lock:
+            sampled = {name for name, _ in self._columns}
+        if not sampled:
+            return []
         try:
             with self.store.transaction() as db:
-                identities = dict(db.execute("SELECT name,identity FROM index_meta").fetchall())
+                rows = db.execute(
+                    "SELECT name,identity FROM index_meta WHERE name IN (SELECT value FROM json_each(?))",
+                    (json.dumps(sorted(sampled)),),
+                )
+                identities = dict(rows.fetchall())
         except sqlite3.Error:
             return []
         with self._lock:
-            for key in [k for k, one in self._columns.items() if identities.get(k[0]) != one.place[0]]:
+            gone = [
+                key
+                for key, one in self._columns.items()
+                if key[0] in sampled and identities.get(key[0]) != one.place[0]
+            ]
+            for key in gone:
                 del self._columns[key]
             measured = [
                 (one.samples, key, list(one.recalls))

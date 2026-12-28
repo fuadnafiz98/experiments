@@ -25,13 +25,15 @@ TLA2TOOLS=tla2tools.jar OPENBLAS_NUM_THREADS=1 python -m scripts.refine_durabili
 | Variable | Meaning |
 | --- | --- |
 | `disk` | What is committed: per namespace whether it exists, its lifetime number and its rows; per operation its state, whether it is in the table `pending`, the lifetimes it expects and its result. The value of a row is the number of the request that wrote it. |
-| `tx` | The open write transaction with its private copy of `disk` and the rows it still has to store. |
+| `tx` | The open write transaction with its private copy of `disk` and the rows it still has to store. For writes that share one commit also `group`, the members that are done, and `before`, the copy at the savepoint of the present member. |
 | `client` | What the client of each request knows: nothing yet, acknowledged, refused, or lost because the server died. |
 | `run`, `recovery` | The threads that run operations: the background task of the request, the recovery of the start, and the thread that retries what storage errors held up in the other two. Any of them may run the same operation at the same time. |
 | `up`, `crashes`, `faults` | Whether the server runs, and how many crashes and errors have happened. |
 | `history` | For the invariants only: the requests whose effect was committed, in that order. |
 
 The requests are `put` (rows in one batch), `clear` (delete rows by ID), `drop` (delete the namespace and forget its operations; refused like `clear` and `recall` when the namespace does not exist), `bad` (a batch with an invalid row), `copy` and `recall` (both asynchronous). `Crash` is possible in every state. `Fault` is an error of the storage, or any other exception, at any transaction. `StoreRow` stores one row at a time, so a crash or an error can fall between two rows. `Expire` is the clean-up of old results.
+
+`Join` is the next write that goes on in the open transaction, after its own savepoint, as `Store._shared_write` does; at most `Together` of the kinds `put`, `clear` and `bad` do so. A refused member takes back only its own rows. An error takes back one member or ends the transaction for all of them. The rows of a deleted namespace that are still to be removed are not in `rows`: nobody can read them, and [NamespaceDrop.tla](NamespaceDrop.tla) has the crashes between those steps.
 
 A response that is sent but never arrives is not a separate action. It is a behaviour of the model in which the client ignores what it knows, and it only weakens what has to hold.
 
@@ -42,6 +44,7 @@ A response that is sent but never arrives is not a separate action. It is a beha
 | `TypeOK` | Every variable has a value of its kind. |
 | `OnlyWholeWritesAreStored` | The stored rows are always those that whole requests, applied one after another, give. A batch, a copy or a deletion is never there in part. |
 | `AcknowledgedIsStored` | An acknowledged write is among those requests, and an acknowledged operation is recorded, before and after any crash. |
+| `NothingIsAnsweredBeforeTheCommit` | As long as a shared transaction is open, no member that is in it has an answer. |
 | `RefusedLeavesNothing` | A request that was answered with an error has changed nothing. |
 | `NoEffectTwice` | No request, also no copy that is run again after crashes or by two threads, takes effect twice. |
 | `PendingUntilFinished` | An operation is in `pending` exactly until it is finished. |
@@ -67,12 +70,14 @@ Two names, two keys, one retry; two workers on a shared machine with four cores.
 | `DurabilityEmptied.cfg` | put, clear, recall, copy over the emptied name, put | 1 | 0 | 1,825,924 | 1 min 28 s |
 | `DurabilityLive.cfg` | put, copy, recall; with both liveness properties | 2 | 1 | 229,638 | 1 min 41 s |
 | `DurabilityStorageErrors.cfg` | put, copy; with `EveryOperationCompletes` | 0 | 4 | 5,422 | 2 s |
+| `DurabilityGroups.cfg` | put, clear, a bad batch, put to the other name, drop; up to 3 writes for each commit | 2 | 1 | 69,140 | 8 s |
+| `DurabilityGroupsLive.cfg` | the first four of these; up to 4 for each commit; with `EveryRequestIsAnswered` | 2 | 1 | 14338 | 10 s |
 
 `DurabilityStorageErrors.cfg` has more errors than quick retries and no restart. Before the fix it violated `EveryOperationCompletes` and showed a defect of the product, now fixed: after five storage errors in a row `operations.run` left the operation pending until the next start, and the recovery at the start finished an operation with an error of status 503 after a single one. Now both leave such an operation to a background thread, which tries it again after 8 seconds and then after pauses that double up to a minute. An error of status 503 is no longer the result of a storage error.
 
 ## How the code is compared
 
-1. The script has a transcription of the specification in Python. For four small scenarios TLC exports all states and transitions, and both sets have to be equal to those of the transcription.
+1. The script has a transcription of the specification in Python. For six small scenarios, two of them with shared commits, TLC exports all states and transitions, and both sets have to be equal to those of the transcription.
 2. Random histories run the real application, called through its ASGI interface, in a forked process with the real recovery and index worker. A gate at the start of every transaction and before every answer lets one thread go on at a time. The process is killed with signal 9 at a random SQL statement, just before a commit, just after it, before an answer, or between two steps, and up to three more processes continue on the same database. SQL statements also fail at random. After every step a new connection reads all rows, lifetimes and operations, and they have to be those of the model. So do every status, every poll, the next transaction of every thread, and what another connection reads in the middle of a transaction. A process that ends its work without a kill has to leave nothing pending, however many errors it had. The thread that retries operations runs with one operation at a time here, so that each is one actor.
 3. A real server under Uvicorn is killed with signal 9 while four clients write, copy, measure recall and poll. Each has two namespaces of its own and at most two operations it has not seen finished. The transactions are not controlled there, so the script looks for any order that explains all answers and the state after each restart.
 
@@ -83,7 +88,7 @@ Two names, two keys, one retry; two workers on a shared machine with four cores.
 * The two phases of filter writes, patches, conditional writes, branches, schema changes, encryption, and writes that call an embedding provider. [FilterWrites.tla](FilterWrites.tla) covers the first.
 * The contents of a recall result beyond the rows that it saw, time limits and the query gate during a recall, and the limit of queued recalls.
 * The index and other derived data; see [WorkerBuilder.tla](WorkerBuilder.tla). The time to live is an action that may happen at any time to a finished operation, not a clock.
-* In the random histories, two transactions never overlap, except for the reads inside a transaction. Overlap happens only in the third part. The pauses between retries are left out.
+* In the random histories, two transactions never overlap, except for the reads inside a transaction, so no write shares a commit there. That happens in the third part and in [test_group_commit.py](../tests/test_group_commit.py), which also kills a process between the savepoints and the commit. The pauses between retries are left out.
 * An orderly stop. For stored data it is a crash between two steps.
 * TLC checks the listed configurations, not every number of requests, names or crashes.
 

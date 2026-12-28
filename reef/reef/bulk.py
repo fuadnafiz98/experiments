@@ -67,6 +67,15 @@ def _read(db, sql, params, names, greatest=()):
     return found
 
 
+def by_value(table):
+    """The hint to read `ordered` or `attrs` by primary key, which has the values in order.
+
+    SQLite sometimes prefers the index by key, for example if IDs are sorted by their length, and
+    then sorts the entries of every attribute.
+    """
+    return f"INDEXED BY sqlite_autoindex_{table}_1"
+
+
 def columns(db, sql, params, names):
     """One list per column of a statement that selects exactly `names`, in the order of its rows.
 

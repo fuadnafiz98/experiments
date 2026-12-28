@@ -14,6 +14,7 @@ import collections
 import contextlib
 import fcntl
 import json
+import multiprocessing
 import re
 import subprocess
 import sys
@@ -415,6 +416,58 @@ def mixed(run):
     run.resources("after mixed")
 
 
+def crowd(args, number, clients, seconds, ready):
+    """Closed-loop Q&A clients on one workspace, in a process of their own; a refused client waits 50 ms."""
+    run, rngs = Run(args), [np.random.default_rng([29, n]) for n in range(clients)]
+    space, answered = run.spaces[number], []
+
+    def ask(rng, until):
+        while time.monotonic() < until:
+            took, _ = run.timed(lambda: qa(run, space, rng))
+            if took is None:
+                time.sleep(0.05)
+            else:
+                answered.append(took)
+
+    ready.wait()
+    with ThreadPoolExecutor(clients) as pool:
+        list(pool.map(ask, rngs, [time.monotonic() + seconds] * clients))
+
+
+def noisy(run, seconds=8):
+    """One person in a small workspace while more and more clients search the largest one without a pause."""
+    space, context, out = run.spaces[10], multiprocessing.get_context("fork"), {}
+    names = ("reef_queries_rejected_total", "reef_queries_admitted_total")
+
+    def counters():
+        text = run.http.get("/metrics").text
+        return [int(re.search(rf"^{name} (\d+)", text, re.M)[1]) for name in names]
+
+    with run.exclusive():
+        for loud in (0, 1, 2, 4, 7, 16, 32):
+            before, errors, ready = counters(), run.errors.copy(), context.Barrier(2)
+            beside = context.Process(target=crowd, args=(run.args, 0, loud, seconds, ready))
+            if loud:
+                beside.start()
+                ready.wait()
+                time.sleep(0.5)
+            rng, times, until = np.random.default_rng(31), [], time.monotonic() + seconds - 1
+            while time.monotonic() < until:
+                times.append(run.timed(lambda: qa(run, space, rng))[0])
+                time.sleep(0.02)
+            if loud:
+                beside.join()
+            refused, admitted = (after - old for after, old in zip(counters(), before))
+            own = sum((run.errors - errors).values())
+            out[f"{loud} loud clients"] = {
+                "small_ms": spread(times),
+                "small_refused": own,
+                "loud_per_second": round((admitted - len(times) + own) / seconds, 1),
+                "loud_refused": refused - own,
+            }
+    run.result["noisy"] = out
+
+
 def clean(run):
     """Delete everything the replay made."""
     for item in run.client.namespaces(prefix=run.args.prefix):
@@ -516,9 +569,9 @@ def main():
         "--scale", type=float, default=1.0, help="1.0 is 1,000 workspaces with about 60,000 chunks"
     )
     parser.add_argument("--prefix", default="notion-ws-")
-    parser.add_argument("--phases", default="load,cold,queries,recall,mixed,upkeep,growth,clean")
+    parser.add_argument("--phases", default="load,cold,queries,recall,mixed,noisy,upkeep,growth,clean")
     run = Run(parser.parse_args())
-    steps = {f.__name__: f for f in (load, cold, queries, recall, mixed, upkeep, growth, clean)}
+    steps = {f.__name__: f for f in (load, cold, queries, recall, mixed, noisy, upkeep, growth, clean)}
     for phase in run.args.phases.split(","):
         if phase == "cold" and run.args.restart:
             subprocess.run(run.args.restart, shell=True, check=True, stdout=subprocess.DEVNULL)

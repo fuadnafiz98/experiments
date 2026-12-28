@@ -335,7 +335,7 @@ def test_errors_link_to_the_published_documentation(tmp_path, monkeypatch):
         yield client.post(V2 + "/query", json={}, headers=auth("unknown"))
         with monkeypatch.context() as patch:
 
-            def busy():
+            def busy(*_):
                 raise QueryBusy("busy")
 
             patch.setattr(client.app.state.query_limit, "ticket", busy)

@@ -13,11 +13,11 @@ This file compares Reef with the public turbopuffer documentation, item by item.
 | [Vector search, recall, sharding, testing](#v-rows) | 119 | 87 | 13 | 1 | 18 |
 | [Schema, metadata, namespaces, pinning](#s-rows) | 272 | 225 | 22 | 2 | 23 |
 | [Embedding, reranking, export, branching, backups](#d-rows) | 192 | 115 | 53 | 1 | 23 |
-| [Service: API basics, errors, limits, security, roadmap](#a-rows) | 379 | 247 | 45 | 31 | 56 |
+| [Service: API basics, errors, limits, security, roadmap](#a-rows) | 379 | 248 | 44 | 31 | 56 |
 | [Official SDKs (Python 3.5.0, TypeScript 2.16.0)](#k-rows) | 93 | 78 | 10 | 0 | 5 |
-| **Total** | **1847** | **1435** | **204** | **43** | **165** |
+| **Total** | **1847** | **1436** | **203** | **43** | **165** |
 
-Without the rows that cannot apply, 1435 of 1682 rows are done (85.3 %).
+Without the rows that cannot apply, 1436 of 1682 rows are done (85.4 %).
 
 How to read the status:
 
@@ -363,7 +363,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | Q92 | queries (multi-query) | [query](https://turbopuffer.com/docs/query) | done | ANN + Count -> results with rows and aggregations in request order |
 | Q93 | Up to 16 subqueries | [query](https://turbopuffer.com/docs/query) | done | 16 -> 200; 17 -> 400 |
 | Q94 | Each subquery counts against the concurrency limit | [query](https://turbopuffer.com/docs/query) | done | 8 kNN subqueries -> 200, 9 -> 400 'a kNN query counts twice' |
-| Q95 | Concurrent query limit of the namespace (16, linked limits page) | [query](https://turbopuffer.com/docs/query) | partial | The limit of 16 per namespace matches the page. Reef's own guard for the whole server comes first: 8 queries run at once and others wait, up to 0.8 s. REEF_MAX_CONCURRENT_QUERIES changes it. With slow vector queries 16 clients got 24 of 48 answers as 429, 8 clients got none. |
+| Q95 | Concurrent query limit of the namespace (16, linked limits page) | [query](https://turbopuffer.com/docs/query) | partial | The limit of 16 per namespace matches the page. Reef's own guard for the whole server comes first: 8 queries run at once and others wait, up to 0.8 s; while several namespaces have queries, they share the 8. REEF_MAX_CONCURRENT_QUERIES and REEF_QUERY_SHARE change it. With slow vector queries 16 clients got 24 of 48 answers as 429, 8 clients got none. |
 | Q96 | vector_encoding and consistency only on the root object | [query](https://turbopuffer.com/docs/query) | done | Consistency in a subquery -> 400 'Unsupported query option'; root -> 200 |
 | Q97 | queries excludes other query fields | [query](https://turbopuffer.com/docs/query) | done | Queries + filters -> 400 'Multi-query options belong inside each subquery' |
 | Q98 | rerank_by model reranking, single query | [query](https://turbopuffer.com/docs/query) | partial | Needs a configured reranking endpoint; without one only local/lexical-v1 (word overlap) works |
@@ -1466,7 +1466,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | No. | Feature | Documentation | Status | Difference or evidence |
 | --- | --- | --- | --- | --- |
 | A1 | Authorization: Bearer \<API_KEY> | [api-overview](https://turbopuffer.com/docs/api-overview) | done | The scheme word is case-sensitive: 'bearer \<key>' gets 401 |
-| A2 | Create and expire API keys (dashboard) | [api-overview](https://turbopuffer.com/docs/api-overview) | partial | No API or UI; adding or revoking a key needs a file edit and a restart |
+| A2 | Create and expire API keys (dashboard) | [api-overview](https://turbopuffer.com/docs/api-overview) | partial | No API or UI. An entry added to or removed from the access file counts for new requests after 1 to 3 s, without a restart |
 | A3 | A key has one or more roles | [api-overview](https://turbopuffer.com/docs/api-overview) | done | Access file entry with permissions \[write, read\]: write and query 200, list 403 |
 | A4 | Key without the role returns 403 | [api-overview](https://turbopuffer.com/docs/api-overview) | done | Message text differs |
 | A5 | Role admin calls every endpoint | [api-overview](https://turbopuffer.com/docs/api-overview) | done | All probed calls accepted with the admin key |
@@ -1533,7 +1533,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | A66 | 429 backlog too large for strongly consistent requests | [errors](https://turbopuffer.com/docs/errors) | not applicable | Reef keeps no unindexed backlog |
 | A67 | 429 too many concurrent queries | [errors](https://turbopuffer.com/docs/errors) | done | 40 slow queries at once: 32 x 429, 'Namespace query concurrency limit reached' or 'Server query concurrency limit reached', retry-after 1 |
 | A68 | kNN query takes 2 slots | [errors](https://turbopuffer.com/docs/errors) | done | Multi-query of 9 kNN 400 '... a kNN query counts twice'; 8 kNN 200 |
-| A69 | Full node queues a query up to 800 ms, then 429 | [errors](https://turbopuffer.com/docs/errors) | partial | A second, server-wide cap (8 executing, 16 waiting) also applies and refuses at once when its queue is full |
+| A69 | Full node queues a query up to 800 ms, then 429 | [errors](https://turbopuffer.com/docs/errors) | partial | A second, server-wide cap (8 executing, 16 waiting) also applies and refuses at once when its queue is full. A namespace with fewer queries then takes the place of a waiting query of the one with the most, which gets the 429 |
 | A70 | Multi-query over the slot limit returns 400 | [errors](https://turbopuffer.com/docs/errors) | done | 17 subqueries: 400 'Query requires more than 16 slots' |
 | A71 | Pin the namespace to lift the query limit | [errors](https://turbopuffer.com/docs/errors) | partial | Pinning skips the namespace gate but not the server cap; no added capacity |
 | A72 | 429 too many concurrent writes | [errors](https://turbopuffer.com/docs/errors) | partial | 503 instead of 429, with Retry-After, retry-after-ms and x-should-retry: true; SDKs retry both |
@@ -1576,7 +1576,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | A109 | Max queries (global): unlimited | [limits](https://turbopuffer.com/docs/limits) | partial | No horizontal scaling |
 | A110 | Max queries per namespace 5k+ queries/s | [limits](https://turbopuffer.com/docs/limits) | partial | 198 to 243 trivial queries/s, far below 5,000 |
 | A111 | Max queries in a multi-query request 16 | [limits](https://turbopuffer.com/docs/limits) | done | 16: 200; 17: 400 |
-| A112 | Max concurrent queries per unpinned namespace 16 | [limits](https://turbopuffer.com/docs/limits) | partial | The limit of 16 per namespace matches the page. Reef's own guard for the whole server runs 8 at once by default (REEF_MAX_CONCURRENT_QUERIES), and parallel scans slow each other far more than linearly on 4 cores |
+| A112 | Max concurrent queries per unpinned namespace 16 | [limits](https://turbopuffer.com/docs/limits) | partial | The limit of 16 per namespace matches the page. Reef's own guard for the whole server runs 8 at once by default (REEF_MAX_CONCURRENT_QUERIES). While several namespaces have queries, one gets a quarter of these places unless REEF_QUERY_SHARE=off. Parallel scans slow each other far more than linearly on 4 cores |
 | A113 | Max read replicas unlimited | [limits](https://turbopuffer.com/docs/limits) | partial | Workers in the same process, at most 8 |
 | A114 | Vector search recall@10 90-100% | [limits](https://turbopuffer.com/docs/limits) | done | 1.0 on 100,001 random vectors x 64 with the default settings, also if the column does not fit the memory. See V5 and F106 |
 | A115 | Max attribute value size 8 MiB | [limits](https://turbopuffer.com/docs/limits) | done | 8 MiB string: 200; one byte more: 400 |
@@ -1636,7 +1636,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | A169 | Key cannot be changed after the first upsert | [encryption](https://turbopuffer.com/docs/encryption) | done | Other key_name: 400 |
 | A170 | Queries need no key name | [encryption](https://turbopuffer.com/docs/encryption) | done | Query of the encrypted ns returned the document |
 | A171 | Customer-managed keys do not affect performance | [encryption](https://turbopuffer.com/docs/encryption) | partial | Every query of an encrypted namespace reads all documents. 20,000 documents: a filter took 379 ms instead of 49, ANN 1,614 ms instead of 20. |
-| A172 | Key revocation blocks access | [encryption](https://turbopuffer.com/docs/encryption) | partial | Takes effect only at a restart, because keys are read at startup |
+| A172 | Key revocation blocks access | [encryption](https://turbopuffer.com/docs/encryption) | done | The keys are local, not in a cloud KMS. When a key is taken out of the key file, a running server drops what it held in clear text, and the namespaces of that key answer 503 'Namespace key unavailable' after a few seconds, without a restart; with the key back they work again |
 | A173 | Key rotation: new writes use the latest key version | [encryption](https://turbopuffer.com/docs/encryption) | missing | Rotate by copying into a namespace with a new key name |
 | A174 | Re-encrypt by export and upsert | [encryption](https://turbopuffer.com/docs/encryption) | done | Encrypted documents readable by query, and upsert into another encrypted ns: 200 |
 | A175 | copy_from_namespace with a different encryption key | [encryption](https://turbopuffer.com/docs/encryption) | done | Copy with key-2: metadata key_name key-2 |
@@ -1956,7 +1956,7 @@ All 247 partial and missing rows are here, grouped by cause. The value is the hi
 * **No hosted embedding models** (partial). The documented model names work only after the operator sets up an endpoint. The built-in `local/hash-v1` only compares words. All external models share one address and token. (D55, D94 to D119, S90, V8, T157, Q18 to Q20, Q193, W106, A243, A251, A258, K41)
 * **No hosted reranking models** (partial). Without an endpoint there is only `local/lexical-v1`, which counts shared words. With one, a server can use only one external reranker at a time. (D142, D155 to D161, T156, Q98 to Q99, Q217, A245)
 * **No query and document prompts by default** (partial). Reef sends the text unchanged unless the operator sets templates. Models that treat queries and documents differently can lose quality without a warning. (D127)
-* **Fewer queries at the same time** (partial). The limit of 16 per namespace matches the documentation. Reef also has its own guard for the whole server, which runs 8 at once by default; `REEF_MAX_CONCURRENT_QUERIES` changes it. With slow vector queries, 16 clients got half of their answers as 429. Parallel scans slow each other down a lot. (A112, A69, A71, Q95)
+* **Fewer queries at the same time** (partial). The limit of 16 per namespace matches the documentation. Reef also has its own guard for the whole server, which runs 8 at once by default; `REEF_MAX_CONCURRENT_QUERIES` changes it. Several namespaces with queries share these places. With slow vector queries, 16 clients got half of their answers as 429. Parallel scans slow each other down a lot. (A112, A69, A71, Q95)
 
 ### Medium value
 
@@ -1978,7 +1978,7 @@ All 247 partial and missing rows are here, grouped by cause. The value is the hi
 * **Lower speed and throughput** (partial). There is one process and one writer. A namespace answered about 200 small queries per second. The documentation says more than 5,000. (A97, A110, A96, A98, Q3 to Q4, Q209, W204)
 * **Replicas are workers of one process** (partial). They help vector queries up to the CPU limit. They do not add machines and do not speed up scans. (S246, S184, Q213)
 * **Copy from another region is refused** (partial). Only the name set in `REEF_REGION` is accepted. The backup and the recovery example need different values of it. (D19, D189)
-* **API keys are managed in a file** (partial). There is no page or API for them. A change needs a restart. (A2)
+* **API keys are managed in a file** (partial). There is no page or API for them. The server reads the file again when it changes. (A2)
 * **No MCP server** (missing). The documentation offers it only through the Parallel connector. The same queries work over HTTP. (Q163 to Q167)
 
 ### Low value
@@ -1993,7 +1993,7 @@ All 247 partial and missing rows are here, grouped by cause. The value is the hi
 * **Deeply nested filters** (partial). `And`, `Or` and `Not` stop at 64 levels. (F13)
 * **`$ref_new` inside a list is refused** (partial). The hosted behaviour is not known. (W42)
 * **Copies between servers or organizations** (partial). `source_api_key` accepts only keys of the same server. The export command can move data instead. (W76, V99, D21, A291)
-* **No cloud key service** (missing and partial). Key names point to a local key file. There are no key versions, so old data cannot be read after a key is replaced. A removed key is noticed only after a restart. (W113 to W114, D26, A165, A172 to A173, A376, K11)
+* **No cloud key service** (missing and partial). Key names point to a local key file. There are no key versions, so old data cannot be read after a key is replaced. (W113 to W114, D26, A165, A173, A376, K11)
 * **Names and ids stay readable in an encrypted namespace** (partial). The values are encrypted. Document ids, attribute names and the namespace name are not. (A375)
 * **No TLS in Reef** (missing). A reverse proxy must provide it. (A183)
 * **No audit logs** (missing). Reef does not record which key did what. (A199 to A201, A207 to A208, A211 to A215, A218, A282)

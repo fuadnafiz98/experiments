@@ -466,6 +466,67 @@ Hand-overs in this round. Lane A adds to `store._write_lock` the namespace and k
 
 - One run of `scripts/verify.sh`. One measurement pass: the concurrency phases of the U1 gate again, plus the noisy-neighbour and delete-while-writing probes. Target for L1, to be reported whether met or not: with 8 clients, throughput is no lower than with one client in `telus.py`, `pylon.py` and `fal.py`.
 
+##### Result of the gate
+
+Checks: ruff check and format clean; whole suite 4,779 passed, 2 skipped, 1 failed; `check_refinement` passed; `check_models` 57 of 58; SDK comparison and locked answers passed, 207 of 207 contract cases with a valid load run; compatibility runner 496 cases, 0 not as recorded; differential test 62 of 62 and all modes 12 of 12 with 300 requests for each family and profile. Both failures were in the checks and pass now: a stand-in in `test_reference_parity.py` did not take the namespace that `ticket` gets since U2-B1, and `refine_backup` tried to cut a file that it had already cut to nothing (the state before this round stops the same way with seed 3). No product file changed at the gate. The Node SDK comparison of `scripts/verify.sh` was not run.
+
+Measured before (495360c) and after this round on the same machine with 4 cores, default settings, one BLAS thread. Story scripts ran twice each and both values are given; times in ms.
+
+**The target for L1 is not met.** Eight clients still get about half the answers per second that one client gets:
+
+| Story, scale | 1 client before | 1 client after | 8 clients before | 8 clients after | p99 at 8 before | p99 at 8 after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| TELUS, 0.2 | 191, 206 | 203, 199 | 91, 92 | 96, 93 | 116, 125 | 129, 126 |
+| Pylon, 0.2 | 106, 112 | 98, 105 | 57, 59 | 56, 58 | 228, 222 | 256, 255 |
+| fal, 0.25 | 35.1, 31.9 | 31.1, 31.5 | 15.3, 15.0 | 15.6, 15.3 | 2,846, 2,984 | 3,263, 3,361 |
+| Mem0, 0.2, beside 2 writers | 24.2, 27.7 | 28.1, 28.2 | 25.1, 25.7 | 30.2, 31.1 | 2,434, 2,056 | 777, 867 |
+
+Notion (scale 0.2) has no phase with 8 clients: 1 reader 71, 80 before and 79, 79 after; 4 readers 37, 40 and 40, 39; 16 readers beside 2 writers 23, 25 and 28, 26. In Mem0 the two writers beside 8 clients store 27, 25 memories per second instead of 10, 11.
+
+The fair share lengthens the tail where many small tenants compete: 16 clients in TELUS have p99 647, 573 instead of 429, 418 (p50 126, 130 instead of 166, 168), in Pylon p95 790, 780 instead of 569, 517 (p50 229, 227 instead of 265, 262).
+
+A small workspace beside loud clients on the largest one (`notion.py`, phase `noisy`):
+
+| Loud clients | p50 before | p50 after | p99 before | p99 after | Loud answers/s before | after |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 11.6, 11.4 | 11.8, 11.2 | 18, 22 | 17, 17 | | |
+| 4 | 101, 104 | 38, 36 | 174, 190 | 84, 85 | 14.9, 14.6 | 21.8, 22.1 |
+| 16 | 297, 320 | 38, 39 | 612, 529 | 122, 105 | 14.2, 14.1 | 21.6, 21.8 |
+| 32 | 422, 731; 64, 50 refused | 66, 76; none refused | 1,077, 798 | 214, 293 | 9.8, 9.0 | 13.8, 13.0 |
+
+Deleting a namespace of 100,000 documents (128 dimensions, 882 MB) while another tenant writes one document at a time and searches, three runs:
+
+| | Before | After |
+| --- | ---: | ---: |
+| The delete answers after | 69.8, 71.4, 75.7 s | 0.05, 0.05, 0.06 s |
+| Longest write of the other tenant | 15.0 s in each run | 0.20, 0.75, 0.54 s |
+| Writes answered 503 | 4, 4, 5 | 0, 0, 0 |
+| Longest search of the other tenant | 268, 226, 307 ms | 50, 564, 58 ms |
+| All rows removed after | with the answer | not within the 75 s watched |
+
+**The target of U2-A1, no write waits more than 250 ms, is not met at this size.** A fourth run that watched to the end found all rows removed after 258 s, with a longest write of 0.87 s and a p99 of 215 ms among 4,332 writes; without any other traffic the removal took 227 s. The plan expected seconds to a minute. `reef_write_lock_longest_seconds` names removal steps of up to 0.51 s, against an aim of 25 ms, and small writes that held the lock for up to 0.86 s. The cause was not looked into; a commit that has to copy the write-ahead log into the file is a possible one.
+
+Text, counts and facets on the same 100,000 documents (title of 8 and text of 60 Zipf words), p50 of 20 queries, three runs; the answers of all runs before and after are the same:
+
+| Query | Before | After |
+| --- | ---: | ---: |
+| BM25, no filter | 12.3, 16.3, 13.5 | 12.8, 13.8, 15.6 |
+| Weighted BM25 over title and text | 26.5, 27.7, 24.6 (p99 137 to 151) | 25.5, 28.3, 29.5 (p99 63 to 82) |
+| The same, filter keeps 10 % | 29.7, 29.4, 28.1 | 18.6, 19.8, 28.3 |
+| BM25, filter keeps 10 % | 43.3, 44.0, 44.8 | 11.4, 10.7, 13.2 |
+| BM25, filter keeps 50 % | 183, 189, 196 | 13.0, 12.3, 14.0 |
+| BM25 with rare words, filter keeps 50 % | 147, 144, 142 | 9.6, 8.5, 11.1 |
+| BM25, three very common words, filter keeps 10 % | 59.6, 61.1, 64.2 | 62.3, 59.8, 69.4 |
+| Count under a filter | 3.9, 4.5, 4.6 | 4.0, 4.2, 4.4 |
+| Count under an `Or` of two | 35.3, 39.7, 44.0 | 36.0, 32.6, 36.3 |
+| Facet, every document has the attribute | 12.5, 12.9, 14.0 | 12.2, 12.1, 13.4 |
+| Facet, 70 % lack the attribute | 893, 838, 857 | 8.6, 7.3, 7.8 |
+| Facet under an `Or` of two | 250, 238, 245 | 110, 100, 110 |
+
+For the middling words of this probe weighted BM25 gains only in the tail, not in the p50. In Mem0 (24,000 memories) BM25 with the project filter went from 40, 32 to 11, 11 and the hybrid search with it from 61, 55 to 25, 24.
+
+Not done at the gate: the phase `load_test` of `linear.py`, which the U1 gate had, any story at full scale, and an `Or` of many wide ranges.
+
 ### Round U3: encrypted namespaces, branches, models
 
 This round starts after the owner has answered questions 1 and 2 below.
@@ -586,19 +647,19 @@ If lane C builds the keyed index, it also needs `reef/layout.py` and a part of `
 | U1 | audit | K74 | left as it is: the answer says `sse: false`, because Reef does not encrypt by default. The row is partial, as S194 |
 | U1 | audit | A42, A45, A51, A54, A55, A56, A58, A76 | done; A43 see U1-C2 |
 | U1 | gate | Full test pass; concurrency default decided from the measurement | partly: all checks pass and the rule for the default is not met, so it stays 8; left: `delphi.py`, `readwise.py`, `atlassian.py`, single searches of `linear.py`, two columns in a story script |
-| U2 | A lifecycle | U2-A1 delete in steps | open |
-| U2 | A | U2-A2 group commit | open |
-| U2 | A | U2-A3 startup in one read; reclaim retry | open |
-| U2 | A | U2-A4 writers take turns by namespace | open |
-| U2 | B admission and keys | U2-B1 fair share of query places | open, on or off by default needs answer 5 |
-| U2 | B | U2-B2 key reload and hashed lookup | open |
-| U2 | B | U2-B3 metrics | open |
-| U2 | B | U2-B4 DELETE route uses `store.drop` | open |
-| U2 | C text | U2-C1 weighted BM25 on arrays; plan label | open |
-| U2 | C | U2-C2 BM25 under a broad filter | open |
-| U2 | C | U2-C3 counts and facets | open |
-| U2 | C | U2-C4 filter and decay clauses in a formula | open, optional |
-| U2 | gate | Full test pass; load, noisy-neighbour and delete measurements | open |
+| U2 | A lifecycle | U2-A1 delete in steps | partly: with 100,000 documents nothing gets 503, but the longest write beside the removal took 0.87 s and the removal 227 to 258 s, see the result of the gate. Left: steps of up to 0.5 s where 25 ms are the aim. At scale 0.2: a tenant of 24,000 chunks is deleted in 42 ms (9.6 to 15.9 s before); the longest write of another tenant meanwhile took 178 to 248 ms |
+| U2 | A | U2-A2 group commit | partly: built and checked by `Durability.tla`; single mails from 32 connections 1.18 times and small namespaces 1.26 times the rate before instead of 1.4, 25 mails/s beside four searching clients instead of 80. Left: one processor under the interpreter lock is the limit; merge the schema once for each request, let the holder of the write lock go before searches |
+| U2 | A | U2-A3 startup in one read; reclaim retry | done: 0.02 s at 6,003 namespaces, 0.7 s at 300,001 |
+| U2 | A | U2-A4 writers take turns by namespace | done: longest single save beside an import 2.4 s (13.5 before). A namespace that begins to wait goes behind those that wait already. Batches of the import itself still get 503 after 15 s, 5 of 16 |
+| U2 | B admission and keys | U2-B1 fair share of query places | done, on by default as question 5 recommends (`REEF_QUERY_SHARE`). The share is a quarter of the places, not half, and lasts 1 s after the last query of another namespace: a small workspace beside 16 loud clients needs 31 to 35 ms, with half 90 to 109, without 225 to 265. No query is refused while a place is free. Price: `pylon.py` with 16 clients has p95 0.7 s instead of 0.3 with the share off (p50 160 instead of 260); a share of half does not change that. Queries that call a model provider have no share |
+| U2 | B | U2-B2 key reload and hashed lookup | done. U3-A1 has to drop its cached plain data in `replace_keys` of `reef/api.py` |
+| U2 | B | U2-B3 metrics | done; memory is reported on Linux only |
+| U2 | B | U2-B4 DELETE route uses `store.drop` | done |
+| U2 | C text | U2-C1 weighted BM25 on arrays; plan label | done: weighted Sum 349 to 77 ms, hybrid 377 to 108 |
+| U2 | C | U2-C2 BM25 under a broad filter | done: 231 to 17 ms |
+| U2 | C | U2-C3 counts and facets | done: by label 244 to 4.9 ms, by source under the permission filter 437 to 67. An `Or` of many `And`s of a wide range and a narrow condition can take a third longer than before (247 to 329 ms), because the conditions are counted first |
+| U2 | C | U2-C4 filter and decay clauses in a formula | done: 1,693 to 71 ms and 2,863 to 444. Still scanned: word filters in a clause, `Saturate`, `Attribute`, `SparseKNN`, `Decay` over plain numbers |
+| U2 | gate | Full test pass; load, noisy-neighbour and delete measurements | partly: all checks pass and the measurements are done. Two targets are not met: with 8 clients throughput is about half of that with one (L1), and beside the removal of 100,000 documents a write waits up to 0.87 s instead of 0.25 (U2-A1) |
 | U3 | A encrypted | U3-A1 encrypted namespaces from memory | open, needs answer 2 |
 | U3 | A | U3-A2 probed clusters from memory | open |
 | U3 | B copies and branches | U3-B1 copy and branch in steps; row D5 | open |

@@ -10,15 +10,6 @@ from .config import index_settings
 SELECTIVE = 8
 
 
-def by_value(table):
-    """The hint to read `ordered` or `attrs` by primary key, which has the values in order.
-
-    SQLite sometimes prefers the index by key, for example if IDs are sorted by their length, and
-    then sorts the entries of every attribute.
-    """
-    return f"INDEXED BY sqlite_autoindex_{table}_1"
-
-
 def selective(predicate, documents):
     """Whether to start from the keys of the predicate instead of from the entries it tests."""
     counted = predicate.estimate <= index_settings.filter_budget
@@ -86,7 +77,7 @@ class FilteredReader(ordered.Reader):
         within, operands = ordered._sql(found.conditions)
         condition, params = self.predicate.probe("ordered.key")
         return self.db.execute(
-            f"""SELECT value,key FROM ordered {by_value("ordered")}
+            f"""SELECT value,key FROM ordered {bulk.by_value("ordered")}
                 WHERE name=? AND field=?{within} AND {condition} ORDER BY value {direction}""",
             (self.name, found.field, *operands, *params),
         )
@@ -136,7 +127,7 @@ def first_by_two(source, sorts, needed, uint_ids, predicate=None):
 
     def valued(count):
         where, operands = "entry.name=? AND entry.field=?", (source.name, first)
-        table = f"ordered AS entry {'INDEXED BY ordered_keys' if few else by_value('ordered')}"
+        table = f"ordered AS entry {'INDEXED BY ordered_keys' if few else bulk.by_value('ordered')}"
         return read(table, where, operands, f"entry.value {way},", "entry.key", count)
 
     def absent(count):

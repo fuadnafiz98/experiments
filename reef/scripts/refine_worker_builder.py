@@ -800,7 +800,7 @@ class Stepped(Store):
         super().__init__(path)
 
     @contextmanager
-    def transaction(self, write=False):
+    def transaction(self, write=False, **options):
         thread = threading.current_thread()
         if write and thread is not self.main:
             with self.gate:
@@ -811,7 +811,7 @@ class Stepped(Store):
                     raise Crashed
                 self.permitted = None
                 del self.arrived[thread]
-        with super().transaction(write) as db:
+        with super().transaction(write, **options) as db:
             if write and self.crash == "inside":
                 db.set_progress_handler(self._interrupted, self.instructions)
             yield db
@@ -834,12 +834,12 @@ class Stepped(Store):
                 if (source := Path(f"{self.path}{suffix}")).exists():
                     shutil.copy(source, f"{self.copied}{suffix}")
 
-    def checkpoint_wal(self):
+    def checkpoint_wal(self, *args):
         """Crash here if asked, because this is the first thing after a commit."""
         if self.crash == "after":
             self._copy()
             raise Crashed
-        super().checkpoint_wal()
+        super().checkpoint_wal(*args)
 
     def end(self):
         """Copy the files unless a crash has, and end every waiting thread; return the copy."""
@@ -950,7 +950,8 @@ class Rig:
             pending = {
                 after
                 for one in pending
-                for quiet in ("submit", "take")
+                for quiet in ("submit", "take", "backfill_check")
+                if quiet != "backfill_check" or self.model.valid(one.db)
                 for after in self.model.act(quiet, one)
             } - reached
             reached |= pending

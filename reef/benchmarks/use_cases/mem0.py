@@ -19,6 +19,7 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import numpy as np
 import turbopuffer
@@ -382,6 +383,49 @@ class Run:
         times = [self.probe(c, "user", 1)["p50_ms"] / 1000 for c in self.small[:200]]
         self.result["cold"] = {"big_first_five_ms": first, "small_first_query": summary(times)}
 
+    def keys(self):
+        """One customer's key among all grants of --access-file, then a key that comes and goes there."""
+        path = Path(self.args.access_file)
+        grants = json.loads(path.read_text())
+        owner, new = grants[-1], {"key": f"new-{uuid.uuid4()}", "permissions": ["read", "write"]}
+        space = f"{owner['prefix']}keys" if "prefix" in owner else owner["names"][0]
+        body = {"rank_by": ("id", "asc"), "limit": 1}
+
+        def handle(key):
+            client = turbopuffer.Turbopuffer(api_key=key, base_url=self.args.url, max_retries=0)
+            return client.namespace(space)
+
+        def until(answers):
+            """Seconds until the new key is accepted, or refused, or None after 15 s."""
+            start = time.perf_counter()
+            while time.perf_counter() - start < 15:
+                try:
+                    handle(new["key"]).query(**body)
+                    seen = True
+                except turbopuffer.AuthenticationError:
+                    seen = False
+                if seen == answers:
+                    return round(time.perf_counter() - start, 2)
+                time.sleep(0.05)
+            return None
+
+        def put(entries):
+            path.with_suffix(".new").write_text(json.dumps(entries))
+            path.with_suffix(".new").replace(path)
+
+        handle(owner["key"]).write(upsert_rows=[{"id": 1}])
+        one = handle(owner["key"])
+        times = [self.clock(one.query, **body)[0] for _ in range(300)]
+        put([*grants, new | {"names": [space]}])
+        added = until(True)
+        put(grants)
+        self.result["keys"] = {
+            "grants": len(grants),
+            "search": summary(times),
+            "new_key_works_after_s": added,
+            "removed_key_stops_after_s": until(False),
+        }
+
     def forget(self):
         """Erase one user of the large customer and close half of the small customers."""
         space, users = self.space(self.big), [int(u) for u in np.unique(self.big.user)[-10:]]
@@ -418,6 +462,7 @@ def main():
     parser.add_argument("--prefix", default="mem0")
     parser.add_argument("--searches", type=int, default=60, help="searches per kind")
     parser.add_argument("--phases", default="load,search,edit,mixed,tenants,forget,cleanup")
+    parser.add_argument("--access-file", help="REEF_ACCESS_FILE of the server, for the phase keys")
     args = parser.parse_args()
     run = Run(args)
     try:

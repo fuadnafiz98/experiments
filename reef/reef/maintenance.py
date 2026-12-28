@@ -28,7 +28,7 @@ from tempfile import TemporaryDirectory
 from . import builder, index, ivf, metrics, operations
 from .config import db_path, env_int
 from .store import AUTO_VACUUM_INCREMENTAL
-from .worker import AGAIN, MAINTAIN, RECLAIM, RETRY_SECONDS, Worker, next_size
+from .worker import AGAIN, BUILD, DROP, MAINTAIN, RECLAIM, RETRY_SECONDS, Worker, is_busy, next_size
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +72,12 @@ class Startup:
 
     def __init__(self, store):
         self.store = store
-        jobs = {MAINTAIN: self._maintain, RECLAIM: self._reclaim, builder.BUILD: self._build}
+        jobs = {
+            MAINTAIN: self._maintain,
+            RECLAIM: self._reclaim,
+            BUILD: self._build,
+            DROP: self._drop,
+        }
         self.worker = Worker(store, jobs, self._gauges)
         self._stop = threading.Event()
         self._done = threading.Event()
@@ -101,12 +106,16 @@ class Startup:
             self._thread.start()
 
     def _run(self, stop, done):
-        """Recover pending operations, then backfill indexes.
+        """Go on removing deleted namespaces, recover pending operations, then backfill indexes.
 
         What fails is logged and tried again, after pauses that grow; queries scan meanwhile.
         """
         started, pause = time.monotonic(), RETRY_SECONDS
-        tasks = [lambda: operations.recover(self.store, stop), lambda: index.backfill(self.store, stop)]
+        tasks = [
+            self._resume_drops,
+            lambda: operations.recover(self.store, stop),
+            lambda: index.backfill(self.store, stop),
+        ]
         try:
             while tasks and not stop.is_set():
                 tasks = [task for task in tasks if not self._succeeds(task)]
@@ -155,6 +164,22 @@ class Startup:
     def _build(self, name, stop):
         return builder.run_sets(self.store, name, stop, self.worker.make_way)
 
+    def _resume_drops(self):
+        """Queue the deleted namespaces whose rows an earlier process did not finish removing."""
+        for name in builder.dropped(self.store):
+            self.worker.submit(DROP, name)
+
+    def _drop(self, name, stop):
+        """Remove the rows of a deleted namespace; the space of the last ones is returned after it."""
+
+        def make_way():
+            return self.worker.make_way((MAINTAIN, BUILD))
+
+        ended = builder.finish_drop(self.store, name, stop, make_way)
+        if ended is True:
+            self.worker.submit(RECLAIM)
+        return ended
+
     def _reclaim(self, name, stop):
         """Return the free pages of the whole database; the job names no namespace."""
         ended = None
@@ -176,7 +201,9 @@ DEFAULT_RECLAIM_PAGES = 2048
 MIN_RECLAIM_PAGES = 64
 RECLAIM_PAUSE_SECONDS = 0.01
 RECLAIM_LOCK_TIMEOUT_SECONDS = 1.0
+RECLAIM_ATTEMPTS = 5
 _reclaiming = threading.Lock()
+_retrying = threading.Lock()
 
 
 def reclaim_pages():
@@ -219,12 +246,35 @@ def reclaim_steps(path, pages, turn=nullcontext, stop=None, make_way=None):
 
 
 def reclaim(path, pages=None):
-    """Return free pages like reclaim_steps, but log an error and give up until the next delete."""
+    """Return free pages like reclaim_steps, but log an error and give up until the next delete.
+
+    It tries again after pauses that double while the database is busy, RECLAIM_ATTEMPTS times in all.
+    Only one call waits like that; others leave the pages to it.
+    """
+    pages, pause = pages or reclaim_pages(), RETRY_SECONDS
     try:
-        return reclaim_steps(path, pages or reclaim_pages())
-    except sqlite3.Error:
-        logger.warning("reclaiming free pages of %s stopped", path, exc_info=True)
+        return reclaim_steps(path, pages)
+    except sqlite3.Error as error:
+        if not is_busy(error):
+            logger.warning("reclaiming free pages of %s stopped", path, exc_info=True)
+            return 0
+    if not _retrying.acquire(blocking=False):
         return 0
+    try:
+        for _ in range(RECLAIM_ATTEMPTS - 1):
+            logger.info("reclaiming free pages of %s found the database busy; will retry", path)
+            time.sleep(pause)
+            pause *= 2
+            try:
+                return reclaim_steps(path, pages)
+            except sqlite3.Error as error:
+                if not is_busy(error):
+                    logger.warning("reclaiming free pages of %s stopped", path, exc_info=True)
+                    return 0
+    finally:
+        _retrying.release()
+    logger.warning("reclaiming free pages of %s gave up; the database stayed busy", path)
+    return 0
 
 
 def namespace_counts(db):

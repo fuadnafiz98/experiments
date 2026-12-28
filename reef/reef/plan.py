@@ -18,6 +18,7 @@ PATHS = (
     "group-index",
     "bm25-stream",
     "bm25-filtered",
+    "bm25-combined",
     "vector-exact",
     "vector-probe",
     "sparse-index",
@@ -42,14 +43,15 @@ SWITCHES = {
     "array-ranges": _switch("compares the elements of arrays in the ordered index", *_FILTERED),
     "bm25-filter": _switch("ranks one text query under a filter from its postings", "bm25-filtered"),
     "bm25-filter-composite": _switch(
-        "ranks several text queries together from their postings", "bm25-stream", "bm25-filtered"
+        "ranks several text queries together from their postings",
+        *("bm25-stream", "bm25-filtered", "bm25-combined"),
     ),
     "bm25-formula-stats": _switch(
         "takes the word statistics of a score formula from the index", SCAN, "candidates"
     ),
     "bm25-prefix": _switch(
         "ranks a text query whose last word is a prefix from its postings",
-        *("bm25-stream", "bm25-filtered"),
+        *("bm25-stream", "bm25-filtered", "bm25-combined"),
     ),
     "bulk": _switch("reads index entries as arrays instead of row by row"),
     "computed-page": _switch(
@@ -62,11 +64,11 @@ SWITCHES = {
     "fuzzy-prefilter": _switch("rules strings out before the edit distance is computed"),
     "fuzzy-grams": _switch(
         "finds the strings that a Fuzzy can match by their trigrams",
-        *("candidates", "count-index", "group-index", "bm25-filtered"),
+        *("candidates", "count-index", "group-index", "bm25-filtered", "bm25-combined"),
     ),
     "glob-prefix": _switch(
         "reads only values that begin like a glob pattern",
-        *("candidates", "count-index", "group-index", "bm25-filtered"),
+        *("candidates", "count-index", "group-index", "bm25-filtered", "bm25-combined"),
     ),
     "group-predicate": _switch(
         "counts groups and distinct values in the index", "group-index", "count-index"
@@ -79,11 +81,11 @@ SWITCHES = {
     "normalise": _switch("plans And and Or without superfluous levels"),
     "pattern-grams": _switch(
         "finds the strings that a Regex, Glob or IGlob can match by their trigrams",
-        *("candidates", "count-index", "group-index", "bm25-filtered"),
+        *("candidates", "count-index", "group-index", "bm25-filtered", "bm25-combined"),
     ),
     "per-deepen": _switch(
         "answers limit.per from longer and longer pages",
-        *("ordered-walk", "bm25-stream", "bm25-filtered", "vector-exact"),
+        *("ordered-walk", "bm25-stream", "bm25-filtered", "bm25-combined", "vector-exact"),
     ),
     "pinned-index": _switch("reads pinned namespaces through their index"),
     "rank-clause-candidates": _switch(
@@ -91,7 +93,9 @@ SWITCHES = {
     ),
     "sparse-index": _switch("ranks one sparse vector query from its postings", "sparse-index"),
     "stem-cache": _switch("remembers the stems of words"),
-    "term-budget": _switch("counts only postings that exist towards the limit", "bm25-filtered"),
+    "term-budget": _switch(
+        "counts only postings that exist towards the limit", "bm25-filtered", "bm25-combined"
+    ),
     "text-ranges": _switch("compares strings and UUIDs in the ordered index", *_FILTERED),
     "vector-cache": _switch("keeps scanned vector columns in memory", "vector-exact", "candidates"),
     "vector-membership": _switch(
@@ -126,6 +130,13 @@ class Record(NamedTuple):
 
     path: str
     reason: str | None = None
+
+
+def text_path(part):
+    """The path of a part that text_index ranked from the postings."""
+    if text_index.combines(part["rank_by"]):
+        return "bm25-combined"
+    return "bm25-stream" if part.get("filters") is None else "bm25-filtered"
 
 
 def declined(part, schema):

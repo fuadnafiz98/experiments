@@ -1,7 +1,7 @@
 ---- MODULE Durability ----
 EXTENDS Naturals, Sequences, FiniteSets
 
-CONSTANTS Names, Keys, What, MaxCrashes, MaxFaults, Retries
+CONSTANTS Names, Keys, What, MaxCrashes, MaxFaults, Retries, Together
 
 VARIABLES disk, tx, client, run, recovery, up, crashes, faults, history
 
@@ -25,8 +25,9 @@ Gone == [NoOp EXCEPT !.state = "gone"]
 Resting == [phase |-> "idle", tries |-> 0, seen |-> Waiting]
 At(phase, tries, seen) == [phase |-> phase, tries |-> tries, seen |-> seen]
 
-NoTx == [role |-> "none", of |-> 0, goal |-> "none", db |-> 0, left |-> {}]
-Begun(role, r, goal, db, left) == [role |-> role, of |-> r, goal |-> goal, db |-> db, left |-> left]
+NoTx == [role |-> "none", of |-> 0, goal |-> "none", db |-> 0, left |-> {}, before |-> 0, group |-> <<>>]
+Begun(role, r, goal, db, left) ==
+    [role |-> role, of |-> r, goal |-> goal, db |-> db, left |-> left, before |-> 0, group |-> <<>>]
 Free == up /\ tx = NoTx
 
 Source(t) == IF t \in Copies THEN What[t].source ELSE What[t].name
@@ -58,10 +59,15 @@ Init ==
     /\ faults = 0
     /\ history = <<>>
 
+Shared == {r \in Requests : What[r].kind \in {"put", "clear", "bad"}}
+Member(r, before, group) ==
+    [Begun("client", r, "write", Create(before, What[r].name), What[r].keys)
+        EXCEPT !.before = before, !.group = group]
+Between(before, group) == [Begun("group", 0, "write", before, {}) EXCEPT !.group = group]
+
 RequestTx(r) ==
     LET n == What[r].name IN
-    CASE What[r].kind \in {"put", "clear", "bad"} ->
-            Begun("client", r, "write", Create(disk, n), What[r].keys)
+    CASE r \in Shared -> Member(r, disk, <<>>)
       [] What[r].kind = "drop" ->
             Begun("client", r, "write", Forget(Drop(disk, n), n), {})
       [] OTHER ->
@@ -88,24 +94,45 @@ StoreRow(k) ==
 
 Invalid(r) ==
     \/ What[r].kind = "bad"
-    \/ What[r].kind \in {"recall", "clear", "drop"} /\ ~disk.live[What[r].name]
+    \/ /\ What[r].kind \in {"recall", "clear", "drop"}
+       /\ ~(IF r \in Shared THEN tx.before ELSE disk).live[What[r].name]
+
+Done ==
+    \/ tx.role = "group"
+    \/ /\ tx.role = "client"
+       /\ tx.left = {}
+       /\ ~Invalid(tx.of)
+Members == IF tx.role = "client" THEN Append(tx.group, tx.of) ELSE tx.group
+In(group) == {group[i] : i \in DOMAIN group}
+
+Join(r) ==
+    /\ up
+    /\ Done
+    /\ tx.goal = "write"
+    /\ In(Members) \subseteq Shared
+    /\ Len(Members) < Together
+    /\ r \in Shared
+    /\ client[r] = "new"
+    /\ client' = [client EXCEPT ![r] = "open"]
+    /\ tx' = Member(r, tx.db, Members)
+    /\ UNCHANGED <<disk, run, recovery, up, crashes, faults, history>>
 
 CommitRequest ==
     /\ up
-    /\ tx.role = "client"
-    /\ tx.left = {}
-    /\ ~Invalid(tx.of)
+    /\ Done
     /\ disk' = tx.db
     /\ tx' = NoTx
-    /\ client' = [client EXCEPT ![tx.of] = "committed"]
-    /\ history' = IF tx.of \in Writes THEN Append(history, tx.of) ELSE history
+    /\ client' = [r \in Requests |-> IF r \in In(Members) THEN "committed" ELSE client[r]]
+    /\ history' = history \o SelectSeq(Members, LAMBDA r : r \in Writes)
     /\ UNCHANGED <<run, recovery, up, crashes, faults>>
+
+TakenBack == IF tx.group = <<>> THEN NoTx ELSE Between(tx.before, tx.group)
 
 RefuseRequest ==
     /\ up
     /\ tx.role = "client"
     /\ Invalid(tx.of)
-    /\ tx' = NoTx
+    /\ tx' = TakenBack
     /\ client' = [client EXCEPT ![tx.of] = "refused"]
     /\ UNCHANGED <<disk, run, recovery, up, crashes, faults, history>>
 
@@ -212,6 +239,12 @@ Fault(storage) ==
     /\ faults' = faults + 1
     /\ \/ /\ tx.role = "client"
           /\ client' = [client EXCEPT ![tx.of] = "refused"]
+          /\ tx' = TakenBack
+          /\ run' = run
+       \/ /\ tx.role \in {"client", "group"}
+          /\ tx.group # <<>>
+          /\ client' = [r \in Requests |->
+                IF r = tx.of \/ r \in In(tx.group) THEN "refused" ELSE client[r]]
           /\ tx' = NoTx
           /\ run' = run
        \/ /\ tx.role \in Workers
@@ -251,7 +284,7 @@ Restart ==
     /\ UNCHANGED <<disk, tx, client, run, crashes, faults, history>>
 
 Next ==
-    \/ \E r \in Requests : OpenRequest(r) \/ Respond(r)
+    \/ \E r \in Requests : OpenRequest(r) \/ Join(r) \/ Respond(r)
     \/ \E k \in Keys : StoreRow(k)
     \/ CommitRequest \/ RefuseRequest
     \/ ListPending
@@ -302,7 +335,11 @@ TypeOK ==
     /\ \A w \in Workers, t \in Requests :
         run[w][t].phase \in Active \cup {"idle", "listed"}
     /\ recovery \in {"off", "listing", "working"}
-    /\ tx.role \in {"none", "client"} \cup Workers
+    /\ tx.role \in {"none", "client", "group"} \cup Workers
+    /\ Len(tx.group) <= Together
+
+NothingIsAnsweredBeforeTheCommit ==
+    \A r \in In(tx.group) \cup (IF tx.role = "client" THEN {tx.of} ELSE {}) : client[r] = "open"
 
 OnlyWholeWritesAreStored == Stored = Replay(history)
 
@@ -358,6 +395,8 @@ Recall(n) == [kind |-> "recall", name |-> n, keys |-> {}, source |-> n]
 Mixed == <<Put("a", {1, 2}), Remove("a"), Copy("b", "a"), Recall("a")>>
 Rivals == <<Put("a", {1, 2}), Copy("b", "a"), Copy("b", "a"), Bad("b", {1, 2})>>
 Emptied == <<Put("a", {1, 2}), Clear("a", {1, 2}), Recall("a"), Copy("a", "b"), Put("b", {1})>>
+Grouped == <<Put("a", {1, 2}), Clear("a", {1}), Bad("a", {2}), Put("b", {1}), Remove("a")>>
+Joined == <<Put("a", {1, 2}), Clear("a", {1}), Bad("a", {2}), Put("b", {1})>>
 Short == <<Put("a", {1, 2}), Copy("b", "a"), Recall("a")>>
 Pair == <<Put("a", {1}), Copy("b", "a")>>
 ====

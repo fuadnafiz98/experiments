@@ -833,7 +833,7 @@ def test_bm25_fallback_preserves_query_semantics(tmp_path, monkeypatch):
         {"rank_by": exact, "filters": ["And", [["tags", "Gt", ["sea", None]], ["id", "Eq", 17]]]},
         {"rank_by": ["Product", "BM25", "coral"]},
     ]
-    paged = [queries[0], queries[1], queries[4]]
+    paged = [queries[0], queries[1], queries[3], queries[4]]
     with store.transaction() as db:
         info = store.info(db, "docs")
         for spec in queries:

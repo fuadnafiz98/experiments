@@ -134,11 +134,11 @@ def test_the_wait_at_the_gate_is_not_taken_from_the_wait_for_an_executing_slot()
 
     def query(weight):
         deadline = time.monotonic() + gate.timeout
-        with gate.admit("ns", weight=weight), limit.execute(deadline):
+        with limit.ticket(), gate.admit("ns", weight=weight), limit.execute(deadline):
             return "answered"
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        with gate.admit("ns"), limit.execute(time.monotonic()):
+        with limit.ticket(), gate.admit("ns"), limit.execute(time.monotonic()):
             large = pool.submit(query, 16)
             time.sleep(0.1)
             small = pool.submit(query, 1)
@@ -176,7 +176,7 @@ def test_a_refused_query_tells_the_client_when_to_come_back(tmp_path, monkeypatc
 
 def test_v2_legacy_and_async_recall_share_query_admission(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "QueryGate", lambda: QueryGate(timeout=0))
-    monkeypatch.setenv("REEF_MAX_CONCURRENT_QUERIES", "32")
+    monkeypatch.setenv("REEF_MAX_CONCURRENT_QUERIES", "64")
     filled = Barrier(9)
     release = Event()
     original = api.run_search

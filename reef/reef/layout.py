@@ -20,9 +20,9 @@ class KeyUnavailable(Exception):
     """A namespace's encryption key is missing or wrong (HTTP 503)."""
 
 
-def load_keys():
-    """AES-GCM ciphers by key name from REEF_KEYS_FILE, or {} when unset."""
-    path = os.getenv("REEF_KEYS_FILE")
+def load_keys(path=None):
+    """AES-GCM ciphers by key name from the file at `path` or in REEF_KEYS_FILE, or {} without a file."""
+    path = path or os.getenv("REEF_KEYS_FILE")
     if not path:
         return {}
     values = json.loads(Path(path).read_text())
@@ -35,6 +35,16 @@ def load_keys():
             raise ValueError("Expected a 32-byte encryption key")
         keys[name] = AESGCM(raw)
     return keys
+
+
+def any_lost(before, after):
+    """Whether a key of one set of ciphers is missing in another or has another value there."""
+    nonce = os.urandom(NONCE_BYTES)
+    return any(
+        name not in after
+        or after[name].encrypt(nonce, b"", KEY_CHECK_AAD) != cipher.encrypt(nonce, b"", KEY_CHECK_AAD)
+        for name, cipher in before.items()
+    )
 
 
 def shard(key, count):

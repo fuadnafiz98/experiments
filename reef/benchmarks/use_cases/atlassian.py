@@ -552,7 +552,10 @@ class Bench:
             return {"copy": made, "write": changed, "searches": self.sample(name, 5, name)}
 
     def offboard(self):
-        """Delete tenants, the largest last, while other tenants are searched."""
+        """Delete tenants, the largest last, while other tenants are searched and written to.
+
+        The writes go on until the background work of the server is done, which removes the rows.
+        """
         result, times = {"before": self.metrics()}, []
         with self.alone():
             for name in dict.fromkeys(self.pick(100, 4)):
@@ -565,6 +568,7 @@ class Bench:
                 search = pool.submit(self.crowd, lambda _: MID, 1, 20, "semantic_acl")
                 write = pool.submit(self.writer, stop)
                 result["large"] = self.attempt(lambda: patient.namespace(BIG).delete_all().status)
+                result["removed_after_s"] = self.settle()
                 stop.set()
                 result |= {
                     "searches_meanwhile": search.result(),

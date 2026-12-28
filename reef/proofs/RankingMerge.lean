@@ -380,6 +380,44 @@ theorem topk_best {le : α → α → Bool} (lin : Linear le) (k : Nat) (xs : Li
   rw [← List.take_append_drop k (sort le xs), mem_append] at m
   exact cut_ascending k _ (sort_ascending lin xs) a inside b (m.resolve_left outside)
 
+theorem filter_ascending {le : α → α → Bool} (p : α → Bool) (xs : List α) (h : Ascending le xs) :
+    Ascending le (xs.filter p) := by
+  induction xs with
+  | nil => trivial
+  | cons x xs ih =>
+    cases c : p x <;> simp only [List.filter, c]
+    · exact ih h.2
+    · exact ⟨fun y m => h.1 y (List.mem_filter.mp m).1, ih h.2⟩
+
+/-- Testing the documents in rank order gives the ranking of those that pass. -/
+theorem sort_filter {le : α → α → Bool} (lin : Linear le) (p : α → Bool) (xs : List α)
+    (tieless : Tieless le xs) : sort le (xs.filter p) = (sort le xs).filter p := by
+  have fewer : Tieless le (xs.filter p) := tieless_mono tieless fun z m => (List.mem_filter.mp m).1
+  have perm := (sort_perm le xs).filter p
+  rw [sort_invariant lin perm fewer]
+  exact sort_sorted _ (filter_ascending p _ (sort_ascending lin xs))
+    (tieless_mono fewer fun z m => (perm.mem z).mpr m)
+
+theorem filter_take (p : α → Bool) (k : Nat) (xs : List α) (h : ∀ z ∈ xs.take k, p z = true) :
+    (xs.filter p).take k = xs.take k := by
+  induction xs generalizing k with
+  | nil => simp
+  | cons x xs ih =>
+    cases k with
+    | zero => simp
+    | succ k =>
+      have first : p x = true := h x (by simp [take_cons])
+      simp only [List.filter, first, take_cons]
+      rw [ih k fun z m => h z (by rw [take_cons]; exact List.mem_cons_of_mem _ m)]
+
+/-- Ranking only some documents gives the same page if the page is among them. -/
+theorem topk_superset {le : α → α → Bool} (lin : Linear le) (k : Nat) (p : α → Bool) (xs : List α)
+    (tieless : Tieless le xs) (kept : ∀ z ∈ topk le k xs, p z = true) :
+    topk le k (xs.filter p) = topk le k xs := by
+  unfold topk
+  rw [sort_filter lin p xs tieless]
+  exact filter_take p k _ kept
+
 /-- A shard may keep only its own first `k`. -/
 theorem topk_append_right {le : α → α → Bool} (lin : Linear le) (k : Nat) (xs ys : List α)
     (tieless : Tieless le ys) : topk le k (xs ++ topk le k ys) = topk le k (xs ++ ys) := by
@@ -788,6 +826,55 @@ theorem batches_rank (k : Nat) (batches : List (List Entry)) (once : Once (union
   rw [running_topk before_linear k _ (by rw [e]; exact before_tieless (once_filter scoring once)), e]
   rfl
 
+/-- A formula of `rank_by` over the scores of its parts. -/
+inductive Formula where
+  | part (number : Nat)
+  | sum (a b : Formula)
+  | max (a b : Formula)
+  | scaled (weight : Score) (a : Formula)
+
+/-- The score of a document from those of the parts; a part that lacks the document scores zero. -/
+def Formula.value (scores : List Score) : Formula → Score
+  | part n => scores.getD n Score.zero
+  | sum a b => (a.value scores).add (b.value scores)
+  | max a b => if (a.value scores).le (b.value scores) then b.value scores else a.value scores
+  | scaled w a => ⟨w.num * (a.value scores).num, w.den * (a.value scores).den,
+      Nat.mul_pos w.pos (a.value scores).pos⟩
+
+/-- The scores of one document in every part. -/
+structure Scored where
+  parts : List Score
+  id : Nat
+
+def combined (f : Formula) (rows : List Scored) : List Entry :=
+  rows.map fun row => ⟨f.value row.parts, row.id⟩
+
+/-- `text_index._page_candidates`: the documents that score at least as much as one of the first
+`k`, so all that tie with the last of them. -/
+def candidates (k : Nat) (rows : List Entry) : List Entry :=
+  rows.filter fun e => (topk before k rows).any fun t => decide (t.score.le e.score)
+
+theorem candidates_topk (k : Nat) (rows : List Entry) (once : Once rows) :
+    topk before k (candidates k rows) = topk before k rows := by
+  refine topk_superset before_linear k _ rows (before_tieless once) fun z m => ?_
+  exact List.any_eq_true.mpr ⟨z, m, decide_eq_true (Int.le_refl _)⟩
+
+/-- Sorting the candidates alone gives the start of what `rank` returns, whatever the formula. -/
+theorem formula_page (f : Formula) (k : Nat) (rows : List Scored) (once : Once (combined f rows)) :
+    topk before k (candidates k ((combined f rows).filter scoring)) = (rank (combined f rows)).take k :=
+  candidates_topk k _ (once_filter scoring once)
+
+/-- The documents of a ranking that pass a filter are the ranking of the documents that pass it. -/
+theorem rank_filter (p : Entry → Bool) (rows : List Entry) (once : Once rows) :
+    rank (rows.filter p) = (rank rows).filter p := by
+  unfold rank
+  rw [← sort_filter before_linear p _ (before_tieless (once_filter scoring once))]
+  congr 1
+  induction rows with
+  | nil => rfl
+  | cons e es ih =>
+    cases a : p e <;> cases b : scoring e <;> simp [List.filter, a, b, ih once.2]
+
 /-- One ranked subquery: its weight and the IDs of its rows, best first. -/
 structure Leg where
   weight : Score
@@ -1097,6 +1184,7 @@ theorem page_topk (offset limit constant : Nat) (legs : List Leg) :
     | cons x xs => rw [Nat.succ_add]; exact ih xs
 
 instance : Inhabited Score := ⟨Score.zero⟩
+instance : Inhabited Formula := ⟨.part 0⟩
 instance : Inhabited Leg := ⟨⟨Score.zero, []⟩⟩
 
 def parseScore (text : String) : Score :=
@@ -1117,6 +1205,20 @@ def parseLeg (text : String) : Leg :=
   | [w, ids] => ⟨parseScore w, ((ids.splitOn " ").filter (· ≠ "")).map String.toNat!⟩
   | _ => panic! text
 
+/-- A formula in prefix notation: `+ a b`, `^ a b` for the maximum, `* weight a`, or a part. -/
+partial def parseFormula : List String → Formula × List String
+  | "+" :: rest => let (a, rest) := parseFormula rest; let (b, rest) := parseFormula rest; (.sum a b, rest)
+  | "^" :: rest => let (a, rest) := parseFormula rest; let (b, rest) := parseFormula rest; (.max a b, rest)
+  | "*" :: w :: rest => let (a, rest) := parseFormula rest; (.scaled (parseScore w) a, rest)
+  | n :: rest => (.part n.toNat!, rest)
+  | [] => panic! "a formula ends too early"
+
+def parseScored (text : String) : List Scored :=
+  (text.splitOn " ").filterMap fun word =>
+    match word.splitOn ":" with
+    | [scores, id] => some ⟨(scores.splitOn ",").map parseScore, id.toNat!⟩
+    | _ => none
+
 def render (rows : List Entry) : String :=
   " ".intercalate (rows.map fun e =>
     let g := Nat.gcd e.score.num.natAbs e.score.den
@@ -1125,6 +1227,12 @@ def render (rows : List Entry) : String :=
 def answer (line : String) : String :=
   match line.splitOn "|" with
   | ["rank", k, rows] => render ((rank (parseEntries rows)).take k.toNat!)
+  | ["formula", k, formula, accepted, rows] =>
+    let rows := combined (parseFormula (formula.splitOn " ")).1 (parseScored rows)
+    let ids := ((accepted.splitOn " ").filter (· ≠ "")).map String.toNat!
+    let passes (e : Entry) := ids.contains e.id
+    let page := render (topk before k.toNat! (candidates k.toNat! ((rows.filter passes).filter scoring)))
+    if page == render (((rank rows).filter passes).take k.toNat!) then page else panic! line
   | ["near", k, rows] => render (topk nearer k.toNat! (parseEntries rows))
   | ["heap", k, rows] => render (bm25Page k.toNat! (parseEntries rows))
   | ["merge", k, batches] =>

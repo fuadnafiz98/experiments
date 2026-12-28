@@ -183,11 +183,16 @@ def test_union_matches_the_merge_and_the_scan(client, monkeypatch, id_kind):
     pages += [{"limit": 10, "offset": 230}, {"limit": 1000}, {"limit": 10, "offset": 5000}]
     queries = ["coral pearl", "coral kelp reef", "reef coral reef absent", "sand coral pearl kelp reef"]
     filters = [None, ["group", "Eq", 1]]
+    chosen = text_index._postings_first
     for query, page, condition in itertools.product(queries, pages, filters):
         body = {"rank_by": ["text", "BM25", query], **page}
         if condition:
             body["filters"] = condition
+        monkeypatch.setattr(text_index, "_postings_first", chosen)
         scan = answer(client, monkeypatch, body, None)
+        natural = client.post("/v2/namespaces/docs/query", json=body).json()
+        assert natural["rows"] == scan["rows"], body
+        monkeypatch.setattr(text_index, "_postings_first", lambda *args: None)
         merged = answer(client, monkeypatch, body, "_merged_winners", cap=0)
         assert merged["rows"] == scan["rows"], body
         for batch in (3, 50, 500):
@@ -198,6 +203,9 @@ def test_filtered_single_term_uses_the_union(client, monkeypatch):
     load(client, "uint")
     body = {"rank_by": ["text", "BM25", "coral"], "filters": ["group", "Eq", 0], "limit": 12}
     scan = answer(client, monkeypatch, body, None)
+    natural = client.post("/v2/namespaces/docs/query", json=body).json()
+    assert natural["rows"] == scan["rows"]
+    monkeypatch.setattr(text_index, "_postings_first", lambda *args: None)
     merged = answer(client, monkeypatch, body, "_merged_winners", cap=0)
     assert answer(client, monkeypatch, body, "_union_winners") == merged
     assert merged["rows"] == scan["rows"]

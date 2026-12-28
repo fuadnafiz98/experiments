@@ -18,11 +18,11 @@ def busy_store(path, failures):
     real = store.transaction
     calls = {"left": failures}
 
-    def transaction(write=False):
+    def transaction(write=False, **options):
         if write and calls["left"]:
             calls["left"] -= 1
             raise sqlite3.OperationalError("database is locked")
-        return real(write)
+        return real(write, **options)
 
     store.transaction = transaction
     return store, real

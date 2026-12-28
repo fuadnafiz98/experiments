@@ -5,11 +5,14 @@ refuses a request above them. MAX_COLUMNS stays below the 64 tables that SQLite 
 filter can be one.
 """
 
+import json
+
 from . import attributes, bulk, ordered
 from .attributes import Postings
 from .config import index_settings
 from .deadline import check
-from .walk import by_value, selective
+from .predicate import compile
+from .walk import selective
 
 MAX_GROUPS = 10_000
 MAX_MEMBERSHIPS = 10_000_000
@@ -63,6 +66,97 @@ def _requested(source, part, schema):
     return groups, distinct
 
 
+def cut_keys(source, column, cap, members=None):
+    """Keys of the documents with an entry that is only the beginning of a long text, or None if above cap.
+
+    This is for a string in the ordered index, where every value has an entry. So a document
+    without any has no value. `members` are those of an exact Predicate that the documents match.
+    """
+    rows, params = members or (None, [])
+    among = f" AND +cut.key IN ({rows})" if rows else ""
+    entries = f"""{column.table} AS cut {bulk.by_value(column.table)} WHERE cut.name=? AND cut.field=?
+        AND length(CAST(cut.value AS BLOB))>{attributes.MAX_POSTING_BYTES}{among}"""
+    sql = f"SELECT cut.key AS key FROM {entries} LIMIT ?"
+    (found,) = bulk.columns(source.db, sql, (source.name, column.field, *params, cap + 1), ["key"])
+    return found if len(found) <= cap else None
+
+
+def scan_is_less_work(source, expr, schema, walked_per_read):
+    """Whether reading the entries of every condition of a valid Or takes longer than a scan.
+
+    A scan reads each document in the time of `walked_per_read` entries. It tests one that matches
+    nothing for every condition, and one that matches for few, as the conditions have to overlap
+    much to have so many entries. A condition with the most matches tells how many match at least.
+    The answer is no if one condition cannot be read by entries, because then none is.
+    """
+    conditions, documents = _conditions(source, expr), source.count
+    if _overlapping(conditions) <= walked_per_read:
+        return False
+    entries = widest = 0
+    for condition, decides in conditions:
+        if (found := _entries_of(source, condition, schema)) is None:
+            return False
+        entries += found
+        if decides:
+            widest = max(widest, min(found, documents))
+        if entries > documents * walked_per_read + (documents - widest) * len(conditions):
+            return True
+    return False
+
+
+def _conditions(source, expr):
+    """[(Span or other condition, whether it decides)] of a normalised filter, in the order of reading.
+
+    A condition decides if each document that it matches needs no other test in its Or. The
+    comparisons of one attribute in an And are one Span, as the index reads them.
+    """
+    found, pending = [], [(expr, True)]
+    while pending:
+        node, decides = pending.pop()
+        if len(node) != 2:
+            found.append((node, decides))
+        elif node[0] == "Not":
+            pending.append((node[1], False))
+        else:
+            spans, children = source.ranges.spans(node[1]) if node[0] == "And" else ((), node[1])
+            if node[0] == "And" and node is not expr and len(spans) + len(children) > 1:
+                decides = False
+            found += [(span, decides) for span in spans]
+            pending += [(child, decides) for child in reversed(children)]
+    return found
+
+
+def _overlapping(conditions):
+    """How many conditions can match one document at most: those for different values of one cannot."""
+    values, others = {}, 0
+    for condition, _ in conditions:
+        if isinstance(condition, ordered.Span) or condition[1] not in ("Eq", "In"):
+            others += 1
+            continue
+        field, op, value = condition
+        for one in set(map(json.dumps, value if op == "In" else [value])):
+            counted = values.setdefault(field, {})
+            counted[one] = counted.get(one, 0) + 1
+    return others + sum(max(counted.values(), default=0) for counted in values.values())
+
+
+def _entries_of(source, condition, schema):
+    """How many index entries have the keys of a condition, or None if it is not read by entries."""
+    one = isinstance(condition, ordered.Span)
+    if (span := condition if one else source.ranges.single(condition)) is not None:
+        table, operands, column = source.ranges._entries(span.field)
+        where, values = ordered._sql(span.conditions, column)
+        rows, params = f"SELECT 1 FROM {table}{where}", (*operands, *values)
+    elif condition[1] in ("Eq", "In", "Contains", "ContainsAny"):
+        if (found := compile(source, condition, schema)) is None or found.residual is not None:
+            return None
+        rows, params = found.members()
+    else:
+        return None
+    check()
+    return source.db.execute(f"SELECT count(*) FROM ({rows})", params).fetchone()[0]
+
+
 class _Statements:
     """Statements over the entries of the documents that a predicate, or None, selects."""
 
@@ -86,7 +180,7 @@ class _Statements:
             table, before = f"({rows}) AS matching CROSS JOIN ", [*params]
             tested, where = f" INDEXED BY {column.table}_keys", f"{where} AND v0.key=matching.key"
         else:
-            table, before, tested = "", [], f" {by_value(column.table)}"
+            table, before, tested = "", [], f" {bulk.by_value(column.table)}"
             if rows is not None:
                 where, operands = f"{where} AND +v0.key IN ({rows})", [*operands, *params]
         for join, alias, other in joins:
@@ -122,9 +216,10 @@ class _Statements:
 def grouped(source, part, schema, predicate):
     """({group: {label: count}}, keys of other documents to count), or None to read documents.
 
-    A part without groups has the one group (). The documents to count lack an entry for a grouped
-    attribute, because their value is null or not in the index. They are in none of the counted
-    groups, except in (), for which add_unposted() completes the counts.
+    A part without groups has the one group (). The documents to count lack a whole entry for a
+    grouped attribute, because their value is null or too long. They are in none of the counted
+    groups, except in (), for which add_unposted() completes the counts. The nulls of a single
+    attribute are counted as the difference to all documents.
     """
     if (requested := _requested(source, part, schema)) is None:
         return None
@@ -198,12 +293,25 @@ def _count_groups(statements, part, groups, distinct, cap):
     missing = statements.documents - sum(documents)
     if not arrays and not missing:
         return counts, []
-    if len(groups) == 1 and not arrays and not distinct and not groups[0].partial:
-        return counts | {(None,): dict.fromkeys(part["aggregate_by"], missing)}, []
+    if len(groups) == 1 and not arrays and not distinct:
+        cut = _with_cut_values(statements, groups[0], cap)
+        if cut is not None and missing > len(cut):
+            counts[(None,)] = dict.fromkeys(part["aggregate_by"], missing - len(cut))
+        if cut is not None:
+            return counts, cut
     if not arrays and missing > cap:
         return None
     keys = statements.lacking(groups, cap)
     return None if keys is None else (counts, keys)
+
+
+def _with_cut_values(statements, column, cap):
+    """Keys of the documents with a value but no whole entry, or None if only documents can tell."""
+    if not column.partial:
+        return []
+    if column.table != "ordered":
+        return None
+    return cut_keys(statements.source, column, cap, statements.members)
 
 
 def values(source, field, kind):

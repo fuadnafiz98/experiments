@@ -121,6 +121,8 @@ class Tx(NamedTuple):
     goal: str
     db: Disk | int
     left: frozenset
+    before: Disk | int = 0
+    group: tuple = ()
 
 
 class State(NamedTuple):
@@ -137,6 +139,7 @@ class State(NamedTuple):
     history: tuple
 
 
+SHARED = "put", "clear", "bad"
 NO_TX = Tx("none", 0, "none", 0, frozenset())
 
 
@@ -148,9 +151,9 @@ def replaced(values, position, value):
 class Model:
     """The operators and actions of the specification, by their names there."""
 
-    def __init__(self, what, crashes=UNLIMITED, faults=UNLIMITED, retries=4, keys=len(KEYS)):
+    def __init__(self, what, crashes=UNLIMITED, faults=UNLIMITED, retries=4, together=1, keys=len(KEYS)):
         self.what, self.max_crashes, self.max_faults = tuple(what), crashes, faults
-        self.retries = retries
+        self.retries, self.together = retries, together
         self.no_rows = (0,) * keys
         self.waiting = Result(0, self.no_rows)
         self.no_op = Op("none", False, (0, 0), self.waiting)
@@ -227,8 +230,8 @@ class Model:
         if not self.free(state) or state.client[r - 1] != "new":
             return
         one, n, disk = self.asked(r), self.place(r), state.disk
-        if one.kind in ("put", "clear", "bad"):
-            tx = Tx("client", r, "write", self.create(disk, n), frozenset(one.keys))
+        if one.kind in SHARED:
+            tx = self.member(r, disk, ())
         elif one.kind == "drop":
             tx = Tx("client", r, "write", self.forget(self.drop(disk, n), n), frozenset())
         else:
@@ -236,6 +239,31 @@ class Model:
             db = disk._replace(ops=replaced(disk.ops, r - 1, op))
             tx = Tx("client", r, "enqueue", db, frozenset())
         yield self.answered(state, r, "open")._replace(tx=tx)
+
+    def member(self, r, before, group):
+        db = self.create(before, self.place(r))
+        return Tx("client", r, "write", db, frozenset(self.asked(r).keys), before, group)
+
+    def members(self, state):
+        """Return the requests that a commit would store now, or None if it is not possible now."""
+        tx = state.tx
+        if not state.up or tx.role not in ("client", "group"):
+            return None
+        if tx.role == "group":
+            return tx.group
+        return None if tx.left or self.invalid(state, tx.of) else (*tx.group, tx.of)
+
+    def join(self, state, r):
+        members = self.members(state)
+        if members is None or state.tx.goal != "write" or state.client[r - 1] != "new":
+            return
+        if len(members) >= self.together or any(self.asked(m).kind not in SHARED for m in (*members, r)):
+            return
+        yield self.answered(state, r, "open")._replace(tx=self.member(r, state.tx.db, members))
+
+    @staticmethod
+    def taken_back(tx):
+        return Tx("group", 0, "write", tx.before, frozenset(), 0, tx.group) if tx.group else NO_TX
 
     def store_row(self, state, k):
         tx = state.tx
@@ -251,19 +279,22 @@ class Model:
     def invalid(self, state, r):
         one = self.asked(r)
         needs_namespace = one.kind in ("recall", "clear", "drop")
-        return one.kind == "bad" or needs_namespace and not state.disk.live[self.place(r)]
+        db = state.tx.before if one.kind in SHARED else state.disk
+        return one.kind == "bad" or needs_namespace and not db.live[self.place(r)]
 
     def commit_request(self, state):
-        tx = state.tx
-        if not state.up or tx.role != "client" or tx.left or self.invalid(state, tx.of):
+        members = self.members(state)
+        if members is None:
             return
-        history = state.history if tx.of in self.tokens else (*state.history, tx.of)
-        state = state._replace(disk=tx.db, tx=NO_TX, history=history)
-        yield self.answered(state, tx.of, "committed")
+        history = (*state.history, *(r for r in members if r not in self.tokens))
+        state = state._replace(disk=state.tx.db, tx=NO_TX, history=history)
+        for r in members:
+            state = self.answered(state, r, "committed")
+        yield state
 
     def refuse_request(self, state):
         if state.up and state.tx.role == "client" and self.invalid(state, state.tx.of):
-            yield self.answered(state, state.tx.of, "refused")._replace(tx=NO_TX)
+            yield self.answered(state, state.tx.of, "refused")._replace(tx=self.taken_back(state.tx))
 
     def respond(self, state, r):
         if not state.up or state.client[r - 1] != "committed":
@@ -374,7 +405,12 @@ class Model:
             return
         tx, state = state.tx, state._replace(faults=state.faults + 1)
         if tx.role == "client":
-            yield self.answered(state, tx.of, "refused")._replace(tx=NO_TX)
+            yield self.answered(state, tx.of, "refused")._replace(tx=self.taken_back(tx))
+        if tx.role in ("client", "group") and tx.group:
+            failed = state._replace(tx=NO_TX)
+            for r in {*tx.group, tx.of} - {0}:
+                failed = self.answered(failed, r, "refused")
+            yield failed
         elif tx.role in WORKERS and (storage or tx.goal != "mark"):
             yield self.after_fault(state, tx.role, tx.of, storage)._replace(tx=NO_TX)
         for w in WORKERS:
@@ -409,7 +445,7 @@ class Model:
         """Return every state that `Next` allows after this one."""
         found = set()
         for r in self.requests:
-            found.update(self.open_request(state, r))
+            found.update(self.open_request(state, r), self.join(state, r))
             found.update(self.respond(state, r))
         found.update(*(self.store_row(state, k) for k in range(1, len(self.no_rows) + 1)))
         found.update(self.commit_request(state), self.refuse_request(state))
@@ -482,7 +518,8 @@ def state_of(label):
         tuple(Phase(one["phase"], one["tries"], Result(**one["seen"])) for one in found["run"][w])
         for w in WORKERS
     )
-    tx = Tx(**{**found["tx"], "db": disk(found["tx"]["db"])})
+    copies = {field: disk(found["tx"][field]) for field in ("db", "before")}
+    tx = Tx(**{**found["tx"], **copies})
     return State(**{**found, "disk": disk(found["disk"]), "tx": tx, "run": run})
 
 
@@ -495,7 +532,7 @@ def configuration(what, limits):
     )
     module = f"---- MODULE Export ----\nEXTENDS {SPECIFICATION}\nScenario == <<{shown}>>\n====\n"
     names = ", ".join(f'"{name}"' for name in NAMES)
-    crashes, faults, retries = limits
+    crashes, faults, retries, together = limits
     lines = (
         "SPECIFICATION Spec",
         "CONSTANTS",
@@ -505,6 +542,7 @@ def configuration(what, limits):
         f"MaxCrashes = {crashes}",
         f"MaxFaults = {faults}",
         f"Retries = {retries}",
+        f"Together = {together}",
         "CHECK_DEADLOCK FALSE",
     )
     return module, "\n".join(lines) + "\n"
@@ -561,10 +599,12 @@ def check_transcription(what, limits):
 
 
 SMALL = (
-    ((put("a", (1, 2)), copy("b", "a")), (1, 1, 1)),
-    ((put("a", (1,)), recall("a"), drop("a")), (1, 1, 0)),
-    ((bad("b", (1,)), copy("b", "a"), copy("b", "b")), (1, 0, 0)),
-    ((put("a", (1,)), clear("a", (1, 2)), recall("a"), copy("a", "a")), (0, 0, 0)),
+    ((put("a", (1, 2)), copy("b", "a")), (1, 1, 1, 1)),
+    ((put("a", (1,)), recall("a"), drop("a")), (1, 1, 0, 1)),
+    ((bad("b", (1,)), copy("b", "a"), copy("b", "b")), (1, 0, 0, 2)),
+    ((put("a", (1,)), clear("a", (1, 2)), recall("a"), copy("a", "a")), (0, 0, 0, 1)),
+    ((put("a", (1, 2)), clear("a", (1,)), bad("a", (2,)), put("b", (1,))), (1, 1, 0, 3)),
+    ((put("a", (1,)), clear("a", (1,)), drop("a")), (1, 1, 0, 2)),
 )
 
 

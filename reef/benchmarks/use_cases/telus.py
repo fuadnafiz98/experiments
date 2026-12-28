@@ -379,6 +379,32 @@ class Run:
             )
         return result
 
+    def scrape(self):
+        """Read /metrics on whatever the server holds, then search small namespaces beside a scraper."""
+        wire, scraper = Wire(self.args), Wire(self.args)
+        names = json.loads(wire.send("/v1/namespaces?page_size=1000")[1])["namespaces"]
+        body = json.dumps({"rank_by": ["id", "asc"], "limit": 1})
+
+        def searches():
+            paths = [f"/v2/namespaces/{names[i % len(names)]['id']}/query" for i in range(1000)]
+            return summary([clock(wire.send, path, body)[0] for path in paths])
+
+        def scrapes(stop):
+            while not stop.wait(0.2):
+                scraper.send("/metrics")
+
+        with self.alone():
+            searches()
+            times = [clock(wire.send, "/metrics")[0] for _ in range(20)]
+            result = {"scrape": summary(times), "search": searches()}
+            stop = threading.Event()
+            thread = threading.Thread(target=scrapes, args=(stop,))
+            thread.start()
+            result["search_beside_5_scrapes_a_second"] = searches()
+            stop.set()
+            thread.join()
+        return result
+
     def create(self, bodies, before):
         """Write prepared namespaces over eight connections."""
         local, codes = threading.local(), {}

@@ -333,7 +333,7 @@ class IndexedSource:
         )
         if selected is not None:
             if len(self.plans) == recorded:
-                self._planned("bm25-stream" if part.get("filters") is None else "bm25-filtered")
+                self._planned(plan.text_path(part))
             return selected
         if many:
             return None
@@ -420,15 +420,31 @@ class IndexedSource:
 
         def compute():
             rows, params = selected.members()
-            encoded = json.dumps(bulk.keys(self.db, f"({rows}) AS matching WHERE 1", params))
-            if "\\u0000" in encoded:
-                # Upstream fix: older SQLite releases end a text of a JSON array at U+0000.
-                return selected
-            return selected._replace(
-                members=lambda: ("SELECT value AS key FROM json_each(?)", [encoded])
-            )
+            keys = bulk.keys(self.db, f"({rows}) AS matching WHERE 1", params)
+            return self._from_known(selected, keys)
 
         return self._once("keys", expr, compute)
+
+    @staticmethod
+    def _from_known(selected, keys):
+        """The exact Predicate of a filter with the keys it selects as its members."""
+        encoded = json.dumps(list(keys))
+        if "\\u0000" in encoded:
+            # Upstream fix: older SQLite releases end a text of a JSON array at U+0000.
+            return selected
+        return selected._replace(
+            members=lambda: ("SELECT value AS key FROM json_each(?)", [encoded]), estimate=len(keys)
+        )
+
+    def _overlaps(self, expr, schema):
+        """Whether the conditions of an Or match the same documents so often that a scan is faster."""
+        if not self.covered or not _unites(planned := attributes.normalised(expr)):
+            return False
+        return self._once(
+            "overlaps",
+            expr,
+            lambda: counts.scan_is_less_work(self, planned, schema, WALKED_PER_READ),
+        )
 
     def count_matches(self, part, schema):
         """How many documents the filter of a scan-shaped part matches, or None to read documents.
@@ -450,16 +466,26 @@ class IndexedSource:
         return matches
 
     def _count_filtered(self, expr, schema):
-        """How many documents a filter matches, or None when the index cannot tell."""
+        """How many documents a filter matches, or None when the index cannot tell in less time."""
         selected = None
         if "count-predicate" not in index_settings.disabled:
             selected = self._exact_predicate(expr, schema)
         if selected is None or self._tests_every_document(selected, expr):
+            if self._overlaps(expr, schema):
+                return None
             if (keys := self._exact_matches(expr, schema)) is not None:
                 return len(keys)
         if selected is None:
             return None
         return self._once("count", expr, lambda: counts.matching(self, selected))
+
+    def _evaluated_once(self, selected, expr, schema):
+        """The exact Predicate of a filter whose statements do not evaluate it more than once."""
+        if "filter-memo" not in index_settings.disabled and bulk.AVAILABLE:
+            if self._tests_every_document(selected, expr):
+                if (keys := self._exact_matches(expr, schema)) is not None:
+                    return self._once("united", expr, lambda: self._from_known(selected, keys))
+        return self._with_known_keys(selected, expr)
 
     def _tests_every_document(self, selected, expr):
         """Whether a predicate starts from no lookup because of an Or.
@@ -480,8 +506,8 @@ class IndexedSource:
     def count_values(self, field, schema):
         """{value: documents} of one scalar attribute over all documents, or None to read them.
 
-        Accounted for as a scan. Documents without a posting have null, or a string too long to be
-        posted: those are read if they are few.
+        Accounted for as a scan. Documents with a string too long to be posted are read if they are
+        few, and in an index of an older format those with null too.
         """
         if not self.covered:
             return None
@@ -491,17 +517,21 @@ class IndexedSource:
         if (posted := attributes.postings(self, field, kind)) is None:
             return None
         found = Counter(attributes.value_counts(self, posted))
-        if (missing := self.count - found.total()) and attributes.may_be_unposted(kind):
-            if missing > attributes.candidate_cap(index_settings.filter_budget, self.count):
+        missing, keys = self.count - found.total(), []
+        if missing and posted.partial:
+            cap = attributes.candidate_cap(index_settings.filter_budget, self.count)
+            if posted.table == "ordered":
+                keys = counts.cut_keys(self, posted, cap)
+            else:
+                keys = attributes.unposted_keys(self, posted) if missing <= cap else None
+            if keys is None:
                 return None
-            self._planned("group-index")
-            keys = attributes.unposted_keys(self, posted)
+        self._planned("group-index")
+        if missing > len(keys):
+            found[None] = missing - len(keys)
+        if keys:
             unread = unread_vectors({"group_by": [field]}, schema)
             found.update(row.get(field) for row in self._read_scanned(sorted(keys), unread))
-        else:
-            self._planned("group-index")
-            if missing:
-                found[None] = missing
         self.account_scan()
         return found
 
@@ -519,7 +549,9 @@ class IndexedSource:
                 return None
             if (selected := self._exact_predicate(expr, schema)) is None:
                 return None
-            selected = self._with_known_keys(selected, expr)
+            if self._tests_every_document(selected, expr) and self._overlaps(expr, schema):
+                return None
+            selected = self._evaluated_once(selected, expr, schema)
         if (found := counts.grouped(self, part, schema, selected)) is None:
             return None
         counted, others = found
@@ -734,7 +766,7 @@ class IndexedSource:
         if nearest:
             self._planned("vector-exact")
         else:
-            self._planned("bm25-stream" if expr is None else "bm25-filtered")
+            self._planned(plan.text_path(part))
         self.account_scan()
         return rows, rows if corpus is None else corpus
 
@@ -748,7 +780,7 @@ class IndexedSource:
         keys, corpus = text_index._select_keys(
             self, part, schema, metric, index_settings.posting_budget, index_settings.attribute_cap
         )
-        if part.get("filters") is None:
+        if text_index.ranks_by_id(part):
             return self._stubs(keys, schema), corpus
         return list(self.fetch(keys, unread).values()), corpus
 
@@ -849,7 +881,10 @@ class IndexedSource:
         kinds = [self.ranges.kind(name) or posted.get(name, "[]") for name in names]
         if any(kind.startswith("[]") for kind in kinds):
             return None
-        keys = attributes.candidates(self, part, schema, attributes.MATCHING_KEY_BUDGET, self.ranges)
+        keys, expr = None, part.get("filters")
+        if expr is not None and not self._overlaps(expr, schema):
+            most = attributes.MATCHING_KEY_BUDGET
+            keys = attributes.candidates(self, part, schema, most, self.ranges)
         if keys is None:
             keys = bulk.keys(self.db, "docs WHERE name=?", (self.name,))
         if not self._columns_pay_off(len(keys), len(names)):
@@ -883,8 +918,14 @@ class IndexedSource:
             return None
         column = dict(checked(attributes.values(self, found)))
         if attributes.may_be_unposted(posted[name]):
-            missing = [key for key in keys if key not in column]
-            if len(missing) > attributes.candidate_cap(index_settings.filter_budget, self.count):
+            cap = attributes.candidate_cap(index_settings.filter_budget, self.count)
+            if found.table == "ordered":
+                if (cut := counts.cut_keys(self, found, cap)) is None:
+                    return None
+                missing = set(keys).intersection(cut)
+            else:
+                missing = [key for key in keys if key not in column]
+            if len(missing) > cap:
                 return None
             column |= self._read_missing(name, missing)
         return column
