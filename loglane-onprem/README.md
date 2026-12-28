@@ -65,8 +65,10 @@ Copy `.env.example` to `.env`.
 | `SMTP_URL`, `EMAIL_FROM` | none | Set both to send email, for example `smtp://user:password@mail.example.com:587` |
 | `OUTBOUND_HOSTS` | not set | Comma-separated hosts that webhooks and sign-in providers may reach. An empty value allows none. If not set, any host is allowed except this machine and link-local addresses |
 | `DUCKDB_MEMORY_LIMIT` | `256MB` | Memory for the event store |
+| `DUCKDB_CHECKPOINT_THRESHOLD` | `128MB` | Recent events kept in the write-ahead log before they are packed into the main file. Larger is faster to write and slower to restart after a crash |
 | `DUCKDB_THREADS` | `2` | Threads for the event store |
 | `QUERY_CONCURRENCY` | `2` | Queries that run at once, for each of the two query dialects |
+| `WORKERD_V8_FLAGS` | `--max-semi-space-size=4` | V8 flags for `workerd`. The default lowers its peak memory by about 80 MB. An empty value uses V8's own defaults |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | none | Sign-in with GitHub or Google |
 | `BIND_ADDRESS` | `127.0.0.1` | Compose only. Set to `0.0.0.0` to accept other machines |
 
@@ -80,6 +82,20 @@ Measured in the container with 2 CPUs, sending about 4,700 small events a second
 | 1,024 MB | 325 MB | 808 MB | 0.17 s | 0.56 s |
 
 Neither was killed or lost an accepted request. These are short runs on a small database. Start with a 768 MB request and a 1.5 GB limit, and measure with your own data before lowering it. The image is 700 MB on disk.
+
+### Speed
+
+Measured without Docker, with the server pinned to 2 cores and 1 million events already stored:
+
+| Load | Before tuning | Now |
+|---|---|---|
+| 16 senders, 10 events a request | 55 requests/s, 288 ms | 266 requests/s, 58 ms |
+| 4 senders, 500 events a request | 6,200 events/s | 9,800 events/s |
+| Peak memory during the large requests | 1,010 MB | 885 MB |
+
+Queries over those million events take about 0.03 s for the service list, 0.2 s for a chart or the latest events, and 0.5 s for text search and patterns.
+
+These settings were also tried and are not worth changing: Bun's `--smol`, fewer malloc arenas, more DuckDB threads than cores, and DuckDB's allocator options. `DUCKDB_MEMORY_LIMIT=128MB` saves about 60 MB, but one of four heavy queries running together then ran out of memory. Larger requests cost less per event. OpenTelemetry sends logs every second by default; `OTEL_BLRP_SCHEDULE_DELAY=5000` in a service makes that every five seconds.
 
 ## How it works
 

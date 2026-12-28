@@ -48,7 +48,7 @@ const FLUSH_BYTES = 8 * 1024 * 1024;
 
 export type Row = Record<string, unknown>;
 export type QueryResult = { columns: Array<{ name: string; type: string }>; rows: Row[] };
-export type StoreOptions = { path: string; memoryLimit: string; threads: number; readers: number; queryTimeoutMs: number };
+export type StoreOptions = { path: string; memoryLimit: string; checkpointThreshold: string; threads: number; readers: number; queryTimeoutMs: number };
 export type Point = { indexes?: string[]; blobs?: Array<string | null>; doubles?: number[] };
 
 export class QueryError extends Error {
@@ -67,7 +67,7 @@ const range = (count: number) => Array.from({ length: count }, (_, i) => i + 1);
 const eventStruct = JSON.stringify([Object.fromEntries(EVENT_COLUMNS.map(([name, type]) => [name, type.endsWith("[]") ? [type.slice(0, -2)] : type]))]);
 const eventNames = EVENT_COLUMNS.map(([name]) => quoteName(name)).join(", ");
 const INSERT_EVENTS = `INSERT INTO loglane.events (${eventNames}, __ingest_ts)
-  SELECT ${eventNames}, epoch_ms(CAST($2 AS BIGINT)) FROM (SELECT unnest(from_json($1, '${eventStruct}'), recursive := false) AS e), LATERAL (SELECT unnest(e))`;
+  SELECT ${EVENT_COLUMNS.map(([name]) => `e.${quoteName(name)}`).join(", ")}, epoch_ms(CAST($2 AS BIGINT)) FROM (SELECT unnest(from_json($1, '${eventStruct}')) AS e)`;
 
 const SCHEMA = [
   "CREATE SCHEMA IF NOT EXISTS loglane",
@@ -95,11 +95,20 @@ function toJson(value: unknown, typeId: DuckDBTypeId): unknown {
   return text;
 }
 
-type Pending = { json: string; resolve: () => void; reject: (error: unknown) => void };
+const pointColumns = [...range(POINT_WIDTH).map((i) => `e.blobs[${i}]`), ...range(POINT_WIDTH).map((i) => `e.doubles[${i}]`)].join(", ");
+const insertPointsInto = (table: PointTable) => `INSERT INTO ${table}
+  SELECT e.index1, ${pointColumns}, epoch_ms(CAST($2 AS BIGINT)), 1 FROM (SELECT unnest(from_json($1, '[{"index1":"VARCHAR","blobs":["VARCHAR"],"doubles":["DOUBLE"]}]')) AS e)`;
+const INSERTS = { events: INSERT_EVENTS, ...Object.fromEntries(POINT_TABLES.map((table) => [table, insertPointsInto(table)])) } as Record<"events" | PointTable, string>;
+
+/** Joins JSON arrays into one, without parsing them. */
+const joinArrays = (arrays: string[]) => `[${arrays.map((array) => array.trim().slice(1, -1)).filter((items) => items.trim()).join(",")}]`;
+
+type Pending = { target: "events" | PointTable; json: string; resolve: () => void; reject: (error: unknown) => void };
 
 /**
- * All telemetry, in one DuckDB file. Events are committed in groups: `insertEvents` settles once its rows are on
- * disk, so a sender that gets an answer has not lost them.
+ * All telemetry, in one DuckDB file. An insert has a high fixed cost, so whatever waits is written with one
+ * statement per table and one commit. `insertEvents` settles once its rows are on disk, so a sender that gets an
+ * answer has not lost them. A group that fails is retried one request at a time.
  */
 export class Store {
   private pending: Pending[] = [];
@@ -125,6 +134,7 @@ export class Store {
       memory_limit: options.memoryLimit,
       threads: String(options.threads),
       preserve_insertion_order: "false",
+      checkpoint_threshold: options.checkpointThreshold,
       ...(options.path === ":memory:" ? {} : { temp_directory: `${options.path}.tmp` }),
     });
     const writer = await instance.connect();
@@ -146,13 +156,15 @@ export class Store {
   }
 
   insertEvents(json: string): Promise<void> {
+    return this.enqueue("events", json);
+  }
+
+  private enqueue(target: Pending["target"], json: string): Promise<void> {
     if (this.pendingBytes + json.length > MAX_PENDING_BYTES) return Promise.reject(new StoreBusyError("Too many events are waiting to be written"));
     return new Promise((resolve, reject) => {
-      this.pending.push({ json, resolve, reject });
+      this.pending.push({ target, json, resolve, reject });
       this.pendingBytes += json.length;
-      this.flushing ??= this.flush().finally(() => {
-        this.flushing = null;
-      });
+      this.flushing ??= this.flush();
     });
   }
 
@@ -164,38 +176,35 @@ export class Store {
       while (count < this.pending.length && (count === 0 || bytes < FLUSH_BYTES)) bytes += this.pending[count++]?.json.length ?? 0;
       const group = this.pending.splice(0, count);
       try {
-        await this.write(() => this.insertGroup(group.map((entry) => entry.json)));
+        await this.write(() => this.insertGroup(group));
         for (const entry of group) entry.resolve();
       } catch (error) {
         if (group.length === 1) group[0]?.reject(error);
-        else for (const entry of group) await this.write(() => this.insertGroup([entry.json])).then(entry.resolve, entry.reject);
+        else for (const entry of group) await this.write(() => this.insertGroup([entry])).then(entry.resolve, entry.reject);
       }
       this.pendingBytes -= bytes;
     }
+    this.flushing = null;
   }
 
-  private async insertGroup(batches: string[]): Promise<void> {
+  private async insertGroup(group: Pending[]): Promise<void> {
     await this.transaction(async () => {
-      for (const json of batches) await this.writer.run(INSERT_EVENTS, [json, BigInt(Date.now())]);
+      for (const target of new Set(group.map((entry) => entry.target))) {
+        const arrays = group.filter((entry) => entry.target === target).map((entry) => entry.json);
+        await this.writer.run(INSERTS[target], [arrays.length === 1 ? (arrays[0] as string) : joinArrays(arrays), BigInt(Date.now())]);
+      }
     });
   }
 
   async insertPoints(table: string, points: Point[]): Promise<void> {
     if (!POINT_TABLES.includes(table as PointTable)) throw new Error(`Unknown dataset ${table}`);
     if (!points.length) return;
-    const now = new Date().toISOString();
     const rows = points.map((point) => ({
       index1: point.indexes?.[0] ?? "",
       blobs: range(POINT_WIDTH).map((i) => point.blobs?.[i - 1] ?? ""),
       doubles: range(POINT_WIDTH).map((i) => point.doubles?.[i - 1] ?? 0),
     }));
-    const columns = [...range(POINT_WIDTH).map((i) => `e.blobs[${i}]`), ...range(POINT_WIDTH).map((i) => `e.doubles[${i}]`)].join(", ");
-    await this.write(() =>
-      this.writer.run(
-        `INSERT INTO ${table} SELECT e.index1, ${columns}, CAST($2 AS TIMESTAMP), 1 FROM (SELECT unnest(from_json($1, '[{"index1":"VARCHAR","blobs":["VARCHAR"],"doubles":["DOUBLE"]}]')) AS e)`,
-        [JSON.stringify(rows), now],
-      ),
-    );
+    await this.enqueue(table as PointTable, JSON.stringify(rows));
   }
 
   private write<T>(work: () => Promise<T>): Promise<T> {

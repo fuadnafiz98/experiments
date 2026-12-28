@@ -118,6 +118,7 @@ async function migrate(mf: Miniflare, binding: string, dir: string): Promise<voi
 
 const config = loadConfig(process.env);
 mkdirSync(config.dataDir, { recursive: true });
+process.env.MINIFLARE_WORKERD_V8_FLAGS = config.v8Flags;
 const store = await Store.open(config.store);
 const mf = new Miniflare({
   ...convertV4MiniflareOptions({

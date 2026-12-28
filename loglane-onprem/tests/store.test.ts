@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Store } from "../src/store.ts";
 
 let store: Store;
-const options = { path: ":memory:", memoryLimit: "256MB", threads: 2, readers: 2, queryTimeoutMs: 1_000 };
+const options = { path: ":memory:", memoryLimit: "256MB", checkpointThreshold: "128MB", threads: 2, readers: 2, queryTimeoutMs: 1_000 };
 beforeEach(async () => {
   store = await Store.open(options);
 });
@@ -59,4 +59,24 @@ test("deletes what was ingested before a date", async () => {
   expect(await store.expire("2020-01-01")).toBe(0);
   expect(await store.expire("2999-01-01")).toBe(2);
   expect(store.expire("'; DROP TABLE x")).rejects.toThrow("must be a date");
+});
+
+test("writes an event sent the moment the last one was acknowledged", async () => {
+  for (let i = 0; i < 20; i++) await insert(event());
+  expect((await store.queryLake("SELECT count(*) AS n FROM loglane.events")).rows).toEqual([{ n: 20 }]);
+}, 5_000);
+
+test("writes requests that wait together without mixing them up", async () => {
+  await Promise.all([
+    ...Array.from({ length: 30 }, (_, i) => insert(event({ message: `],[{ "${i}` }), event({ message: "second" }))),
+    store.insertEvents("[]"),
+    store.insertEvents(` ${JSON.stringify([event({ message: "spaced" })])} \n`),
+    store.insertPoints("loglane_ai_spans", [{ indexes: ["a"] }]),
+    store.insertPoints("loglane_ai_spans", [{ indexes: ["b"] }]),
+    store.insertPoints("loglane_receptor_metrics", [{ indexes: ["c"] }]),
+  ]);
+  const { rows } = await store.queryLake("SELECT count(*) AS n, count(DISTINCT message) AS messages FROM loglane.events");
+  expect(rows).toEqual([{ n: 61, messages: 32 }]);
+  expect((await store.queryPoints("SELECT index1 FROM loglane_ai_spans ORDER BY 1")).rows).toEqual([{ index1: "a" }, { index1: "b" }]);
+  expect((await store.queryPoints("SELECT index1 FROM loglane_receptor_metrics")).rows).toEqual([{ index1: "c" }]);
 });
