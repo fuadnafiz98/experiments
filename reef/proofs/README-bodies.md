@@ -75,5 +75,5 @@ The model reads one case per line. The fields are separated by `|`: `document`, 
 - Bytes that are not UTF-8, and strings with half of a surrogate pair.
 - Python's limits on the depth of JSON and on the digits of an integer. The error of `struct` for a text of 4 GiB or more.
 - `bodies.dense`, which reads the vector columns from the schema. The comparison uses it as it is.
-- Locks, writers beside the converter, a stop between two steps, and the note of the format in `user_version`. `tests/test_body_format.py` tests these.
+- Locks, writers beside the converter, a stop between two steps, and the note of the format in `user_version`. `tests/test_body_format.py`, `tests/test_default_body_format.py` and `tests/test_body_format_lasts.py` test these.
 - SQLite, the encryption, numpy and the operating system. The comparison runs them, but no theorem speaks of them.

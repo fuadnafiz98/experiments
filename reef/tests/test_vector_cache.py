@@ -15,10 +15,10 @@ from contextlib import closing
 
 import numpy as np
 import pytest
-from conftest import API_KEY, settle, verified, write
+from conftest import API_KEY, open_store, settle, verified, write
 from fastapi.testclient import TestClient
 
-from reef import ann, api, index, ivf, readers, source, vector_cache
+from reef import ann, api, bodies, index, ivf, readers, source, vector_cache
 from reef.config import index_settings
 from reef.deadline import QueryTimeout, query_deadline
 from reef.index_meta import state_stamp
@@ -307,8 +307,31 @@ def test_one_deleted_document_does_not_cost_the_column(tmp_path, statements):
     assert not [sql for sql in statements if "FROM vectors" in sql and "key IN" not in sql]
 
 
-def test_many_changes_are_stored_with_the_column(tmp_path):
-    store = create(tmp_path / "x.db")
+@pytest.mark.parametrize("body_format", bodies.FORMATS)
+def test_only_vectors_that_changed_are_logged_and_placed_again(tmp_path, body_format):
+    store = open_store(tmp_path / "x.db", body_format)
+    kind = {"type": "[4]f16", "ann": True}
+    first = [{"id": n, "a": [n, 1, 0, 0], "b": [0, n, 1, 0], "text": "x"} for n in range(40)]
+    schema = {"a": kind, "b": kind}
+    write(store, "ns", {"schema": schema, "distance_metric": "cosine_distance", "upsert_rows": first})
+
+    def logged(changed, field="upsert_rows"):
+        with store.transaction(write=True) as db:
+            db.execute("DELETE FROM vector_changes")
+        write(store, "ns", {field: changed})
+        assert verified(store, "ns") == []
+        with store.transaction() as db:
+            return {tuple(row) for row in db.execute("SELECT col,key FROM vector_changes")}
+
+    assert logged([row | {"text": "y"} for row in first[:5]]) == set()
+    assert logged([row | {"b": [9, 9, 9, 9]} for row in first[:2]]) == {("b", "0"), ("b", "1")}
+    assert logged([first[4] | {"a": [7, 7, 7, 7]}]) == {("a", "4")}
+
+
+@pytest.mark.parametrize("body_format", bodies.FORMATS)
+def test_many_changes_are_stored_with_the_column(tmp_path, body_format):
+    store = open_store(tmp_path / "x.db", body_format)
+    create(store.path)
     write(store, "ns", {"upsert_rows": rows(random.Random(1), range(1000))})
     read(store)
     before = cached(store)
@@ -317,7 +340,7 @@ def test_many_changes_are_stored_with_the_column(tmp_path):
     after = cached(store)
     assert after.revision > before.revision and len(after.keys) < len(before.keys)
     with store.transaction() as db:
-        stored = db.execute(ivf.SCAN, ("ns", "v")).fetchall()
+        stored = db.execute(bodies.resolved(db, ivf.SCAN), ("ns", "v")).fetchall()
     assert [(key, vector.tobytes()) for key, vector in zip(after.keys, after.matrix)] == [
         tuple(row) for row in stored
     ]

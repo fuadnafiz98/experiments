@@ -9,12 +9,17 @@ Start Reef with ``REEF_KEYS_FILE`` naming keys ``firm-01``, ``firm-03`` and so o
 ``--restart`` names a shell command that restarts Reef and returns when it is healthy, so that cold queries are
 measured. ``--pid-file`` adds the memory of the process. ``--lock`` names a file that is locked during every
 timed section, for machines that others share.
+
+The phase ``walls`` needs a server with ``REEF_AUDIT_LOG=1`` and an access file with two keys: one that may read
+the namespaces of firm 00 and one that may not. ``--wall-keys`` names both, with a comma between them, and
+``--audit-log`` the file.
 """
 
 import argparse
 import collections
 import contextlib
 import fcntl
+import hashlib
 import json
 import re
 import subprocess
@@ -410,6 +415,29 @@ def across(run):
     }
 
 
+def walls(run):
+    """Read a matter with a key inside the ethical wall and one outside; what does the audit log say?"""
+    if not run.args.wall_keys or not run.args.audit_log:
+        run.result["ethical wall"] = "skipped, needs --wall-keys and --audit-log"
+        return
+    names, statuses = {}, {}
+    for side, key in zip(("inside", "outside"), run.args.wall_keys.split(","), strict=True):
+        names[hashlib.sha256(key.encode()).hexdigest()[:16]] = side
+        answer = httpx.post(
+            f"{run.args.url}/v2/namespaces/{run.largest.name}/query",
+            headers={"Authorization": f"Bearer {key}"},
+            json={"rank_by": ["id", "asc"], "limit": 1},
+        )
+        statuses[side] = answer.status_code
+    lines = [json.loads(line) for line in Path(run.args.audit_log).read_text().splitlines()]
+    logged = {
+        names[line["key"]]: line["status"]
+        for line in lines
+        if line.get("key") in names and line["namespace"] == run.largest.name
+    }
+    run.result["ethical wall"] = {"answered": statuses, "logged": logged, "equal": statuses == logged}
+
+
 def clients(run, readers, writers, seconds, only=None):
     """Closed-loop agents that search, beside an ingest that uploads a document and searches for it at once."""
     reads, writes, fresh, lost, before = [], [], [], [], run.errors.copy()
@@ -560,12 +588,15 @@ def main():
     parser.add_argument("--restart", help="shell command that restarts Reef")
     parser.add_argument("--pid-file")
     parser.add_argument("--lock")
+    parser.add_argument("--wall-keys")
+    parser.add_argument("--audit-log")
     steps = {
         "load": load,
         "cold": cold,
         "queries": queries,
         "recall": recall,
         "across": across,
+        "walls": walls,
         "mixed": mixed,
         "upkeep": upkeep,
         "clean": clean,

@@ -4,7 +4,8 @@ The specification is transcribed to Python and compared with every state and ste
 small constants. Then random histories run on a real store, its startup work and its worker, whose
 clock and pauses belong to this script: between two steps of a removal other clients write, create
 the name again, branch or delete, and a crash leaves a copy of the files of an unfinished
-transaction. After every commit the tables are read and have to be what the specification says.
+transaction. A power failure leaves the files as they were at the last commit or copy of the log that
+waited for the disk. After every commit the tables are read and have to be what the specification says.
 
 REEF_NAMESPACE_DROP_SEED (default 1) and REEF_NAMESPACE_DROP_TRACES (default 300) set the seed and the
 number of histories. TLA2TOOLS is the path of tla2tools.jar, JAVA the command that runs it, and
@@ -14,6 +15,7 @@ REEF_NAMESPACE_DROP_TLC=0 leaves out the comparison with TLC.
 import logging
 import os
 import random
+import re
 import shutil
 import sqlite3
 import sys
@@ -38,11 +40,14 @@ NAME, BRANCH = "ns", "branch"
 UNOWNED = {"namespaces", "namespace_lifetimes", "operations", "dropped"}
 RESTARTED_LOG = "vector_changes"
 GROUP = 3
+WINDOW = 12
+FULL = 2
+NOTHING = (False, 0, False, frozenset(), frozenset(), frozenset())
 EVENTS = 14
 DEPTH = 3
 ACTIONS = set(
     "Create FindsOldRows Branch DropBranch Drop CreatorStep CreatorGivesUp Take WorkerStep WorkerFails"
-    " Crash Restart Resume".split()
+    " Copy Crash PowerFailure Restart Resume".split()
 )
 EXPECTED = (
     "steps of the worker",
@@ -50,6 +55,7 @@ EXPECTED = (
     "removals finished by the delete",
     "crashes inside a step",
     "crashes between steps",
+    "power failures that undo steps",
     "removals resumed by a start",
     "clients told to try again",
     "namespaces created over a removal",
@@ -68,6 +74,7 @@ class State(NamedTuple):
     rows: frozenset = frozenset()
     branch: frozenset = frozenset()
     payloads: frozenset = frozenset()
+    disk: tuple = NOTHING
     queued: bool = False
     running: bool = False
     creator: str = "idle"
@@ -95,6 +102,16 @@ def subsets(items, most):
 def parts(rows, limit):
     """The sets of rows that one step may remove."""
     return [part for part in subsets(rows, limit) if part or not rows]
+
+
+def synced(s):
+    """What is stored is on the disk, too."""
+    return s._replace(disk=s[: len(NOTHING)])
+
+
+def stopped(s):
+    idle = {"up": False, "queued": False, "running": False, "creator": "idle", "start": "done"}
+    return s._replace(**idle, crashes=s.crashes + 1)
 
 
 def removed(s, part):
@@ -132,14 +149,17 @@ def every_step(s, c):
             yield "FindsOldRows", s._replace(creator="removing")
         else:
             for keys in subsets(c.keys, len(c.keys)):
-                yield "Create", create(s, frozenset((s.life + 1, key) for key in keys))
+                yield "Create", synced(create(s, frozenset((s.life + 1, key) for key in keys)))
     if s.live:
         if not s.branch:
-            yield "Branch", s._replace(branch=s.rows)
+            yield "Branch", synced(s._replace(branch=s.rows))
         for part in parts(s.rows, c.limit):
-            yield "Drop", drop(s, part)
+            yield "Drop", synced(drop(s, part))
     if s.branch:
-        yield "DropBranch", s._replace(branch=frozenset(), payloads=s.payloads - (s.branch - s.rows))
+        left = s.payloads - (s.branch - s.rows)
+        yield "DropBranch", synced(s._replace(branch=frozenset(), payloads=left))
+    if s.disk != synced(s).disk:
+        yield "Copy", synced(s)
     removable = parts(s.rows, c.limit) if s.dropped else [frozenset()]
     if s.creator == "removing":
         yield "CreatorGivesUp", s._replace(creator="idle")
@@ -154,17 +174,9 @@ def every_step(s, c):
         if s.faults < c.faults:
             yield "WorkerFails", s._replace(faults=s.faults + 1, running=False, queued=True)
     if s.crashes < c.crashes:
-        yield (
-            "Crash",
-            s._replace(
-                up=False,
-                queued=False,
-                running=False,
-                creator="idle",
-                start="done",
-                crashes=s.crashes + 1,
-            ),
-        )
+        yield "Crash", stopped(s)
+        if s.disk != synced(s).disk:
+            yield "PowerFailure", stopped(State(*s.disk, *s[len(NOTHING) :]))
     if s.start == "listing":
         yield "Resume", s._replace(start="done", queued=s.queued or s.dropped)
 
@@ -183,8 +195,15 @@ def parse(found):
         ]
         return frozenset(zip(numbers[::2], numbers[1::2], strict=True))
 
+    def disk(text):
+        live, life, dropped, sets = text.strip()[2:-2].split(",", 3)
+        parts = re.findall(r"\{(.*?)\}", sets, re.DOTALL)
+        return live.strip() == "TRUE", int(life), dropped.strip() == "TRUE", *map(rows, parts)
+
     def value(name, kind):
         text = found[name].strip()
+        if kind is tuple:
+            return disk(text)
         if kind is frozenset:
             return rows(text)
         return text == "TRUE" if kind is bool else int(text) if kind is int else text.strip('"')
@@ -241,6 +260,16 @@ class History:
         self.path = self.directory / "0.db"
         self.open()
         self.state = self.stored()
+        self.sync()
+
+    def sync(self):
+        """Keep the files as they are on the disk now, and what they hold."""
+        self.disk = {
+            suffix: Path(f"{self.path}{suffix}").read_bytes()
+            for suffix in ("", "-wal")
+            if Path(f"{self.path}{suffix}").exists()
+        }
+        self.disk_state = self.state
 
     def open(self):
         """Start a process on the file."""
@@ -259,6 +288,7 @@ class History:
             outer, self.stepping = self.stepping, kind if write else None
             try:
                 with real(write, **options) as db:
+                    durable = db.execute("PRAGMA synchronous").fetchone()[0] == FULL
                     yield db
                     if write and self.crash_inside:
                         self.crash_inside = False
@@ -266,7 +296,12 @@ class History:
             finally:
                 self.stepping = outer
             if write:
-                self.committed(before, kind, options.get("name"))
+                name = options.get("name")
+                self.committed(before, kind, name)
+                removing = kind == DROP and before.live == self.state.live
+                self.require(durable or removing, f"a {kind} of {name} may be lost")
+                if durable:
+                    self.sync()
 
         self.store.transaction = transaction
 
@@ -286,14 +321,34 @@ class History:
                 self.depth -= 1
 
     def crash(self, counted):
-        """Copy the files as a killed process leaves them and give up what runs."""
+        """Copy the files as a killed process or a power failure leaves them and give up what runs."""
         self.counts[counted] += 1
         self.files += 1
         after = self.directory / f"{self.files}.db"
+        if self.rng.random() < 0.4:
+            self.lose_power(after)
         for suffix in ("", "-wal"):
             if Path(f"{self.path}{suffix}").exists():
                 shutil.copy(f"{self.path}{suffix}", f"{after}{suffix}")
         self.path = after
+        raise Crashed
+
+    def copy_log(self, store, log):
+        """The removal copies the log, which waits for the disk."""
+        self.copies(store, log)
+        self.sync()
+
+    def lose_power(self, after):
+        """Leave only what was on the disk, which has to lack no more than steps of a removal."""
+        was, now = self.disk_state, self.state
+        self.require((was.live, was.life) == (now.live, now.life), "a power failure undid an answer")
+        self.require(was.rows >= now.rows, "a power failure lost rows")
+        self.require(was.rows == now.rows or was.dropped, "a power failure brought back rows of nobody")
+        self.counts["power failures"] += 1
+        self.counts["power failures that undo steps"] += was.rows != now.rows
+        for suffix, content in self.disk.items():
+            Path(f"{after}{suffix}").write_bytes(content)
+        self.path, self.state = after, was
         raise Crashed
 
     def stored(self):
@@ -535,6 +590,7 @@ class History:
         lost = {row for row in before.rows - self.state.rows if row[1] != RESTARTED_LOG}
         before = before._replace(rows=self.state.rows)
         self.require(before == self.state and not lost, f"a crash changed what was committed: {lost}")
+        self.sync()
         self.starting = True
         self.startup._resume_drops()
         self.starting = False
@@ -545,8 +601,10 @@ class History:
     def run(self):
         """Some events, and then the worker alone until nothing is left."""
         clock = SimpleNamespace(monotonic=self.monotonic, sleep=self.sleep, time=time.time)
+        self.copies = builder._copy_log
         with (
             mock.patch.object(builder, "time", clock),
+            mock.patch.object(builder, "_copy_log", self.copy_log),
             mock.patch.object(store_module, "FIRST_DROP_SECONDS", self.rng.choice((0.05, 0.05, 5))),
             mock.patch.object(store_module.time, "monotonic", self.monotonic),
         ):
@@ -574,7 +632,7 @@ def main():
         compare_with_tlc(counts)
     seed = int(os.environ.get("REEF_NAMESPACE_DROP_SEED", "1"))
     traces = int(os.environ.get("REEF_NAMESPACE_DROP_TRACES", "300"))
-    sizes = mock.patch.multiple(builder, CLEAR_ROWS=GROUP, DROPPED_DOCUMENTS=GROUP)
+    sizes = mock.patch.multiple(builder, CLEAR_ROWS=GROUP, DROPPED_DOCUMENTS=GROUP, WINDOW_ROWS=WINDOW)
     with sizes, mock.patch.object(index.settings, "drain_pause", 0):
         for number in range(traces):
             with tempfile.TemporaryDirectory() as directory:

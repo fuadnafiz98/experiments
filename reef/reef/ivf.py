@@ -151,11 +151,38 @@ def stored_count(db, name, col):
     return found[0] if found else 0
 
 
-def _apply(db, name, col, dims, metric, gone, changed, log=True):
+def repeated(db, name, found, changed):
+    """{column: keys} of the rows that give the vector again to which the index refers.
+
+    Call it before the documents of the rows are replaced, as the old vectors go with them. Vectors
+    of which the index holds a copy are not in it.
+    """
+    if not bodies.marked(db):
+        return {}
+    rows = {str(key): row for key, row in changed.items()}
+    same = {}
+    for col, column in found.items():
+        given = [key for key, row in rows.items() if row.get(col) is not None]
+        referred = f"{VECTORS} AND typeof(vec)='integer'"
+        stored = select_keys(db, f"key,{bodies.VECTOR}", referred, (name, col), given)
+        same[col] = {key for key, blob in stored if _holds(blob, column.dims, rows[key][col])}
+    return same
+
+
+def _holds(blob, dims, value):
+    """Whether a stored vector is `value`; not if it is missing or damaged."""
+    try:
+        return blob is not None and bodies.vector(blob, dims).tobytes() == vector_blob(value)
+    except ValueError:
+        return False
+
+
+def _apply(db, name, col, dims, metric, gone, changed, log=True, same=frozenset()):
     """Write the column's vectors for upserted rows and remove those of deleted or nulled rows.
 
     Without `log` the changes are not logged, for an index that no query can have read before. A
-    vector stored as a reference to a replaced document counts as changed, as its old value is gone.
+    vector stored as a reference to a replaced document counts as changed unless its key is in
+    `same` (see repeated) and the new document has the vector in the same place.
     """
     removed = list(gone)
     pending = []
@@ -176,7 +203,10 @@ def _apply(db, name, col, dims, metric, gone, changed, log=True):
         for key, blob in group:
             if key not in stored:
                 fresh.append((key, blob))
-            elif stored[key] != blob or key in references:
+            elif key in references:
+                if key not in same or stored[key] != references[key].get(col):
+                    replaced.append((key, blob))
+            elif stored[key] != blob:
                 replaced.append((key, blob))
     if fresh or replaced:
         moved = fresh + replaced
@@ -252,16 +282,17 @@ def insert(db, name, found, rows):
         _apply(db, name, col, column.dims, column.metric, [], added, log=False)
 
 
-def update(db, name, found, deleted, changed, migrate=True):
+def update(db, name, found, deleted, changed, migrate=True, same=None):
     """Apply one write to every indexed column; True when post-commit maintenance is due.
 
-    With `migrate`, the write also moves a chunk of rows out of older generations. Without it, a
+    `same` is what `repeated` returned before the documents were stored. With `migrate`, the write also moves a chunk of rows out of older generations. Without it, a
     worker moves all of them.
     """
     gone = [str(key) for key in deleted]
     due = False
     for col, column in found.items():
-        _apply(db, name, col, column.dims, column.metric, gone, changed)
+        kept = (same or {}).get(col, frozenset())
+        _apply(db, name, col, column.dims, column.metric, gone, changed, same=kept)
         gen, trained = _newest_training(db, name, col)
         if gen:
             if migrate:

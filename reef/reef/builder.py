@@ -18,11 +18,12 @@ import logging
 import math
 import sqlite3
 import time
-from contextlib import closing, suppress
+from collections import deque
+from contextlib import closing, nullcontext, suppress
 from itertools import chain, count
 from typing import NamedTuple
 
-from . import attributes, bodies, grams, ivf, ordered, sparse_index, text_index
+from . import attributes, bodies, bulk, grams, ivf, ordered, sparse_index, text_index
 from .config import index_settings
 from .index_meta import (
     BUILDING,
@@ -51,6 +52,7 @@ from .layout import Codec, KeyUnavailable, read_layout
 from .worker import AGAIN, next_size
 from .worker import BUILD as BUILD
 from .worker import DROP as DROP
+from .worker import STEP_SECONDS as DROP_STEP_SECONDS
 
 logger = logging.getLogger(__name__)
 
@@ -111,6 +113,13 @@ DROPPED_FIRST = (
     "namespace_sizes",
 )
 DROPPED_DOCUMENTS = 25
+WINDOWED = {"postings": "term", "ordered": "value", "attrs": "value"}
+WINDOW_ROWS = 100_000
+DROP_STEPS_FOR_COPY = 4
+DROP_CACHE_KILOBYTES = 16 * 1024
+MAX_COPIES, REST_PAGES = 8, 200
+REST_SHARE, LONGEST_REST = 4, 0.5
+OTHER_WRITERS_SECONDS = 10.0
 SET_TABLES = {FILTERS: ("attrs", "ordered"), TEXT: ("postings", "text_lengths", "text_totals")}
 SET_TABLES[GRAMS] = ("grams", "gram_texts")
 
@@ -281,16 +290,105 @@ def _remove_dropped(db, name, until):
     return True
 
 
-def finish_drop(store, name, stop=None, make_way=None):
-    """Remove the rows that are left of a deleted namespace; return whether none is left.
+class _Entries(NamedTuple):
+    """Entries of one table and attribute that have one of `values` and a key up to `bound`."""
 
-    AGAIN means that `make_way` returned true; see _run_steps.
+    table: str
+    field: str
+    values: list
+    rows: int
+    bound: str
+
+
+class _Windows:
+    """An order for the removal of a deleted namespace's entries that writes few pages.
+
+    The tables in WINDOWED have a second tree, sorted by key. If all rows of a word go before those
+    of the next one, each row lies in another page of that tree, and a step writes a page for every
+    row. So a window has the rows of the first documents by key, WINDOW_ROWS of them, whose part of
+    the second tree is small, and they go in the order of the primary key. A table with fewer rows
+    is left to _remove_dropped, and so are values that do not pass through JSON.
     """
 
+    def __init__(self, store, name):
+        self._store, self._name = store, name
+        self._tables = deque(WINDOWED)
+        self._waiting = deque()
+        self._removed = True
+
+    def read(self):
+        """Read the next window if the last one is removed, in a transaction that blocks no writer."""
+        while not self._waiting and self._tables:
+            if not self._removed:
+                self._tables.popleft()
+                self._removed = True
+                continue
+            table, self._removed = self._tables[0], False
+            with self._store.transaction() as db:
+                self._waiting.extend(self._window(db, table))
+
+    def _window(self, db, table):
+        """The _Entries of the first documents of a table, at most CLEAR_ROWS rows in each if possible."""
+        source, column = f"{table} INDEXED BY {table}_keys WHERE name=?", WINDOWED[table]
+        beyond = f"SELECT key FROM {source} ORDER BY key LIMIT 1 OFFSET ?"
+        if (last := db.execute(beyond, (self._name, WINDOW_ROWS)).fetchone()) is None:
+            return
+        sql = f"""SELECT field,{column} AS value,count(*) AS rows FROM {source} AND key<=?
+            AND typeof({column}) IN ('text','integer') GROUP BY field,{column} ORDER BY field,{column}"""
+        found = bulk.columns(db, sql, (self._name, last[0]), ("field", "value", "rows"))
+        entries = None
+        for field, value, rows in zip(*found, strict=True):
+            if entries and entries.field == field and entries.rows + rows <= CLEAR_ROWS:
+                entries.values.append(value)
+                entries = entries._replace(rows=entries.rows + rows)
+                continue
+            if entries:
+                yield entries
+            entries = _Entries(table, field, [value], rows, last[0])
+        if entries:
+            yield entries
+
+    def remove(self, db, until):
+        """Delete rows of the window until the time `until`; return whether it had any left."""
+        if not self._waiting:
+            return False
+        while self._waiting:
+            entries = self._waiting[0]
+            for deleted in self._delete(db, entries):
+                self._removed |= deleted
+                if deleted and entries.rows > CLEAR_ROWS and time.monotonic() >= until:
+                    return True
+            self._waiting.popleft()
+            if time.monotonic() >= until:
+                break
+        return True
+
+    def _delete(self, db, entries):
+        """Delete the rows of `entries`, at most CLEAR_ROWS for each item taken; see _delete_groups."""
+        table = f"{entries.table} {bulk.by_value(entries.table)}"
+        marks = ",".join("?" for _ in entries.values)
+        which = f"name=? AND field=? AND {WINDOWED[entries.table]} IN ({marks}) AND key<=?"
+        args = (self._name, entries.field, *entries.values, entries.bound)
+        if entries.rows > CLEAR_ROWS:
+            yield from _delete_groups(db, table, "key", which, args, CLEAR_ROWS)
+        else:
+            yield db.execute(f"DELETE FROM {table} WHERE {which}", args).rowcount > 0
+
+
+def finish_drop(store, name, stop=None, make_way=None, urgent=False):
+    """Remove the rows that are left of a deleted namespace; return whether none is left.
+
+    AGAIN means that `make_way` returned true; see _run_steps. If it is `urgent`, as somebody waits for
+    the name, other writers get no rest from it.
+    """
+    windows = _Windows(store, name)
+
     def step(db, until, first):
+        if is_dropped(db, name) and windows.remove(db, until):
+            return None
         return _remove_dropped(db, name, until) or None
 
-    return _run_steps(store, stop, step, make_way, name, DROP)
+    return _run_steps(store, stop, step, make_way, name, DROP, windows.read, urgent)
 
 
 def dropped(store):
@@ -459,34 +557,91 @@ def run(store, name, stop=None, anew=False):
     return _run_steps(store, stop, step, name=name)
 
 
-def _run_steps(store, stop, step, make_way=None, name="", kind=BUILD):
+def _run_steps(store, stop, step, make_way=None, name="", kind=BUILD, prepare=None, urgent=False):
     """Call step(db, until, first), each time in a write transaction, until it returns a result.
 
     It returns that result, False once `stop` is set, or AGAIN once `make_way` returns true after a
-    step. `until` is the time at which a step should end. A second connection keeps the database
-    open, so that no step ends with the checkpoint that the last connection to close makes, and it
-    copies the log after each step, so that no commit does that before other writers go on. A log at
-    OWN_CHECKPOINT_SHARE of its limit is cut here, so that no client has to do it. `name`
-    and `kind` are those of store.transaction.
+    step. `until` is the time at which a step should end, and `prepare` is called before each step,
+    outside its transaction. A second connection keeps the database open, so that no step ends with
+    the checkpoint that the last connection to close makes, and it copies the log between steps, so
+    that no commit does that before other writers go on. A build cuts a log at OWN_CHECKPOINT_SHARE
+    of its limit, so that no client has to do it; for a removal see _rest. `name` and `kind`
+    are those of store.transaction.
+
+    The steps of a removal may be lost in a power failure, as the next start repeats them. So their
+    commits do not wait for the disk while they hold the write lock; that is left to the copying.
+    For `urgent` see finish_drop.
     """
-    first, work = True, FIRST_WORK_MS
-    with closing(sqlite3.connect(store.path)) as log:
+    first, work, removal = True, FIRST_WORK_MS, kind == DROP
+    target = DROP_STEP_SECONDS if removal else STEP_SECONDS
+    keeping = store.keep_log() if removal else nullcontext()
+    with closing(sqlite3.connect(store.path)) as log, keeping:
         log.execute("SELECT 1 FROM namespaces LIMIT 1").fetchone()
-        while stop is None or not stop.is_set():
-            with store.transaction(write=True, name=name, kind=kind) as db:
-                db.execute("PRAGMA wal_autocheckpoint=0").fetchall()
-                complete = step(db, time.monotonic() + work / 1000, first)
-            if complete is not None:
-                return complete
-            first = False
-            held = db.lock_held
-            work = next_size(kind, work, held, MAX_WORK_MS, MIN_WORK_MS, target=STEP_SECONDS)
-            log.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchall()
-            store.checkpoint_wal(OWN_CHECKPOINT_SHARE)
-            time.sleep(min(index_settings.drain_pause, held))
-            if make_way is not None and make_way():
-                return AGAIN
-    return False
+        try:
+            for number in count(1):
+                if stop is not None and stop.is_set():
+                    return False
+                if prepare is not None:
+                    prepare()
+                with store.transaction(write=True, name=name, kind=kind, durable=not removal) as db:
+                    db.execute("PRAGMA wal_autocheckpoint=0").fetchall()
+                    if removal:
+                        db.execute(f"PRAGMA cache_size=-{DROP_CACHE_KILOBYTES}")
+                    complete = step(db, time.monotonic() + work / 1000, first)
+                if complete is not None:
+                    return complete
+                first = False
+                held = db.lock_held
+                work = next_size(kind, work, held, MAX_WORK_MS, MIN_WORK_MS, target=target)
+                if removal:
+                    _rest(store, log, held, number % DROP_STEPS_FOR_COPY == 0, urgent)
+                else:
+                    log.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchall()
+                    store.checkpoint_wal(OWN_CHECKPOINT_SHARE)
+                    time.sleep(min(index_settings.drain_pause, held))
+                if make_way is not None and make_way():
+                    return AGAIN
+        finally:
+            if removal:
+                with suppress(sqlite3.Error):
+                    _copy_log(store, log)
+
+
+def _rest(store, log, held, copying, urgent):
+    """Pause after a step of a removal that held the write lock for `held` seconds.
+
+    With `copying`, the write-ahead log is copied into the database first. The copy writes pages all
+    over the file. More of them than a disk takes in a second make every sync slow, also that of the
+    log, for which each commit waits. The pages grow with the time of the steps, so if there are other
+    writers and it is not `urgent`, the pause is REST_SHARE times as long as the step. What they write
+    meanwhile is copied after it, as the next write begins the log anew if all is copied and no reader
+    needs it.
+    """
+    if copying:
+        _copy_log(store, log)
+    others = not urgent and store.write_queue.used_lately(DROP, OTHER_WRITERS_SECONDS)
+    time.sleep(min(LONGEST_REST, REST_SHARE * held) if others else min(index_settings.drain_pause, held))
+    if copying:
+        log.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchall()
+
+
+def _copy_log(store, log):
+    """Copy the write-ahead log into the database, without holding up writers.
+
+    A copy waits for the disk only if nobody wrote meanwhile, which it does not tell. So copies are
+    repeated, up to MAX_COPIES times, until two in a row had at most REST_PAGES to copy and copied
+    all. If the log reached OWN_CHECKPOINT_SHARE of its limit all the same, it is cut, which waits
+    for readers.
+    """
+    before, whole = 0, 0
+    for _ in range(MAX_COPIES):
+        _, pages, copied = log.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
+        whole = whole + 1 if copied == pages and pages - before <= REST_PAGES else 0
+        before = copied
+        if whole == 2:
+            break
+    if pages * log.execute("PRAGMA page_size").fetchone()[0] > store.wal_limit * OWN_CHECKPOINT_SHARE:
+        store.checkpoint_wal(OWN_CHECKPOINT_SHARE)
 
 
 def measure_documents(store, stop=None):

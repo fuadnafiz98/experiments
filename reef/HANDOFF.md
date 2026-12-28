@@ -19,7 +19,7 @@ The [long gates](docs/reports/r10/final/long-gates.md) on `f63121a` found two de
 | 2 | P21, P22, P23, P24 | |
 | 3 | P31, P32, P72 | |
 | 4 | P41, P42, P43, P44, P73 | P73: samples 0.1% of the searches instead of 1%, because 1% raised the p99 by a third; not measured on the `ann_10` shape. P45: measured, and a pool of reader processes proposed; not built ([report](docs/reports/r10/round-4/reader-processes.md)) |
-| 5 | P51, P52, P74 | P51 (binary vectors in the document) is off by default, `REEF_BODY_FORMAT=2` switches it on; eleven tests that expect format 1 fail with it, none because of a wrong answer ([list](docs/reports/r10/final/kills-upgrade-format2.md#3-the-suite-with-reef_body_format2)) |
+| 5 | P51, P52, P74 | P51 (binary vectors in the document) is the default for new databases since round U4 of the [use-case plan](docs/PLAN-USE-CASES.md); existing ones keep their format. The eleven tests that expected format 1 now check both |
 | 6 | | P61 to P68: struck |
 | 7 to 12 | | P75 to P94 of the [roadmap](docs/SINGLE-INSTANCE-ROADMAP.md): struck |
 

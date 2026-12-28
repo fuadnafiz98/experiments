@@ -4,12 +4,15 @@ Helpers are plain functions; test files import them with `from conftest import .
 """
 
 import copy
+import os
+from unittest import mock
 
 import pytest
 from fastapi.testclient import TestClient
 
-from reef import attributes, index
+from reef import attributes, bodies, index
 from reef.api import create_app
+from reef.store import Store
 
 API_KEY = "k"
 
@@ -28,6 +31,12 @@ def small(monkeypatch):
     monkeypatch.setattr(index.settings, "train_min", 32)
     monkeypatch.setattr(index.settings, "migrate", 16)
     return index.settings
+
+
+def open_store(path, body_format):
+    """Open a database that writes documents in a body format, also if the setting is removed later."""
+    with mock.patch.dict(os.environ, {bodies.FORMAT_VARIABLE: str(body_format)}):
+        return Store(path)
 
 
 def write(store, name, body):

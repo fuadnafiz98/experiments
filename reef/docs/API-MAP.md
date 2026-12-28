@@ -13,9 +13,9 @@ This file compares Reef with the public turbopuffer documentation, item by item.
 | [Vector search, recall, sharding, testing](#v-rows) | 119 | 87 | 13 | 1 | 18 |
 | [Schema, metadata, namespaces, pinning](#s-rows) | 272 | 225 | 22 | 2 | 23 |
 | [Embedding, reranking, export, branching, backups](#d-rows) | 192 | 115 | 53 | 1 | 23 |
-| [Service: API basics, errors, limits, security, roadmap](#a-rows) | 379 | 248 | 44 | 31 | 56 |
+| [Service: API basics, errors, limits, security, roadmap](#a-rows) | 379 | 248 | 51 | 24 | 56 |
 | [Official SDKs (Python 3.5.0, TypeScript 2.16.0)](#k-rows) | 93 | 78 | 10 | 0 | 5 |
-| **Total** | **1847** | **1436** | **203** | **43** | **165** |
+| **Total** | **1847** | **1436** | **210** | **36** | **165** |
 
 Without the rows that cannot apply, 1436 of 1682 rows are done (85.4 %).
 
@@ -1663,26 +1663,26 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | A196 | Single sign-on for the dashboard | [security](https://turbopuffer.com/docs/security) | not applicable | No dashboard |
 | A197 | Privileged access management | [security](https://turbopuffer.com/docs/security) | not applicable | Concerns turbopuffer staff |
 | A198 | Subprocessors list | [security](https://turbopuffer.com/docs/security) | not applicable | Hosted service |
-| A199 | Audit logs | [audit-logs](https://turbopuffer.com/docs/audit-logs) | missing | No record of which key did what |
-| A200 | 30-day audit log retention | [audit-logs](https://turbopuffer.com/docs/audit-logs) | missing | No audit log |
-| A201 | Audit log streams (Datadog, Splunk, Sentinel, S3, GCS, HTTPS) | [audit-logs](https://turbopuffer.com/docs/audit-logs) | missing | No audit log; the process log can be collected |
+| A199 | Audit logs | [audit-logs](https://turbopuffer.com/docs/audit-logs) | partial | Since round U4 `REEF_AUDIT_LOG=1` writes a line of JSON for each request that reads or changes data, with a hash of the key, to a file beside the database; off by default. It does not record events of an organisation, and GET /v1/audit_logs gives 404 |
+| A200 | 30-day audit log retention | [audit-logs](https://turbopuffer.com/docs/audit-logs) | partial | Kept by size and not by time: ten older files of 100 MB, both numbers can be set |
+| A201 | Audit log streams (Datadog, Splunk, Sentinel, S3, GCS, HTTPS) | [audit-logs](https://turbopuffer.com/docs/audit-logs) | missing | Reef sends nothing. The operator's log shipper can read the file |
 | A202 | Event invitation-created | [audit-logs](https://turbopuffer.com/docs/audit-logs) | not applicable | No users or invitations |
 | A203 | Event invitation-accepted | [audit-logs](https://turbopuffer.com/docs/audit-logs) | not applicable | No users or invitations |
 | A204 | Event invitation-revoked | [audit-logs](https://turbopuffer.com/docs/audit-logs) | not applicable | No users or invitations |
 | A205 | Event user-added | [audit-logs](https://turbopuffer.com/docs/audit-logs) | not applicable | No users |
 | A206 | Event user-removed | [audit-logs](https://turbopuffer.com/docs/audit-logs) | not applicable | No users |
-| A207 | Event api-key-created | [audit-logs](https://turbopuffer.com/docs/audit-logs) | missing | Keys are entries of a file; no event |
+| A207 | Event api-key-created | [audit-logs](https://turbopuffer.com/docs/audit-logs) | missing | Keys are entries of a file; the audit log has no event for a change of it |
 | A208 | Event api-key-marked-as-expired | [audit-logs](https://turbopuffer.com/docs/audit-logs) | missing | Keys do not expire; no event |
 | A209 | Event session-created | [audit-logs](https://turbopuffer.com/docs/audit-logs) | not applicable | No dashboard sessions |
 | A210 | Event session-revoked | [audit-logs](https://turbopuffer.com/docs/audit-logs) | not applicable | No dashboard sessions |
-| A211 | Audit event field action | [audit-logs](https://turbopuffer.com/docs/audit-logs) | missing | No audit events |
-| A212 | Audit event field occurred_at | [audit-logs](https://turbopuffer.com/docs/audit-logs) | missing | No audit events; the access log has a time |
-| A213 | Audit event field actor | [audit-logs](https://turbopuffer.com/docs/audit-logs) | missing | No audit events; the access log does not name the key |
-| A214 | Audit event field targets | [audit-logs](https://turbopuffer.com/docs/audit-logs) | missing | No audit events |
-| A215 | Audit event field context.location (client IP) | [audit-logs](https://turbopuffer.com/docs/audit-logs) | missing | Only uvicorn's own access log shows the client address |
+| A211 | Audit event field action | [audit-logs](https://turbopuffer.com/docs/audit-logs) | partial | Own form: `method`, `route` and `status` instead of the name of an action |
+| A212 | Audit event field occurred_at | [audit-logs](https://turbopuffer.com/docs/audit-logs) | partial | Own name `time`, in UTC with milliseconds: when the answer was ready |
+| A213 | Audit event field actor | [audit-logs](https://turbopuffer.com/docs/audit-logs) | partial | Own form: `key`, the first 16 digits of the SHA-256 of the key; no name or id |
+| A214 | Audit event field targets | [audit-logs](https://turbopuffer.com/docs/audit-logs) | partial | Own form: `namespace`, and `source` for copies and branches; no document ids |
+| A215 | Audit event field context.location (client IP) | [audit-logs](https://turbopuffer.com/docs/audit-logs) | missing | The audit log has no client address; only uvicorn's access log shows it |
 | A216 | Audit event metadata: session_id, impersonator, impersonation_reason | [audit-logs](https://turbopuffer.com/docs/audit-logs) | not applicable | Dashboard sessions and hosted staff access |
 | A217 | Audit type User (type, id, name) | [audit-logs](https://turbopuffer.com/docs/audit-logs) | not applicable | No users |
-| A218 | Audit type ApiKey (type, id, name, metadata.suffix) | [audit-logs](https://turbopuffer.com/docs/audit-logs) | missing | Keys have no id or display name |
+| A218 | Audit type ApiKey (type, id, name, metadata.suffix) | [audit-logs](https://turbopuffer.com/docs/audit-logs) | missing | Keys have no id or display name; the audit log names a key by a hash |
 | A219 | Audit type Invitation | [audit-logs](https://turbopuffer.com/docs/audit-logs) | not applicable | No invitations |
 | A220 | Audit type Session | [audit-logs](https://turbopuffer.com/docs/audit-logs) | not applicable | No sessions |
 | A221 | Audit type System | [audit-logs](https://turbopuffer.com/docs/audit-logs) | not applicable | Actor of automatic user changes |
@@ -1746,7 +1746,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | A279 | Sparse vector search (Apr 2026) | [roadmap](https://turbopuffer.com/docs/roadmap) | done | SparseKNN {a:2.0}: row 1, \$dist 2.0 |
 | A280 | GCP to AWS copies (Apr 2026) | [roadmap](https://turbopuffer.com/docs/roadmap) | not applicable | Cross-region |
 | A281 | Several vectors per document (Mar 2026) | [roadmap](https://turbopuffer.com/docs/roadmap) | done | 8 vector columns in one document: 200 |
-| A282 | Audit logs with SIEM (Mar 2026) | [roadmap](https://turbopuffer.com/docs/roadmap) | missing | GET /v1/audit_logs: 404 |
+| A282 | Audit logs with SIEM (Mar 2026) | [roadmap](https://turbopuffer.com/docs/roadmap) | partial | A file for the operator's log shipper (A199); GET /v1/audit_logs: 404 |
 | A283 | BM25 k3 (Mar 2026) | [roadmap](https://turbopuffer.com/docs/roadmap) | done | Accepted, and it has the documented effect: query 'cat cat cat' scores 0.836 with k3 0.001, 1.504 with 2.0, 2.051 with 8.0; k3 0 -> 400 |
 | A284 | Regex index (Feb 2026) | [roadmap](https://turbopuffer.com/docs/roadmap) | done | Regex wal(rus\|nut)\$: rows 1, 4; without regex:true: 400 't requires regex' |
 | A285 | Rank by attribute (Feb 2026) | [roadmap](https://turbopuffer.com/docs/roadmap) | done | BM25 plus Attribute clicks: 400.64; Saturate with midpoint 100: 1.997 |
@@ -1949,7 +1949,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 
 ## What is missing or partial, by value
 
-All 247 partial and missing rows are here, grouped by cause. The value is the highest one that a reviewer gave to a row of the group. The row numbers point to the tables above.
+All 246 partial and missing rows are here, grouped by cause. The value is the highest one that a reviewer gave to a row of the group. The row numbers point to the tables above.
 
 ### High value
 
@@ -1966,7 +1966,7 @@ All 247 partial and missing rows are here, grouped by cause. The value is the hi
 * **Slow phrase filter for common words** (partial). `ContainsTokenSequence` uses the index only when one of the words is rare. (F98)
 * **Formulas around sparse vectors read every document** (partial). A plain SparseKNN ranking uses an index. (S87)
 * **No index for late interaction** (partial). ANN on `[][N]f32` is an exact scan, so the time grows with the namespace. About 6,000 documents of 100 token vectors reach the 30 s limit. (S49, V26)
-* **Vector recall can fall below 90 %** (partial). This concerns columns that do not fit `REEF_VECTOR_CACHE_BYTES`, under a filter that keeps more than a quarter of the documents but leaves out those nearest to the query: 0.88 to 0.90 in a test. Everything else is ranked exactly or tested before it is probed. Real embeddings were not tested. (F106)
+* **Vector recall can fall below 90 %** (partial). This concerns columns that do not fit `REEF_VECTOR_CACHE_BYTES`, under a filter that keeps more than a quarter of the documents but leaves out those nearest to the query: 0.88 to 0.90 in a test. Everything else is ranked exactly or tested before it is probed. With real embeddings of 1,536 dimensions, most of them synthetic copies, the mean at 100,001 rows was 0.97, but one of 60 questions found none of its ten rows ([measurement](PLAN-USE-CASES.md#real-embeddings)). (F106)
 * **Branches are not made in constant time** (partial). The time grows with the number of documents: 5.5 s for 200,000. Other writes wait meanwhile, and one failed with 503 after 15 s. (W89, Q206, V95, D3)
 * **A write-only key can do less** (partial, kept on purpose). Conditional writes, filter writes, returned IDs, copies and branches also need the read role, because their results would disclose document contents. (A6, W5, W159)
 * **Too many stopwords outside English** (partial). In 12 languages Reef removes ordinary words that the vendor keeps. A search for such a word finds nothing. (T135)
@@ -1996,7 +1996,7 @@ All 247 partial and missing rows are here, grouped by cause. The value is the hi
 * **No cloud key service** (missing and partial). Key names point to a local key file. There are no key versions, so old data cannot be read after a key is replaced. (W113 to W114, D26, A165, A173, A376, K11)
 * **Names and ids stay readable in an encrypted namespace** (partial). The values are encrypted. Document ids, attribute names and the namespace name are not. (A375)
 * **No TLS in Reef** (missing). A reverse proxy must provide it. (A183)
-* **No audit logs** (missing). Reef does not record which key did what. (A199 to A201, A207 to A208, A211 to A215, A218, A282)
+* **The audit log is a local file in Reef's own form** (missing and partial). With `REEF_AUDIT_LOG=1` it records which key read or changed which namespace. It has no route, no stream, no events for keys and no client address, and it is kept by size. (A199 to A201, A207 to A208, A211 to A215, A218, A282)
 * **No IP allow list** (missing). A firewall or proxy must do it. (A52, A195, A270)
 * **No dashboard and no key names** (missing). There is no web page to browse data, and keys have no display name. (A230, A259, A353, A360)
 * **Tenants share one database file** (partial). Keys can be limited to a name prefix. (A192)

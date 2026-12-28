@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from conftest import settle, verified, write
+from conftest import open_store, settle, verified, write
 from fastapi.testclient import TestClient
 from test_export import SCHEMA as RICH
 from test_export import dumped, load, rich_row
@@ -101,12 +101,6 @@ def keyring(tmp_path, monkeypatch):
     path.write_text(json.dumps(KEYS))
     monkeypatch.setenv("REEF_KEYS_FILE", str(path))
     monkeypatch.delenv(bodies.FORMAT_VARIABLE, raising=False)
-
-
-def opened(path, body_format):
-    store = Store(path)
-    store.body_format = body_format
-    return store
 
 
 def formats(store):
@@ -209,7 +203,7 @@ def test_a_body_cut_short_is_an_error():
 
 
 def test_one_database_in_either_form_holds_the_same(tmp_path):
-    stores = [opened(tmp_path / f"{one}.db", one) for one in (1, 2)]
+    stores = [open_store(tmp_path / f"{one}.db", one) for one in (1, 2)]
     for store in stores:
         seed(store, "plain")
         seed(store, "sealed", layout=SEALED)
@@ -255,7 +249,7 @@ def answers(client):
 @pytest.mark.parametrize("enabled", ["1", "0"])
 def test_answers_are_equal_before_during_and_after_a_conversion(tmp_path, monkeypatch, enabled):
     path = tmp_path / "x.db"
-    store = opened(path, 1)
+    store = open_store(path, 1)
     seed(store, "plain")
     seed(store, "sealed", layout=SEALED)
     seed(store, "pinned")
@@ -295,8 +289,8 @@ def test_answers_are_equal_before_during_and_after_a_conversion(tmp_path, monkey
 def test_documents_change_their_form_when_they_are_written(tmp_path):
     """Check that each write follows the current format setting, and the index follows the write."""
     path = tmp_path / "x.db"
-    seed(opened(path, 1), "ns")
-    twin = opened(tmp_path / "twin.db", 1)
+    seed(open_store(path, 1), "ns")
+    twin = open_store(tmp_path / "twin.db", 1)
     seed(twin, "ns")
     steps = [
         {"patch_rows": [{"id": 1, "n": 4}, {"id": 2, "text": "longer than it was"}]},
@@ -306,7 +300,7 @@ def test_documents_change_their_form_when_they_are_written(tmp_path):
         {"deletes": [2, 99]},
     ]
     for body_format in (2, 1, 2, 1):
-        store = opened(path, body_format)
+        store = open_store(path, body_format)
         for number, body in enumerate(steps):
             assert write(store, "ns", body) == write(twin, "ns", body)
             assert state(store) == state(twin), (body_format, number)
@@ -321,7 +315,7 @@ def test_documents_change_their_form_when_they_are_written(tmp_path):
 
 
 def test_a_rebuilt_index_refers_to_the_documents(tmp_path):
-    store = opened(tmp_path / "x.db", 1)
+    store = open_store(tmp_path / "x.db", 1)
     seed(store, "ns")
     before = state(store)
     rewrite.rewrite(store, 2)
@@ -335,7 +329,7 @@ def test_training_reads_vectors_from_the_documents(tmp_path, small):
     body = {"schema": {"v": {"type": "[3]f16", "ann": True}}, "distance_metric": "euclidean_squared"}
     trained = []
     for body_format in (1, 2):
-        store = opened(tmp_path / f"{body_format}.db", body_format)
+        store = open_store(tmp_path / f"{body_format}.db", body_format)
         for start in range(0, 200, 40):
             write(store, "ns", body | {"upsert_rows": rows[start : start + 40]})
         assert verified(store, "ns") == []
@@ -347,7 +341,7 @@ def test_training_reads_vectors_from_the_documents(tmp_path, small):
 
 def test_dumps_load_into_either_form(tmp_path):
     rows = [rich_row(f"é{number}", number) for number in range(120)]
-    stores = [opened(tmp_path / f"{one}.db", one) for one in (1, 2)]
+    stores = [open_store(tmp_path / f"{one}.db", one) for one in (1, 2)]
     body = {"schema": RICH, "distance_metric": "cosine_distance", "upsert_rows": rows}
     for store in stores:
         write(store, "ns", body)
@@ -382,13 +376,13 @@ def make_old(path):
 
 def test_an_old_database_is_read_as_it_is_and_can_be_converted(tmp_path):
     path = tmp_path / "x.db"
-    seed(opened(path, 1), "ns")
-    before = state(opened(path, 1))
+    seed(open_store(path, 1), "ns")
+    before = state(open_store(path, 1))
     make_old(path)
     untouched = path.read_bytes()
     assert state(Store(path, read_only=True)) == before
     assert path.read_bytes() == untouched
-    store = opened(path, 2)
+    store = open_store(path, 2)
     assert state(store) == before
     write(store, "ns", {"patch_rows": [{"id": 1, "n": 1}]})
     with store.transaction() as db:
@@ -454,7 +448,7 @@ def dies(name, owner, at, today):
 @pytest.mark.parametrize("place", ["the index of a document", "after a step", "a signal"])
 def test_a_killed_rewrite_is_resumed(tmp_path, wanted, place):
     path = tmp_path / "x.db"
-    store = opened(path, 3 - wanted)
+    store = open_store(path, 3 - wanted)
     seed(store, "plain", 400)
     seed(store, "sealed", 100, SEALED)
     write(store, "branch", {"branch_from_namespace": "plain"})
@@ -489,8 +483,8 @@ rewrite._changes = lambda *args: (time.sleep(0.02), today(*args))[1]
 
 
 def test_a_rewrite_beside_writers_loses_nothing(tmp_path):
-    store = opened(tmp_path / "x.db", 1)
-    twin = opened(tmp_path / "twin.db", 1)
+    store = open_store(tmp_path / "x.db", 1)
+    twin = open_store(tmp_path / "twin.db", 1)
     for one in (store, twin):
         seed(one, "ns", 400)
     rng = random.Random(4)
@@ -508,7 +502,7 @@ def test_a_rewrite_beside_writers_loses_nothing(tmp_path):
             rewrite.rewrite(other, wanted)
             wanted = 3 - wanted
 
-    other = opened(tmp_path / "x.db", 1)
+    other = open_store(tmp_path / "x.db", 1)
     thread = threading.Thread(target=convert)
     thread.start()
     try:
@@ -524,7 +518,7 @@ def test_a_rewrite_beside_writers_loses_nothing(tmp_path):
 
 def test_a_namespace_without_its_key_is_named(tmp_path, monkeypatch, capsys):
     path = tmp_path / "x.db"
-    store = opened(path, 1)
+    store = open_store(path, 1)
     seed(store, "sealed", 20, SEALED)
     seed(store, "plain", 20)
     monkeypatch.delenv("REEF_KEYS_FILE")
@@ -543,7 +537,7 @@ def test_very_wide_vectors_are_read_from_the_documents(tmp_path):
     found = []
     for form in (1, 2):
         path = tmp_path / f"{form}.db"
-        store = opened(path, form)
+        store = open_store(path, form)
         write(store, "ns", body)
         assert places(store, "ns") == {"integer" if form == 2 else "blob"}
         app = create_app(path, "k")
@@ -563,7 +557,7 @@ def test_very_wide_vectors_are_read_from_the_documents(tmp_path):
 
 def test_incremental_backups_keep_a_half_converted_database(tmp_path, monkeypatch):
     monkeypatch.setattr(rewrite, "FIRST_ROWS", 5)
-    store = opened(tmp_path / "a.db", 1)
+    store = open_store(tmp_path / "a.db", 1)
     for name, layout in (("plain", None), ("sealed", SEALED)):
         seed(store, name, layout=layout)
     chunkstore.backup(store.path, tmp_path / "chunks")

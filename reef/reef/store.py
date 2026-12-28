@@ -374,6 +374,7 @@ class WriteQueue:
         self._since = None
         self._writer = None
         self._long = deque()
+        self._used = {}
 
     @property
     def _waiting(self):
@@ -398,6 +399,12 @@ class WriteQueue:
                 found.append(LongTurn(now, now - since, name, kind))
         return max(found, key=lambda turn: turn.held, default=None)
 
+    def used_lately(self, but, seconds):
+        """Whether a turn of another kind than `but` ended in the last `seconds`."""
+        now = time.monotonic()
+        with self._lock:
+            return any(ended > now - seconds for kind, ended in self._used.items() if kind != but)
+
     def _remember(self, writer):
         """Note a turn that ends; a later one that took as long makes those before it irrelevant."""
         now = time.monotonic()
@@ -405,6 +412,7 @@ class WriteQueue:
         while self._long and self._long[-1].held <= ended.held:
             self._long.pop()
         self._long.append(ended)
+        self._used[writer.kind] = now
         while self._long[0].ended < now - LONG_TURN_SECONDS:
             self._long.popleft()
 
@@ -795,13 +803,11 @@ class Store:
         self.filter_writes = os.environ.get("REEF_FILTER_WRITES") or FILTER_WRITES_SNAPSHOT
         if self.filter_writes not in (FILTER_WRITES_SNAPSHOT, FILTER_WRITES_LOCKED):
             raise ValueError("REEF_FILTER_WRITES must be snapshot or locked")
-        self.body_format = env_int(bodies.FORMAT_VARIABLE, bodies.JSON_FORMAT, minimum=1)
-        if self.body_format not in bodies.FORMATS:
-            raise ValueError(f"{bodies.FORMAT_VARIABLE} must be 1 or 2")
         self._pins = PinMemory() if exclusive else None
         self.worker = None
-        self._checkpoint_lock = Lock()
+        self._checkpoint_lock, self._keeping_lock = Lock(), Lock()
         self._next_checkpoint = 0.0
+        self.copying_log = 0
         self.full = False
         self.path = Path(path)
         if read_only:
@@ -814,10 +820,12 @@ class Store:
         with suppress(FileExistsError):
             os.close(os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, NEW_DATABASE_MODE))
         with closing(sqlite3.connect(self.path, timeout=BUSY_TIMEOUT_SECONDS)) as db:
-            if db.execute("SELECT count(*) FROM sqlite_master").fetchone()[0] == 0:
+            new = db.execute("SELECT count(*) FROM sqlite_master").fetchone()[0] == 0
+            if new:
                 db.execute(f"PRAGMA auto_vacuum={AUTO_VACUUM_INCREMENTAL}")
             bodies.check_format(db)
             db.execute("PRAGMA journal_mode=WAL")
+            self.body_format = bodies.settled_format(db, new)
             db.executescript(DDL)
             index.install(db)
             with db:
@@ -836,7 +844,7 @@ class Store:
                 db.execute("INSERT OR IGNORE INTO namespace_lifetimes SELECT name,1 FROM namespaces")
 
     @contextmanager
-    def transaction(self, write=False, name="", kind="write", cascade=True, shared=False):
+    def transaction(self, write=False, name="", kind="write", cascade=True, shared=False, durable=True):
         """A connection in one read or write transaction.
 
         `name` is the namespace that a write changes, if it is only one, and `kind` says what it does;
@@ -844,12 +852,13 @@ class Store:
         A `shared` write may get one commit with others that wait, see _shared_write.
         Queued index maintenance runs after the commit: here, or on the worker if there was one at
         the start of the transaction, as a stop may have taken it away since. synchronous=FULL makes
-        an acknowledged write durable, as some SQLite builds default to less.
+        an acknowledged write durable, as some SQLite builds default to less. A write that is not
+        `durable` may be lost in a power failure, but only with all writes after it.
         """
         worker, wasteful = self.worker, False
         connection = None if shared and self.write_queue.writer else self._connect(write)
         if connection is not None:
-            self._prepare(connection, write, cascade)
+            self._prepare(connection, write, cascade, durable)
         if shared:
             with self._shared_write(connection, name, kind) as db:
                 db.index_work, db.build_work = index_work, build_work = set(), set()
@@ -885,12 +894,14 @@ class Store:
                 metrics.inc("reef_index_maintenance_runs_total")
                 index.maintain(self, name)
 
-    def _prepare(self, db, write, cascade=True):
+    def _prepare(self, db, write, cascade=True, durable=True):
         """Set up a new connection for one transaction."""
         db.row_factory = sqlite3.Row
         db.execute(f"PRAGMA foreign_keys={'ON' if cascade else 'OFF'}")
         if write:
-            db.execute("PRAGMA synchronous=FULL")
+            db.execute(f"PRAGMA synchronous={'FULL' if durable else 'NORMAL'}")
+            if self.copying_log:
+                db.execute("PRAGMA wal_autocheckpoint=0").fetchall()
             if self.wal_limit:
                 db.execute(f"PRAGMA journal_size_limit={self.wal_limit}")
 
@@ -996,6 +1007,20 @@ class Store:
             db.close()
             raise
         return db
+
+    @contextmanager
+    def keep_log(self):
+        """While this is open, its caller copies the write-ahead log, and no commit of others does.
+
+        `copying_log` is the number of such callers.
+        """
+        with self._keeping_lock:
+            self.copying_log += 1
+        try:
+            yield
+        finally:
+            with self._keeping_lock:
+                self.copying_log -= 1
 
     def checkpoint_wal(self, share=1):
         """Checkpoint and truncate the WAL once it exceeds a `share` of the limit; never raises.
@@ -1354,7 +1379,7 @@ class Store:
         if worker is not None and builder.DROP in worker._jobs:
             worker.submit(builder.DROP, name)
         else:
-            builder.finish_drop(self, name)
+            builder.finish_drop(self, name, urgent=True)
         return True
 
     def finish_drop(self, name, due=None):
@@ -1363,7 +1388,8 @@ class Store:
         Raises StillDropped if that takes until `due`, by default as long as a write may wait.
         """
         due = time.monotonic() + self.write_queue.wait if due is None else due
-        if builder.finish_drop(self, name, make_way=lambda: time.monotonic() >= due) is not True:
+        ended = builder.finish_drop(self, name, make_way=lambda: time.monotonic() >= due, urgent=True)
+        if ended is not True:
             raise StillDropped
 
     def update_schema(self, name, body):
@@ -1704,6 +1730,11 @@ class Store:
         codec = Codec(layout, self.keys)
         keys = [str(key) for key in (*plan.changed, *plan.deletes)]
         kept = self._kept_binary(db, name, plan)
+        encrypted = codec.cipher is not None
+        same = None
+        if plan.before and not encrypted:
+            told = plan.schema, plan.metric, plan.changed, plan.patched
+            same = index.repeated_vectors(db, name, *told)
         removed = attributes.delete_keys(db, "docs WHERE name=?", (name,), keys)
         encoders = [self._encoder(plan.schema, binary) for binary in (False, True)]
         rows = (
@@ -1711,7 +1742,6 @@ class Store:
             for key, row in plan.changed.items()
         )
         self.insert_all(db, name, codec, rows)
-        encrypted = codec.cipher is not None
         write = index.IndexedWrite(
             encrypted,
             plan.before,
@@ -1721,10 +1751,12 @@ class Store:
             plan.changed,
             removed,
             plan.patched,
+            same,
         )
         index.update(self, db, name, write)
         builder.follow_sparse(self, db, name, write)
-        if plan.patched is not None and self.body_format == bodies.BINARY_FORMAT and not encrypted:
+        referable = self.body_format == bodies.BINARY_FORMAT and not encrypted
+        if plan.patched is not None and referable and bodies.dense(plan.schema):
             keys = [str(key) for key in plan.changed]
             bodies.refer(db, name, bodies.stored_references(db, name, keys))
 
