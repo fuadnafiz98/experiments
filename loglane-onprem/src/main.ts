@@ -2,14 +2,15 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { convertV4MiniflareOptions, Miniflare, type V4WorkerOptions } from "miniflare";
-import nodemailer from "nodemailer";
 import { type Config, loadConfig } from "./config.ts";
+import { fileService } from "./files.ts";
 import { outbound } from "./outbound.ts";
 import { DAILY_CRON, untilDaily } from "./schedule.ts";
 import { type SendEmail, storeService } from "./service.ts";
 import { Store } from "./store.ts";
 
-const COMPATIBILITY = { compatibilityDate: "2026-11-01", compatibilityFlags: ["nodejs_compat"] };
+const WORKER = "loglane";
+const ENTRY = "server.js";
 const MODULE_TYPES = { js: "ESModule", mjs: "ESModule", sql: "Text", wasm: "CompiledWasm" } as const;
 
 function modules(dir: string) {
@@ -19,93 +20,63 @@ function modules(dir: string) {
     const type = MODULE_TYPES[entry.name.split(".").at(-1) as keyof typeof MODULE_TYPES];
     return type ? [{ type, path, contents: new Uint8Array(readFileSync(path)) }] : [];
   });
-  return found.sort((a, b) => Number(relative(dir, b.path) === "index.js") - Number(relative(dir, a.path) === "index.js"));
+  return found.sort((a, b) => Number(relative(dir, b.path) === ENTRY) - Number(relative(dir, a.path) === ENTRY));
 }
 
-function mailer(config: Config): SendEmail | null {
+async function mailer(config: Config): Promise<SendEmail | null> {
   if (!config.smtpUrl) return null;
+  const nodemailer = await import("nodemailer");
   const transport = nodemailer.createTransport(config.smtpUrl);
   return async ({ to, subject, text, html }) => {
     await transport.sendMail({ from: config.emailFrom, to, subject, text, html });
   };
 }
 
-function workers(config: Config, store: Store, token: string): V4WorkerOptions[] {
-  const outboundService = outbound(store, token, { hosts: config.outboundHosts });
-  const worker = (name: string) => {
-    const dir = join(config.distDir, name);
-    return { name: `loglane-${name}`, ...COMPATIBILITY, modulesRoot: dir, modules: modules(dir), outboundService };
+function worker(config: Config, store: Store, sendEmail: SendEmail | null, token: string): V4WorkerOptions {
+  const dir = join(config.distDir, "server");
+  const object = (name: string) => ({ className: `Durable${name}`, useSQLite: true, unsafeUniqueKey: `loglane-${name.toLowerCase()}-objects-Durable${name}` });
+  return {
+    name: WORKER,
+    compatibilityDate: "2026-11-01",
+    compatibilityFlags: ["nodejs_compat"],
+    modulesRoot: dir,
+    modules: modules(dir),
+    outboundService: outbound(store, token, { hosts: config.outboundHosts }),
+    unsafeDirectSockets: [{ host: config.host, port: config.port }],
+    d1Databases: { DB: "loglane", DO_INDEX: "loglane-do-index" },
+    kvNamespaces: { KV: "loglane" },
+    r2Buckets: { SNAPSHOTS: "loglane-snapshots", SOURCE_MAPS: "loglane-source-maps", AI_CONTENT: "loglane-ai-content" },
+    durableObjects: { DurableWorkspace: object("Workspace"), DurableUser: object("User"), DurableAlert: object("Alert") },
+    queueProducers: { INTERNAL_EVENTS: "loglane-internal-events", ALERTS_QUEUE: "loglane-alerts" },
+    queueConsumers: {
+      "loglane-alerts": { maxBatchSize: 50, maxBatchTimeout: 5, maxRetries: 2 },
+      "loglane-internal-events": { maxBatchSize: 100, maxBatchTimeout: 10, maxRetries: 5 },
+    },
+    serviceBindings: { STORE: storeService(store, sendEmail), FILES: fileService(config.distDir) },
+    bindings: {
+      PUBLIC_URL: config.publicUrl,
+      TRUST_PROXY: String(config.trustProxy),
+      HEADER_RULES: JSON.parse(readFileSync(join(config.distDir, "headers.json"), "utf8")),
+      LOGLANE_DOMAIN: new URL(config.publicUrl).hostname,
+      APP_URL: config.publicUrl,
+      INGEST_URL: config.publicUrl,
+      CLOUDFLARE_ACCOUNT_ID: "onprem",
+      LAKE_BUCKET: "loglane-telemetry",
+      TELEMETRY_EVENTS_DATASET: "loglane_telemetry_events",
+      AI_SPANS_DATASET: "loglane_ai_spans",
+      RECEPTOR_METRICS_DATASET: "loglane_receptor_metrics",
+      RETENTION_DAYS: String(config.retentionDays),
+      BASIN_SQL_TOKEN: token,
+      ANALYTICS_ENGINE_API_TOKEN: token,
+      LAKE_CATALOG_TOKEN: token,
+      SMTP_ENABLED: String(Boolean(config.smtpUrl)),
+      ...config.secrets,
+    },
   };
-  const store_ = storeService(store, mailer(config));
-  const objects = (names: string[]) =>
-    Object.fromEntries(names.map((name) => [`Durable${name}`, { className: `Durable${name}`, scriptName: `loglane-${name.toLowerCase()}-objects`, useSQLite: true }]));
-  const own = (name: string) => ({ [`Durable${name}`]: { className: `Durable${name}`, useSQLite: true } });
-  const limit = (id: string, count: number) => ({ namespace_id: id, simple: { limit: count, period: 60 as const } });
-  const kvNamespaces = { KV: "loglane" };
-  const doIndex = { DO_INDEX: "loglane-do-index" };
-  const databases = { DB: "loglane", ...doIndex };
-
-  return [
-    {
-      ...worker("gateway"),
-      bindings: { PUBLIC_URL: config.publicUrl, TRUST_PROXY: String(config.trustProxy) },
-      serviceBindings: { WEB: "loglane-web", INGEST: "loglane-ingest", STORE: store_ },
-      unsafeDirectSockets: [{ host: config.host, port: config.port }],
-    },
-    {
-      ...worker("api"),
-      d1Databases: databases,
-      kvNamespaces,
-      r2Buckets: { SNAPSHOTS: "loglane-snapshots", SOURCE_MAPS: "loglane-source-maps", AI_CONTENT: "loglane-ai-content" },
-      durableObjects: objects(["Workspace", "User", "Alert"]),
-      queueProducers: { INTERNAL_EVENTS: "loglane-internal-events" },
-      queueConsumers: { "loglane-alerts": { maxBatchSize: 50, maxBatchTimeout: 5, maxRetries: 2 } },
-      ratelimits: { LOGIN_RATE_LIMITER: limit("1002", 10), SHARE_RATE_LIMITER: limit("1003", 300), API_RATE_LIMITER: limit("1004", 5000) },
-      serviceBindings: { STORE: store_ },
-      bindings: {
-        LOGLANE_DOMAIN: new URL(config.publicUrl).hostname,
-        APP_URL: config.publicUrl,
-        INGEST_URL: config.publicUrl,
-        CLOUDFLARE_ACCOUNT_ID: "onprem",
-        LAKE_BUCKET: "loglane-telemetry",
-        TELEMETRY_EVENTS_DATASET: "loglane_telemetry_events",
-        AI_SPANS_DATASET: "loglane_ai_spans",
-        RECEPTOR_METRICS_DATASET: "loglane_receptor_metrics",
-        RETENTION_DAYS: String(config.retentionDays),
-        BASIN_SQL_TOKEN: token,
-        ANALYTICS_ENGINE_API_TOKEN: token,
-        LAKE_CATALOG_TOKEN: token,
-        SMTP_ENABLED: String(Boolean(config.smtpUrl)),
-        ...config.secrets,
-      },
-    },
-    {
-      ...worker("ingest"),
-      d1Databases: databases,
-      kvNamespaces,
-      r2Buckets: { SOURCE_MAPS: "loglane-source-maps", AI_CONTENT: "loglane-ai-content" },
-      durableObjects: objects(["Workspace", "Alert"]),
-      queueProducers: { INTERNAL_EVENTS: "loglane-internal-events" },
-      queueConsumers: { "loglane-internal-events": { maxBatchSize: 100, maxBatchTimeout: 10, maxRetries: 5 } },
-      ratelimits: { TOKEN_RATE_LIMITER: limit("1001", 10_000) },
-      serviceBindings: { STORE: store_ },
-      bindings: { LOGLANE_DOMAIN: new URL(config.publicUrl).hostname },
-    },
-    {
-      ...worker("workspace-objects"),
-      durableObjects: own("Workspace"),
-      kvNamespaces,
-      d1Databases: doIndex,
-      bindings: { WORKER_NAME: "loglane-workspace-objects", ...(config.secrets.LOGLANE_SESSION_SECRET ? { LOGLANE_SESSION_SECRET: config.secrets.LOGLANE_SESSION_SECRET } : {}) },
-    },
-    { ...worker("user-objects"), durableObjects: own("User"), bindings: { WORKER_NAME: "loglane-user-objects" } },
-    { ...worker("alert-objects"), durableObjects: own("Alert"), queueProducers: { ALERTS_QUEUE: "loglane-alerts" }, bindings: { WORKER_NAME: "loglane-alert-objects" } },
-    { ...worker("web"), assets: { directory: join(config.distDir, "public"), binding: "ASSETS", routerConfig: { has_user_worker: true } }, serviceBindings: { API: "loglane-api" } },
-  ];
 }
 
 async function migrate(mf: Miniflare, binding: string, dir: string): Promise<void> {
-  const db = await mf.getD1Database(binding, "loglane-api");
+  const db = await mf.getD1Database(binding, WORKER);
   await db.prepare("CREATE TABLE IF NOT EXISTS onprem_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)").run();
   const applied = new Set((await db.prepare("SELECT name FROM onprem_migrations").all()).results.map((row: { name: string }) => row.name));
   for (const name of readdirSync(dir).filter((file) => file.endsWith(".sql")).sort()) {
@@ -129,7 +100,7 @@ const mf = new Miniflare({
     unsafeTriggerHandlers: false,
     unsafeLocalExplorer: false,
     telemetry: { enabled: false },
-    workers: workers(config, store, randomBytes(32).toString("hex")),
+    workers: [worker(config, store, await mailer(config), randomBytes(32).toString("hex"))],
   }),
   resourcePersistencePath: join(config.dataDir, "state"),
 });
@@ -154,7 +125,7 @@ handleStopSignals();
 
 async function runDaily(): Promise<void> {
   try {
-    const api = (await mf.getWorker("loglane-api")) as unknown as { scheduled(options: { cron: string; scheduledTime: Date }): Promise<unknown> };
+    const api = (await mf.getWorker(WORKER)) as unknown as { scheduled(options: { cron: string; scheduledTime: Date }): Promise<unknown> };
     await api.scheduled({ cron: DAILY_CRON, scheduledTime: new Date() });
     console.log("The daily job ran");
   } catch (error) {

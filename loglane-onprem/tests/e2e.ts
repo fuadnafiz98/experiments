@@ -212,8 +212,13 @@ try {
     const window = `from=${Date.now() - 3_600_000}&to=${Date.now() + 60_000}`;
     assert.ok(JSON.stringify(await ada.call("GET", `/api/v1/services/${ada.workspace}?${window}`)).includes("assistant"));
     await until("AI usage", async () => JSON.stringify(await ada.call("GET", `/api/v1/ai/${ada.workspace}/breakdown?${window}&by=model`)).includes("claude-sonnet-4-5"));
-    const statistics = await ada.call<{ datasets: Array<{ dataset: string; ingested: number }> }>("GET", `/api/v1/ingestion/${ada.workspace}`);
-    assert.equal(statistics.datasets.find(({ dataset }) => dataset === "prod")?.ingested, 1002, JSON.stringify(statistics).slice(0, 1500));
+    let ingested: number | undefined;
+    await until("ingest counts", async () => {
+      const statistics = await ada.call<{ datasets: Array<{ dataset: string; ingested: number }> }>("GET", `/api/v1/ingestion/${ada.workspace}`);
+      ingested = statistics.datasets.find(({ dataset }) => dataset === "prod")?.ingested;
+      return ingested !== undefined && ingested >= 1002;
+    }, 5_000);
+    assert.equal(ingested, 1002);
     assert.ok(!log.includes("An analytics query failed"), log.split("\n").find((line) => line.includes("An analytics query failed")));
   });
 

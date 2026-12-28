@@ -16,7 +16,7 @@ Open http://localhost:8080 and sign up. Without an SMTP server, the sign-in code
 docker compose logs | grep '"code"'
 ```
 
-The build needs access to GitHub, npm and Docker Hub. The running container needs no internet access. If your network inspects TLS, pass its certificate with `docker build --secret id=trust,src=your-ca-bundle.crt .`.
+The build needs access to GitHub, npm, Docker Hub and gcr.io. The running container needs no internet access. If your network inspects TLS, pass its certificate with `docker build --secret id=trust,src=your-ca-bundle.crt .`.
 
 For Kubernetes, push the image to your registry, set the image and `PUBLIC_URL` in [deploy/kubernetes.yaml](deploy/kubernetes.yaml), and apply it. Add an ingress with TLS. The manifest has not been tried on a cluster.
 
@@ -74,28 +74,34 @@ Copy `.env.example` to `.env`.
 
 ## Size
 
-Measured in the container with 2 CPUs, sending about 4,700 small events a second (0.9 MB of JSON a second) for 25 seconds while running queries:
+Measured in the container with 2 CPUs and 1 million events already stored, for 22 to 25 seconds:
 
-| Memory limit | Idle | Peak | Median query | Slowest query |
-|---|---|---|---|---|
-| 1,536 MB | 328 MB | 758 MB | 0.15 s | 0.42 s |
-| 1,024 MB | 325 MB | 808 MB | 0.17 s | 0.56 s |
+| Load | Memory limit | Idle | Peak |
+|---|---|---|---|
+| 3,800 events a second and a query every 0.4 s | 1,536 MB | 185 MB | 535 MB |
+| The same | 768 MB | 184 MB | 537 MB |
+| Senders at full speed and four heavy SQL queries at once | 768 MB | 184 MB | 656 MB |
 
-Neither was killed or lost an accepted request. These are short runs on a small database. Start with a 768 MB request and a 1.5 GB limit, and measure with your own data before lowering it. The image is 700 MB on disk.
+Nothing was killed and no request failed. These are short runs, so start with a 384 MB request and a 1 GB limit, and measure with your own data before lowering them. The image is 136 MB to download. It has no shell; use `docker exec <container> bun -e '...'` to look inside.
+
+A million small events take about 95 MB of disk, an eighth of their JSON. Sorting them or using stronger compression did not make them smaller, so `RETENTION_DAYS` is what decides the disk size.
 
 ### Speed
 
-Measured without Docker, with the server pinned to 2 cores and 1 million events already stored:
+Measured without Docker, with the server pinned to 2 cores and 1 million events already stored. The first tuning grouped writes. The second put all of Loglane in one worker, grouped events before they leave it, and rewrote two slow query shapes:
 
-| Load | Before tuning | Now |
-|---|---|---|
-| 16 senders, 10 events a request | 55 requests/s, 288 ms | 266 requests/s, 58 ms |
-| 4 senders, 500 events a request | 6,200 events/s | 9,800 events/s |
-| Peak memory during the large requests | 1,010 MB | 885 MB |
+| | Before | First tuning | Now |
+|---|---|---|---|
+| Requests of 10 events, 16 senders | 55/s, 288 ms | 254/s, 61 ms | 343/s, 45 ms |
+| CPU for 100,000 events in those requests | not measured | 65 s | 29 s |
+| CPU for 100,000 events in requests of 500 | not measured | 13 s | 13 s |
+| Start | not measured | 1.7 s | 1.0 s |
+| Newest events | 0.2 s | 0.20 s | 0.06 s |
+| Patterns | 0.5 s | 0.49 s | 0.14 s |
+| Text search | 0.5 s | 0.52 s | 0.43 s |
+| Chart | 0.2 s | 0.17 s | 0.17 s |
 
-Queries over those million events take about 0.03 s for the service list, 0.2 s for a chart or the latest events, and 0.5 s for text search and patterns.
-
-These settings were also tried and are not worth changing: Bun's `--smol`, fewer malloc arenas, more DuckDB threads than cores, and DuckDB's allocator options. `DUCKDB_MEMORY_LIMIT=128MB` saves about 60 MB, but one of four heavy queries running together then ran out of memory. Larger requests cost less per event. OpenTelemetry sends logs every second by default; `OTEL_BLRP_SCHEDULE_DELAY=5000` in a service makes that every five seconds.
+These settings were also tried and are not worth changing: Bun's `--smol`, a bundled launcher, fewer malloc arenas, more DuckDB threads than cores, DuckDB's allocator options, and a 128 MB `DUCKDB_MEMORY_LIMIT`, which saves about 20 to 60 MB and makes heavy queries fail or wait. Larger requests cost less per event. OpenTelemetry sends logs every second by default; `OTEL_BLRP_SCHEDULE_DELAY=5000` in a service makes that every five seconds.
 
 ## How it works
 
@@ -103,7 +109,7 @@ These settings were also tried and are not worth changing: Bun's `--smol`, fewer
 flowchart LR
   client[Browsers and OpenTelemetry] --> workerd
   subgraph container
-    launcher[Bun launcher] --> workerd[workerd: Loglane's workers]
+    launcher[Bun launcher] --> workerd[workerd: Loglane in one worker]
     workerd --> launcher
     launcher --> duckdb[(DuckDB: events)]
     workerd --> state[(SQLite and files: everything else)]
@@ -114,10 +120,14 @@ flowchart LR
 |---|---|
 | Workers, Durable Objects, D1, KV, R2, Queues | `workerd`, set up by Miniflare |
 | Pipelines, R2 SQL, Analytics Engine | DuckDB, inside the launcher |
+| Rate limits | Counters in the worker's memory |
+| Web worker and its assets | One saved page and compressed files, sent by the launcher |
 | Email Service | SMTP |
 | Retention jobs | A daily job in the launcher |
 
-Event writes are acknowledged after DuckDB commits them.
+Event writes are acknowledged after DuckDB commits them. Request counts for the ingestion statistics are written once a second, so a crash can lose the last second of them.
+
+Loglane renders every page in the browser, so its web server sends the same page for every address. The build saves that page and stops if it ever differs between addresses. Before a query runs, `src/optimize.ts` rewrites two shapes that DuckDB runs slowly into ones that return the same rows. Loglane's log line for each ingest request is left out.
 
 ## Back up
 

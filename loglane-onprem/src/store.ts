@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { type DuckDBConnection, DuckDBInstance, DuckDBTypeId, StatementType } from "@duckdb/node-api";
 import { clickhouseToDuckdb, MACROS } from "./dialect.ts";
+import { optimize } from "./optimize.ts";
 
 const TEXT_COLUMNS = [
   "workspaceId", "dataset", "type", "service", "level", "message", "error", "messageTemplate", "errorTemplate", "fingerprint", "issueId",
@@ -49,7 +50,7 @@ const FLUSH_BYTES = 8 * 1024 * 1024;
 export type Row = Record<string, unknown>;
 export type QueryResult = { columns: Array<{ name: string; type: string }>; rows: Row[] };
 export type StoreOptions = { path: string; memoryLimit: string; checkpointThreshold: string; threads: number; readers: number; queryTimeoutMs: number };
-export type Point = { indexes?: string[]; blobs?: Array<string | null>; doubles?: number[] };
+export type Point = { indexes?: string[]; blobs?: Array<string | null>; doubles?: number[]; count?: number };
 
 export class QueryError extends Error {
   readonly status: number;
@@ -97,7 +98,7 @@ function toJson(value: unknown, typeId: DuckDBTypeId): unknown {
 
 const pointColumns = [...range(POINT_WIDTH).map((i) => `e.blobs[${i}]`), ...range(POINT_WIDTH).map((i) => `e.doubles[${i}]`)].join(", ");
 const insertPointsInto = (table: PointTable) => `INSERT INTO ${table}
-  SELECT e.index1, ${pointColumns}, epoch_ms(CAST($2 AS BIGINT)), 1 FROM (SELECT unnest(from_json($1, '[{"index1":"VARCHAR","blobs":["VARCHAR"],"doubles":["DOUBLE"]}]')) AS e)`;
+  SELECT e.index1, ${pointColumns}, epoch_ms(CAST($2 AS BIGINT)), e.count FROM (SELECT unnest(from_json($1, '[{"count":"BIGINT","index1":"VARCHAR","blobs":["VARCHAR"],"doubles":["DOUBLE"]}]')) AS e)`;
 const INSERTS = { events: INSERT_EVENTS, ...Object.fromEntries(POINT_TABLES.map((table) => [table, insertPointsInto(table)])) } as Record<"events" | PointTable, string>;
 
 /** Joins JSON arrays into one, without parsing them. */
@@ -200,6 +201,7 @@ export class Store {
     if (!POINT_TABLES.includes(table as PointTable)) throw new Error(`Unknown dataset ${table}`);
     if (!points.length) return;
     const rows = points.map((point) => ({
+      count: point.count ?? 1,
       index1: point.indexes?.[0] ?? "",
       blobs: range(POINT_WIDTH).map((i) => point.blobs?.[i - 1] ?? ""),
       doubles: range(POINT_WIDTH).map((i) => point.doubles?.[i - 1] ?? 0),
@@ -226,7 +228,7 @@ export class Store {
 
   /** Runs a query in the lake's dialect. */
   queryLake(sql: string): Promise<QueryResult> {
-    return this.query("lake", sql);
+    return this.query("lake", optimize(sql));
   }
 
   /** Runs a query in Analytics Engine's dialect. */

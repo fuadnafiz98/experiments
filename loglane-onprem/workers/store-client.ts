@@ -11,6 +11,8 @@ export async function callStore(store: StoreBinding, path: string, body: unknown
   return text;
 }
 
-export function withBindings<T extends object>(extend: (env: T & { STORE: StoreBinding }, ctx: ExecutionContext) => object) {
-  return (env: T, ctx: ExecutionContext): T => ({ ...env, ...extend(env as T & { STORE: StoreBinding }, ctx) });
+export type Context = { waitUntil(task: Promise<unknown>): void };
+
+export function withBindings<T extends object>(extend: (env: T & { STORE: StoreBinding }, ctx: Context) => object) {
+  return (env: T, ctx: Context): T => ({ ...env, ...extend(env as T & { STORE: StoreBinding }, ctx) });
 }

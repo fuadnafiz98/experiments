@@ -1,28 +1,16 @@
 import upstream from "../.upstream/apps/ingest/src/index";
 import type { IngestBindings } from "../.upstream/apps/ingest/src/bindings";
-import { callStore, type StoreBinding, withBindings } from "./store-client";
+import { eventSender, pointWriter } from "./batches";
+import { withBindings } from "./store-client";
 
-function dataset(store: StoreBinding, ctx: ExecutionContext, name: string) {
-  let points: unknown[] = [];
-  return {
-    writeDataPoint(point: unknown) {
-      points.push(point);
-      if (points.length > 1) return;
-      ctx.waitUntil(
-        Promise.resolve().then(() => {
-          const batch = points;
-          points = [];
-          return callStore(store, `/points/${name}`, batch).catch((error) => console.error(`Could not write ${name}`, error));
-        }),
-      );
-    },
-  };
-}
+const sendEvents = eventSender();
+const writeSpan = pointWriter("loglane_ai_spans", { delayMs: 0, merge: false });
+const writeCount = pointWriter("loglane_receptor_metrics", { delayMs: 1000, merge: true });
 
 const bind = withBindings<IngestBindings>((env, ctx) => ({
-  TELEMETRY_PIPELINE: { send: (rows: unknown[]) => callStore(env.STORE, "/events", rows).then(() => undefined) },
-  AI_SPANS: dataset(env.STORE, ctx, "loglane_ai_spans"),
-  RECEPTOR_METRICS: dataset(env.STORE, ctx, "loglane_receptor_metrics"),
+  TELEMETRY_PIPELINE: { send: (rows: unknown[]) => sendEvents(env.STORE, ctx, rows) },
+  AI_SPANS: { writeDataPoint: (point: object) => writeSpan(env.STORE, ctx, point) },
+  RECEPTOR_METRICS: { writeDataPoint: (point: object) => writeCount(env.STORE, ctx, point) },
 }));
 
 export default {

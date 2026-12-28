@@ -6,7 +6,7 @@ export type SendEmail = (message: Email) => Promise<void>;
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-/** What the STORE binding of the wrapped workers calls: writes, retention, email and the health check. */
+/** What the STORE binding of the wrapped workers calls: writes, retention, email and the health check. Events come as one JSON array per line, and the answer names the lines that failed. */
 export function storeService(store: Store, sendEmail: SendEmail | null) {
   return async (request: Request): Promise<Response> => {
     const { pathname } = new URL(request.url);
@@ -16,8 +16,8 @@ export function storeService(store: Store, sendEmail: SendEmail | null) {
         return json({ status: "ok" });
       }
       if (pathname === "/events") {
-        await store.insertEvents(await request.text());
-        return json({ ok: true });
+        const written = await Promise.allSettled((await request.text()).split("\n").map((rows) => store.insertEvents(rows)));
+        return json({ failed: written.flatMap((result, i) => (result.status === "rejected" ? [[i, String(result.reason)]] : [])) });
       }
       if (pathname.startsWith("/points/")) {
         await store.insertPoints(pathname.slice("/points/".length), (await request.json()) as Point[]);

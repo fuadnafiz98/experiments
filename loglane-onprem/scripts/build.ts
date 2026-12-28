@@ -1,8 +1,18 @@
 #!/usr/bin/env bun
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, extname, join, relative, resolve } from "node:path";
+import { gzipSync } from "node:zlib";
+import type { FileEntry } from "../src/files.ts";
+import type { HeaderRule } from "../workers/gateway.ts";
 import upstream from "../upstream.json";
+
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml",
+  ".png": "image/png", ".ico": "image/x-icon", ".webp": "image/webp", ".woff": "font/woff", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8", ".wasm": "application/wasm",
+};
 
 const root = resolve(import.meta.dirname, "..");
 const source = join(root, ".upstream");
@@ -32,15 +42,7 @@ run("bun", ["install", "--frozen-lockfile"], source);
 console.log("Building the web app");
 run("bun", ["run", "build"], join(source, "apps/web"), { NUXT_TELEMETRY_DISABLED: "1" });
 
-const entries: Record<string, string> = {
-  gateway: join(root, "workers/gateway.ts"),
-  api: join(root, "workers/api.ts"),
-  ingest: join(root, "workers/ingest.ts"),
-  "workspace-objects": join(source, "apps/durable-object-proxies/workspace/src/index.ts"),
-  "user-objects": join(source, "apps/durable-object-proxies/user/src/index.ts"),
-  "alert-objects": join(source, "apps/durable-object-proxies/alert/src/index.ts"),
-  web: join(source, "apps/web/.output/server/index.mjs"),
-};
+const entries = { server: join(root, "workers/server.ts"), web: join(source, "apps/web/.output/server/index.mjs") };
 rmSync(dist, { recursive: true, force: true });
 rmSync(work, { recursive: true, force: true });
 mkdirSync(work, { recursive: true });
@@ -57,14 +59,39 @@ for (const [name, main] of Object.entries(entries)) {
       rules: [{ type: "Text", globs: ["**/*.sql"], fallthrough: true }],
     }),
   );
-  const out = join(work, name);
-  run("node", [join(source, "node_modules/wrangler/bin/wrangler.js"), "deploy", "--dry-run", "--minify", "--config", config, "--outdir", out], source, {
+  run("node", [join(source, "node_modules/wrangler/bin/wrangler.js"), "deploy", "--dry-run", "--minify", "--config", config, "--outdir", join(work, name)], source, {
     WRANGLER_SEND_METRICS: "false",
     CI: "1",
   });
-  cpSync(out, join(dist, name), { recursive: true, filter: (path) => !path.endsWith(".map") && !path.endsWith("README.md") });
 }
-cpSync(join(source, "apps/web/.output/public"), join(dist, "public"), { recursive: true });
+cpSync(join(work, "server"), join(dist, "server"), { recursive: true, filter: (path) => !path.endsWith(".map") && !path.endsWith("README.md") });
+
+console.log("Saving the page and its files");
+const page = join(work, "index.html");
+run("node", [join(root, "scripts/render-page.mjs"), join(source, "node_modules/wrangler/package.json"), join(work, "web/index.js"), page], source);
+const output = join(source, "apps/web/.output/public");
+const files: Record<string, FileEntry> = {};
+function save(path: string, body: Buffer) {
+  const gzipped = gzipSync(body, { level: 9 });
+  const gzip = gzipped.length < body.length * 0.95;
+  const target = join(dist, "files", path);
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, gzip ? gzipped : body);
+  files[path] = { type: TYPES[extname(path)] ?? "application/octet-stream", etag: `"${createHash("sha256").update(body).digest("hex").slice(0, 32)}"`, gzip };
+}
+for (const entry of readdirSync(output, { recursive: true, withFileTypes: true })) {
+  const path = join(entry.parentPath, entry.name);
+  if (entry.isFile() && entry.name !== "_headers") save(`/${relative(output, path)}`, readFileSync(path));
+}
+save("/index.html", readFileSync(page));
+for (const collection of ["lucide"]) save(`/icons/${collection}.json`, readFileSync(createRequire(join(source, "apps/web/package.json")).resolve(`@iconify-json/${collection}/icons.json`)));
+writeFileSync(join(dist, "files.json"), JSON.stringify(files));
+const rules: HeaderRule[] = [];
+for (const line of readFileSync(join(output, "_headers"), "utf8").split("\n")) {
+  if (line.startsWith("/")) rules.push({ path: line.trim(), headers: {} });
+  else if (line.includes(":")) (rules.at(-1) as HeaderRule).headers[line.slice(0, line.indexOf(":")).trim().toLowerCase()] = line.slice(line.indexOf(":") + 1).trim();
+}
+writeFileSync(join(dist, "headers.json"), JSON.stringify(rules));
 cpSync(join(source, "packages/store/drizzle"), join(dist, "migrations/core"), { recursive: true });
 cpSync(join(source, "packages/store/drizzle-index"), join(dist, "migrations/index"), { recursive: true });
 cpSync(join(source, "LICENSE"), join(dist, "LICENSE"));

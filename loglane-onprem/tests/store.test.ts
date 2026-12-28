@@ -80,3 +80,8 @@ test("writes requests that wait together without mixing them up", async () => {
   expect((await store.queryPoints("SELECT index1 FROM loglane_ai_spans ORDER BY 1")).rows).toEqual([{ index1: "a" }, { index1: "b" }]);
   expect((await store.queryPoints("SELECT index1 FROM loglane_receptor_metrics")).rows).toEqual([{ index1: "c" }]);
 });
+
+test("a point that stands for several counts as several", async () => {
+  await store.insertPoints("loglane_receptor_metrics", [{ indexes: ["ws_a"], blobs: ["incoming"], doubles: [10], count: 3 }, { indexes: ["ws_a"], blobs: ["incoming"], doubles: [4] }]);
+  expect((await store.queryPoints("SELECT sumIf(_sample_interval, blob1 = 'incoming') AS requests, SUM(double1 * _sample_interval) AS events FROM loglane_receptor_metrics")).rows).toEqual([{ requests: 4, events: 34 }]);
+});
