@@ -189,3 +189,16 @@ def test_the_limit_of_a_reranker_is_a_setting(received, monkeypatch):
         ("é" * 27, ["whale"]),
         ("é" * 15, ["whale", "x" * 30]),
     ]
+
+
+def test_a_passage_is_cut_at_once_to_the_counts_in_the_refusal(received, monkeypatch):
+    monkeypatch.setattr(model_endpoint, "too_long", llama)
+    models._scores("r", "blue whale", ["1" * CONTEXT * 20])
+    assert len(received) == 2
+
+
+def test_a_text_over_the_limit_of_its_attribute_reaches_no_model(received):
+    schema = {"text": {"type": "string", "embed": {"model": "m", "attribute": "v", "dims": 4}}}
+    with pytest.raises(ValueError, match="Invalid value for text: String exceeds attribute size limit"):
+        models.auto_embed([{"id": 1, "text": "x" * 5000}], schema, {})
+    assert not received

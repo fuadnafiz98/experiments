@@ -1059,28 +1059,30 @@ def create_app(path=None, key=None):
         request: Request, tasks: BackgroundTasks, name: str, body=Depends(payload)
     ):
         recall.validate(body)
-        if "Embed" in mentioned(body):
-            with provider_limit.ticket():
-                body = await to_thread.run_sync(embed_recall, name, body, limiter=provider_workers)
-        if "respond-async" in request.headers.get("prefer", "").lower():
-            token = await run_in_threadpool(operations.schedule_recall, store, name, body)
-            tasks.add_task(run_recall_operation, token)
-            return JSONResponse(
-                {"token": token},
-                202,
-                headers={
-                    "Preference-Applied": "respond-async",
-                    "Location": f"/v1/namespaces/{name}/operations/{token}",
-                },
-            )
-        return await run_query(recall_admitted, name, body, body)
+        deferred = "respond-async" in request.headers.get("prefer", "").lower()
+        with query_deadline():
+            if "Embed" in mentioned(body):
+                with provider_limit.ticket():
+                    body = await to_thread.run_sync(embed_recall, name, body, limiter=provider_workers)
+            if not deferred:
+                return await run_query(recall_admitted, name, body, body)
+        token = await run_in_threadpool(operations.schedule_recall, store, name, body)
+        tasks.add_task(run_recall_operation, token)
+        return JSONResponse(
+            {"token": token},
+            202,
+            headers={
+                "Preference-Applied": "respond-async",
+                "Location": f"/v1/namespaces/{name}/operations/{token}",
+            },
+        )
 
     def embed_recall(name, body):
         """The recall request with the text of its ranking embedded, outside its slot and snapshot."""
         with store.transaction() as db:
             info = store.info(db, name)
             Codec(read_layout(db, name), store.keys)
-        with query_deadline(), until_client_leaves():
+        with until_client_leaves():
             return recall.embedded(body, info["schema"], info["metric"])
 
     def recall_admitted(name, body):

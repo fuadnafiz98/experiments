@@ -594,6 +594,15 @@ def value_size(value, kind):
     raise ValueError(f"Unknown attribute type: {kind}")
 
 
+def validate_strings(name, texts, entry):
+    """Raise the error of the first text that is no valid value of the string attribute `name`."""
+    for text in texts:
+        try:
+            _normalize_value(text, entry)
+        except ValueError as exc:
+            raise ValueError(f"Invalid value for {name}: {exc}") from exc
+
+
 def validate_filterable_strings(row, fields):
     """Check existing string values when a schema update enables filtering."""
     for name in fields:

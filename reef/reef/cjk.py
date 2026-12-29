@@ -67,7 +67,7 @@ def _chinese(text):
     for word, start, end in rjieba.tokenize(text):
         if word.isspace():
             continue
-        parts = _chinese_parts(word) if len(word) > 2 else ()
+        parts = _chinese_parts(word) if len(word) > 2 and _HAN.search(word) else ()
         if word.isascii() and word.isalpha():
             word = stemmer.stemWord(word.lower())
         yield (word if any(character.isalnum() for character in word) else None), start, end, parts
@@ -115,7 +115,7 @@ def _japanese_part_tokenizer():
     return tokenizer
 
 
-@lru_cache(maxsize=65_536)
+@lru_cache(maxsize=8_192)
 def _japanese_parts(word):
     """[(part, start, end)] of a word that Kuromoji's search mode splits, else an empty list.
 

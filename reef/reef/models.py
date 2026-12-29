@@ -27,7 +27,7 @@ from .deadline import query_deadline
 from .provider import CLIENTS, MEMORY, Endpoint, ModelInputTooLong, ModelUnavailable, cache_bytes
 from .provider import ModelRateLimited as ModelRateLimited
 from .query import MAX_LIMIT, _attribute_type, _page, _parse_limit, _project_attributes, query
-from .schema import embedding_aliases
+from .schema import embedding_aliases, validate_strings
 from .source import ListSource, mentioned
 
 logger = logging.getLogger(__name__)
@@ -483,6 +483,7 @@ def auto_embed(docs, schema, stats, *, prepared=False):
         if pending:
             texts = [row.get(name) for row in pending]
             _check_texts(texts)
+            validate_strings(name, texts, schema[name])
             batches.append((target, config, pending, texts))
     for target, config, pending, texts in batches:
         vectors = embed(
@@ -674,8 +675,10 @@ def _external_scores(model, text, passages):
             if not refusal.lasting or cuts[i] > MAX_CUTS or not shorter:
                 raise
             if shorter == text:
-                half = len(passages[i].encode()) // 2
-                passages[i] = _cut(passages[i], max(half, pair_bytes - len(text.encode())))
+                room = pair_bytes - len(text.encode())
+                if refusal.limit is None or room <= 0:
+                    room = max(room, len(passages[i].encode()) // 2)
+                passages[i] = _cut(passages[i], room)
                 waiting.append(part)
             else:
                 text, scores, question_cut = shorter, {}, True

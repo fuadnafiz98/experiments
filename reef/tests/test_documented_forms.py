@@ -6,7 +6,7 @@ import pytest
 from conftest import API_KEY, settle
 from fastapi.testclient import TestClient
 
-from reef import models
+from reef import deadline, models, recall
 from reef.api import create_app
 
 URL = "/v2/namespaces/docs"
@@ -262,3 +262,24 @@ def test_gzip_is_used_unless_refused(client, accepted, encoding):
     assert answer.headers.get("content-encoding") == encoding
     assert answer.headers["vary"] == "Accept-Encoding"
     assert answer.json()["rows"][0]["text"] == text
+
+
+def test_the_model_and_the_search_of_a_recall_share_one_time_limit(client, monkeypatch):
+    assert client.post(URL, json=EMBEDDED).is_success
+    monkeypatch.setenv("REEF_QUERY_TIMEOUT_SECONDS", "1")
+    limits = []
+
+    def evaluate(*args):
+        limits.append(deadline._deadline.get())
+        return {}
+
+    original = recall.embedded
+
+    def embedded(*args):
+        limits.append(deadline._deadline.get())
+        return original(*args)
+
+    monkeypatch.setattr(recall, "embedded", embedded)
+    monkeypatch.setattr(recall, "evaluate", evaluate)
+    assert client.post(RECALL, json={"rank_by": ["text", "ANN", ["Embed", "whale"]]}).is_success
+    assert limits[0] is not None and limits[0] == limits[1]
