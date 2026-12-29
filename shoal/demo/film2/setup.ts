@@ -5,23 +5,31 @@ import { looksAt } from "../../scripts/hard2-types";
 import type { Film, Scene } from "./film";
 import measured from "./measured.json";
 import { plainText, Screen, shortened } from "./screen";
-import { mainTerminal, terminalScenes, type TerminalScene } from "./setup-session";
+import { mainTerminal, previousRevision, terminalScenes, type TerminalScene } from "./setup-session";
 import { columns, freshCopy, Shell, type Take } from "./shell";
+import { option } from "./walkthrough";
 
 export type Session = Record<string, Take[]>;
 
 /** Holds the text of a chapter's card. `mode` gets whether a chat model and neural vectors are used. */
 export interface Chapter { title: string; sentence: string; mode: (isLive: boolean, embedModel: string) => string }
 
-const standIn = "Stand-in mode: a real terminal session, recorded byte by byte. No model is asked, the vectors count words.";
+const terminal = "A real terminal session, recorded byte by byte.", standIn = `${terminal} No model is asked, the vectors count words.`;
+
+const models = (isLive: boolean, embedModel: string): string => {
+  const chat = process.env.SHOAL_CHAT_URL ? `${process.env.SHOAL_CHAT_MODELS}, which runs on this machine, answers` : "A real chat model answers";
+  return `${isLive ? `${chat} for the agent` : "The agent follows scripted rules"}, and the vectors come from ${embedModel}${embedModel.startsWith("local/") ? ", which counts words" : ""}.`;
+};
 
 export const chapters: Chapter[] = [
-  { title: "1. Build and set up", sentence: "Reef and Shoal are installed, filled and started with a handful of commands.", mode: () => standIn },
-  { title: "2. What Reef holds", sentence: "Reef keeps every message, thread, record and document of the company in six namespaces.", mode: () => standIn },
-  { title: "3. Using Shoal", sentence: "People ask in their own words, half remembered and misspelt, and see only what they may read.",
-    mode: (isLive, embedModel) => `${isLive ? "Live mode: a real chat model answers for the agent" : "Stand-in mode: the agent follows scripted rules"}, and the vectors come from ${embedModel}${embedModel.startsWith("local/") ? ", which counts words" : ""}. The company is the same as before, in an index of its own. The questions were chosen for the film, so they are no measurement of how often a search succeeds.` },
-  { title: "4. New in this Reef", sentence: "Patterns, misspelt words, ranges of strings and empty lists are answered from an index, or for the first time.", mode: () => `${standIn} The times are those that Reef reports.` },
-  { title: "5. How it is tested", sentence: "Reef and Shoal are checked against recorded answers and against slower ways to the same result.", mode: () => "Stand-in mode: a real terminal session. No model is asked." },
+  { title: "1. New: Shoal on models of your own", sentence: "Search by meaning, reranking and the agent now work with models on one machine, without a paid provider.",
+    mode: (isLive, embedModel) => `${models(isLive, embedModel)} The questions were chosen for the film. The last card has the measured scores.` },
+  { title: "2. New in Reef: before and now", sentence: "The same requests go to the version before the latest changes and to the current one.", mode: () => `${terminal} The models run on this machine, and the times are those that Reef reports.` },
+  { title: "3. Build and set up", sentence: "Reef and Shoal are installed, filled and started with a handful of commands.", mode: () => standIn },
+  { title: "4. What Reef holds", sentence: "Reef keeps every message, thread, record and document of the company in six namespaces.", mode: () => standIn },
+  { title: "5. Using Shoal", sentence: "People ask in their own words, half remembered and misspelt, and see only what they may read.",
+    mode: (isLive, embedModel) => `${models(isLive, embedModel)} The questions were chosen for the film, so they are no measurement of how often a search succeeds.` },
+  { title: "6. How it is tested", sentence: "Reef and Shoal are checked against recorded answers and against slower ways to the same result.", mode: () => `${terminal} No model is asked.` },
 ];
 
 const nameOf = (chapter: number) => chapters[chapter - 1]!.title.replace(/^\d\. /, "");
@@ -41,6 +49,8 @@ export async function recordSession(repository: string, data: string): Promise<S
   if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8")) as Session;
   freshCopy(repository, place);
   execFileSync("git", ["init", "-q", place]);
+  mkdirSync(path.join(place, "before"));
+  execFileSync("tar", ["-x", "-C", path.join(place, "before")], { input: execFileSync("git", ["-C", repository, "archive", previousRevision, "reef"], { maxBuffer: 2 ** 30 }) });
   mkdirSync(path.join(data, "temporary"), { recursive: true });
   const { PATH, HOME, LANG = "C.UTF-8", HTTPS_PROXY = "", HTTP_PROXY = "", NODE_EXTRA_CA_CERTS = "", PIP_CERT = "", SSL_CERT_FILE = "", REQUESTS_CA_BUNDLE = "" } = process.env;
   const environment = { ...Object.fromEntries(Object.entries({ PATH, HOME, LANG, HTTPS_PROXY, HTTP_PROXY, NODE_EXTRA_CA_CERTS, PIP_CERT, SSL_CERT_FILE, REQUESTS_CA_BUNDLE }).filter(([, value]) => value)), NO_PROXY: "127.0.0.1,localhost", PIP_DISABLE_PIP_VERSION_CHECK: "1", NEXT_TELEMETRY_DISABLED: "1", TMPDIR: path.join(data, "temporary") } as unknown as NodeJS.ProcessEnv;
@@ -105,13 +115,61 @@ async function replay(film: Film, screens: Map<string, Screen>, { terminal, text
 }
 
 const asker = "Thea Eldershaw", outsider = "Ravi Thornquill", member = "Quill Coppergate", administrator = "Lucan Fennwick";
-const using = nameOf(3);
+const local = nameOf(1), using = nameOf(5);
 
 const sourcesOf = ({ facts }: Film, topic: string) => new Set(facts.all<{ id: string; source: string }>("SELECT id, source_message_id AS source FROM memory WHERE topic = ?", topic).flatMap(({ id, source }) => [id, source]));
 const placeOf = (hits: { id: string }[], wanted: Set<string>) => hits.findIndex(({ id }) => wanted.has(id)) + 1;
 const without = (text: string) => text.replace(/\s*\[\d+\]/g, "").replace(/\s+/g, " ");
 
-const usingScenes: Scene[] = [
+const appScenes: Scene[] = [
+  {
+    id: "new-models", chapter: local, title: "The vectors come from this machine", who: administrator, apis: ["metadata"], needs: "neural",
+    caption: "The Index page names the embedding model. Every message, record and document has a vector from it.",
+    rule: "the page names the model",
+    async play(film) {
+      const { status: { embedModel } } = await film.shoal.indexStatus();
+      await film.shoal.visible(film.shoal.by("region", { name: "Index status" }).getByText(embedModel).first());
+      await film.rest(3_000);
+      return `The vectors come from ${embedModel}.`;
+    },
+  },
+  {
+    id: "new-rerank", chapter: local, title: "A model orders the best results again", who: asker, apis: ["rerank"], needs: "neural",
+    caption: "The right conversation speaks of misted glass, not of moisture. A reranking model now reads the best 50 results together with the question.",
+    rule: "the conversation about misted glass moves up to the first place, and its thread has the cure",
+    async play(film) {
+      const conversation = film.facts.message("m17073").threadId ?? "m17073";
+      const placeNow = (hits: { id: string }[]) => hits.findIndex(({ id }) => id === conversation || film.facts.message(id).threadId === conversation) + 1;
+      const first = await film.shoal.search("how did we stop moisture inside the camera"), before = placeNow(first.hits);
+      await film.rest(3_500);
+      const { hits, response } = await film.shoal.searched("Rerank the best results", () => option(film, "Rerank the best results"));
+      await film.shoal.page.keyboard.press("Escape");
+      film.expect(placeNow(hits) === 1 && before !== 1, `It was number ${before || "none"} and is number ${placeNow(hits) || "none"}`);
+      await film.rest(4_000);
+      await film.shoal.openHit(hits[0]!);
+      const pane = film.shoal.by("complementary", { name: "Thread" });
+      if (!await pane.count()) await film.shoal.click(film.shoal.locator("article[aria-current=true]").getByRole("button", { name: /repl(y|ies)$/i }));
+      const cure = pane.getByText("silica gel").first();
+      await film.shoal.visible(cure);
+      await cure.scrollIntoViewIfNeeded();
+      await film.rest(3_000);
+      return `From ${before ? `number ${before}` : "beyond the first page"} to number 1. Reranking took ${duration(Math.round(response.rerankMs ?? 0))}.`;
+    },
+  },
+  {
+    id: "new-agent", chapter: local, title: "The agent, with a chat model of your own", who: asker, apis: ["permission"], isAgent: true, needs: "chat model",
+    caption: "The agent searches Reef by itself, answers in its own words and cites its source. Nothing leaves the machine.",
+    rule: "it names the northern standby site and cites the message, which then opens",
+    async play(film) {
+      const { text, answer } = await film.shoal.ask("where do duplicates of our database go in case the building gets wet?");
+      film.expect(/northern standby site/i.test(text), `It says "${text.slice(0, 120)}"`);
+      const place = answer.citations.findIndex(({ id }) => ["m3001", "r-m3001"].includes(id)) + 1;
+      film.expect(place > 0, "It does not cite the message");
+      await film.rest(4_500);
+      if (place) { await film.shoal.openSource(place); await film.shoal.markedMessage(); await film.rest(2_500); }
+      return `"${without(text).slice(0, 130)}"`;
+    },
+  },
   {
     id: "vague", chapter: using, title: "She remembers it wrongly", who: asker, apis: ["bm25", "ann", "multi"],
     caption: "Thea remembers cloudy cameras, and spring. It was July, and nobody wrote cloudy. Reef ranks by words and by meaning at once.",
@@ -253,7 +311,7 @@ const usingScenes: Scene[] = [
       await film.shoal.click(film.shoal.by("tab", { name: "Namespaces", exact: true }));
       await film.shoal.visible(film.shoal.by("region", { name: "All namespaces" }).getByRole("row").nth(1));
       await film.rest(2_500);
-      return "The same six namespaces, now with the vectors of this chapter.";
+      return "The same six namespaces, now with the vectors of a model.";
     },
   },
 ];
@@ -264,9 +322,12 @@ const usingScenes: Scene[] = [
  */
 export function setupScenes(session: Session): Scene[] {
   const screens = new Map<string, Screen>();
-  const terminal = terminalScenes.map((scene): Scene => ({
+  let chapter = 0;
+  const inTerminal = terminalScenes.map((scene): Scene => ({
     id: scene.id, chapter: nameOf(scene.chapter), title: scene.title, who: null, apis: [], isTerminal: true, caption: scene.caption, rule: scene.rule,
     async play(film) {
+      if (chapter !== scene.chapter) screens.clear();
+      chapter = scene.chapter;
       for (const take of session[scene.id]!) {
         await replay(film, screens, take, scene.most ?? 4_000);
         await film.rest(1_500);
@@ -276,22 +337,25 @@ export function setupScenes(session: Session): Scene[] {
       return scene.found;
     },
   }));
-  return chapters.flatMap((_, index) => [...terminal.filter(({ chapter }) => chapter === nameOf(index + 1)), ...usingScenes.filter(({ chapter }) => chapter === nameOf(index + 1))]);
+  return chapters.flatMap((_, index) => [...inTerminal.filter(({ chapter }) => chapter === nameOf(index + 1)), ...appScenes.filter(({ chapter }) => chapter === nameOf(index + 1))]);
 }
 
-/** Returns the rows of the two last cards. Every number is read from the session, from COMPAT-ROUNDS.md or from measured.json. */
-export function closing(session: Session, rounds: string): { checks: string[][]; times: { source: string; rows: string[][] } } {
+/** Returns the rows of the last cards. Every number is read from the session, from HANDOFF-GPU.md or from measured.json. */
+export function closing(session: Session, handoff: string): { checks: string[][]; changes: { source: string; rows: string[][] } } {
   const printed = (id: string) => plainText(session[id]!.flatMap(({ output }) => output));
-  const gate = [...rounds.matchAll(/([\d,]+) tests pass and (\d+) are skipped, (\d+ of \d+) model checks, SDK comparison (\d+ of \d+)/g)].at(-1);
-  if (!gate) throw new Error("COMPAT-ROUNDS.md has no result of a full test pass");
+  const passed = (check: string) => {
+    const result = handoff.split("\n").find(line => line.startsWith(`| ${check}`))?.split("|")[2]?.trim();
+    if (!result) throw new Error(`HANDOFF-GPU.md has no result for ${check}`);
+    return result;
+  };
   const own = [...printed("shoal-tests").matchAll(/(pass|fail|skipped) (\d+)/g)];
   const sum = (name: string) => own.filter(([, kind]) => kind === name).reduce((all, [, , count]) => all + Number(count), 0);
-  const rounded = "reef/docs/COMPAT-ROUNDS.md", filmed = "filmed here";
+  const written = "reef/docs/HANDOFF-GPU.md", filmed = "filmed here";
   return {
     checks: [["Check", "Result", "Where the number comes from"],
-      ["All tests of Reef", `${gate[1]} pass, ${gate[2]} are skipped`, rounded], ["Model checks", gate[3]!, rounded], ["Comparison through the official SDK", gate[4]!, rounded],
+      ["All tests of Reef", passed("Whole Reef suite, format 2"), written], ["Model checks", passed("Lean and TLA+ models"), written], ["Comparison through the official SDK", passed("Official SDK fixtures"), written],
       ["Trigram tests", printed("reef-tests").match(/\d+ passed/)![0], filmed], ["Compatibility", printed("compatibility").match(/\d+ cases, 0 not as recorded/)![0], filmed],
       ["All tests of Shoal, components included", `${sum("pass")} pass, ${sum("fail")} fail, ${sum("skipped")} skipped`, filmed], ["Who may read what", measured.scope.result, measured.scope.source]],
-    times: { source: measured.source, rows: [["In Shoal", "Reef before the three rounds", "This Reef"], ...measured.beforeAndAfter, ["The same, in this film", "not filmed", `${printed("generate-and-index").match(/documents in ([\d.]+ s)/g)!.at(-1)!.replace("documents in ", "")}`]] },
+    changes: { source: measured.source, rows: [["Measured", "Before", "Now"], ...measured.beforeAndNow] },
   };
 }

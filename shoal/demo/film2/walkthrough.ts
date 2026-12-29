@@ -19,7 +19,7 @@ async function choose(film: Film, message: any, name: string): Promise<void> {
   await film.shoal.click(film.shoal.by("menuitem", { name, exact: true }));
 }
 
-async function option(film: Film, name: string): Promise<void> {
+export async function option(film: Film, name: string): Promise<void> {
   await film.shoal.click(film.shoal.by("button", { name: "Options" }));
   await film.shoal.click(film.shoal.by("switch", { name }));
 }

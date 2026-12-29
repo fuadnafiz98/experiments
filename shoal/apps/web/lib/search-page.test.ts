@@ -10,7 +10,7 @@ test("the reasons for a place are whole sentences", () => {
   assert.deepEqual(reasonsOf({ ...why, wordPlace: 2, meaningPlace: 4, fusedBy: "app" }), ["Place 2 by words and 4 by meaning. Shoal combined the two."]);
   assert.deepEqual(reasonsOf({ ...why, wordPlace: 2, meaningPlace: 4, fusedBy: "reef" }), ["Place 2 by words and 4 by similarity among the texts that contain any of the words. Reef combined the two."]);
   assert.deepEqual(reasonsOf({ ...why, wordPlace: 1, points: [{ label: "Match", points: 10 }, { label: "Decision", points: 6 }], reranked: { from: 3, score: 0.5 } }),
-    ["Place 1 by words.", "Match 10 + Decision 6 = 16 points.", "Place 3 before reranking, which found 50% of the words in it."]);
+    ["Place 1 by words.", "Match 10 + Decision 6 = 16 points.", "Place 3 before reranking, which scored it 50%."]);
   assert.deepEqual(reasonsOf(why), []);
 });
 

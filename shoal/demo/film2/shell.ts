@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { cpSync, mkdirSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 
 export interface Command {
@@ -20,9 +20,12 @@ const skipped = new Set(["node_modules", ".next", ".agent", ".venv", ".git", "__
 export function freshCopy(repository: string, target: string): void {
   rmSync(target, { recursive: true, force: true });
   mkdirSync(target, { recursive: true });
-  for (const part of ["reef", "shoal", "docs", "AGENTS.md", "README.md"]) cpSync(path.join(repository, part), path.join(target, part), {
-    recursive: true, filter: source => !skipped.has(path.basename(source)) && !source.endsWith(".mp4") && !/^\.env(?!\.example)/.test(path.basename(source)) && source !== path.join(repository, "shoal", "data"),
-  });
+  const copied = (source: string) => !skipped.has(path.basename(source)) && !source.endsWith(".mp4") && !/^\.env(?!\.example)/.test(path.basename(source)) && source !== path.join(repository, "shoal", "data");
+  for (const part of ["reef", "shoal", "docs"]) for (const name of readdirSync(path.join(repository, part))) {
+    const source = path.join(repository, part, name);
+    if (copied(source)) cpSync(source, path.join(target, part, name), { recursive: true, filter: copied });
+  }
+  for (const name of ["AGENTS.md", "README.md"]) cpSync(path.join(repository, name), path.join(target, name));
 }
 
 /** Runs real commands in an interactive bash behind a pseudo-terminal and keeps every byte with its time. */

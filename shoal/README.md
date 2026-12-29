@@ -4,7 +4,7 @@ Shoal is a team chat with channels, threads, direct messages and shared document
 
 The company, its people and all messages are generated. Nothing in the data is real.
 
-[Watch the video](demo/shoal-setup-and-walkthrough.mp4) (6 min 54 s): both programs are installed, filled, used and tested, see [Video](#video).
+[Watch the video](demo/shoal-setup-and-walkthrough.mp4) (8 min 3 s): first what is new, then both programs are installed, filled, used and tested, see [Video](#video).
 
 ![Search results with filters on the left and the requests to Reef on the right](../docs/screenshots/shoal-search.png)
 
@@ -235,25 +235,26 @@ The app was improved after reading failures of the 54, and the history of the re
 
 ## Video
 
-[demo/shoal-setup-and-walkthrough.mp4](demo/shoal-setup-and-walkthrough.mp4) has five chapters:
+[demo/shoal-setup-and-walkthrough.mp4](demo/shoal-setup-and-walkthrough.mp4) has six chapters, the newest things first:
 
-1. **Build and set up.** A real terminal: installing Reef and Shoal, starting Reef, `npm run setup`, `npm run build` and `npm start`.
-2. **What Reef holds.** Namespaces, document counts, the schema of the messages, and the check of every index.
-3. **Using Shoal.** People ask in vague and misspelt words, filter, open messages, a thread, a decision and a document, and ask the agent. A private channel stays hidden from somebody outside it. The strip above the app shows the time and the requests to Reef for each answer.
-4. **New in this Reef.** The same query with and without the trigram index, ranges of strings, empty lists, the 404 for a missing namespace, and a filtered vector search.
-5. **How it is tested.** Tests that run to their end, and two cards with measured numbers and where they come from.
+1. **New: Shoal on models of your own.** The embedding model on the Index page, a reranking model that moves the right message to the first place, and the agent with a local chat model.
+2. **New in Reef: before and now.** The version of commit 6b3ad2e and the current one get the same requests: a text too long for the embedding model, a query without `rank_by`, Dutch word forms and parts of Chinese words, recall on any vector column, and phrases in 40,000 documents.
+3. **Build and set up.** A real terminal: installing Reef and Shoal, starting Reef, `npm run setup`, `npm run build` and `npm start`.
+4. **What Reef holds.** Namespaces, document counts, the schema of the messages, and the check of every index.
+5. **Using Shoal.** People ask in vague and misspelt words, filter, open messages, a thread, a decision and a document, and ask the agent. A private channel stays hidden from somebody outside it. The strip above the app shows the time and the requests to Reef for each answer.
+6. **How it is tested.** Tests that run to their end, and two cards with measured numbers and where they come from.
 
-The times on the last card were measured on 26 December 2026 with the Reef before the compatibility rounds and with this one, and are kept in `demo/film2/measured.json`. The 6,067 requests of `npm run verify:scope` are compared against a stand-in for Reef, not against Reef itself.
+The numbers on the last card were measured apart from the film and are kept in `demo/film2/measured.json`. The 6,067 requests of `npm run verify:scope` are compared against a stand-in for Reef, not against Reef itself.
 
-Chapter 3 is in live mode: `google/gemini-3.1-flash-lite` answers for the agent, and the vectors come from `openai/text-embedding-3-small`. Its questions were chosen for the film, so they do not measure how often a search succeeds. The other chapters are in stand-in mode, where no model is asked and the vectors count words. The terminal scenes leave out long waits, and the times on screen are the real ones.
+In chapters 1, 2 and 5 every model runs on the machine that made the film: `qwen3.5-4b` answers for the agent, the vectors come from `Qwen3-Embedding-0.6B`, and `Qwen3-Reranker-0.6B` orders results again. The questions were chosen for the film, so they do not measure how often a search succeeds. Chapters 3, 4 and 6 are in stand-in mode, where no model is asked and the vectors count words. The terminal scenes leave out long waits, and the times on screen are the real ones.
 
-One command records it again. It copies the repository, runs the commands of chapters 1, 2, 4 and 5 in a real shell, which needs `jq`, `curl` 8, free ports 3000, 8787 and 8790, and about six minutes, and then films the app:
+One command records it again. It copies the repository, runs the commands of chapters 2, 3, 4 and 6 in a real shell, and then films the app. It needs the history of this repository for chapter 2, `jq`, `curl` 8, ffmpeg, a font with Chinese characters, free ports 3000, 8787, 8790 and 8791, and models at the addresses in `demo/film2/setup-session.ts`:
 
 ```sh
 npx tsx --tsconfig demo/film2/tsconfig.json scripts/film2-record.mts --film setup
 ```
 
-The terminal session is kept in `data/film2/session.json` and used again until you delete it. For live mode, set the variables of [Semantic search](#semantic-search) and start the relay first. Without them the agent is scripted, the vectors count words, and the card of chapter 3 says so.
+The terminal session is kept in `data/film2/session.json` and used again until you delete it. For chapters 1 and 5, set the variables of [Semantic search](#semantic-search), `SHOAL_CHAT_URL` and `SHOAL_RERANK_MODEL`. Without them the agent is scripted, the vectors count words, chapter 1 is left out, and the cards say so.
 
 ## Another Reef
 

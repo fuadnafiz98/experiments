@@ -47,16 +47,16 @@ test("absolute paths, addresses and keys are found before they reach a film", ()
 test("every scene belongs to a chapter, and the terminal scenes keep their order", () => {
   const scenes = setupScenes({});
   assert.deepEqual([...new Set(scenes.map(({ chapter }) => chapter))], chapters.map(({ title }) => title.slice(3)));
-  assert.deepEqual(scenes.filter(({ isTerminal }) => isTerminal).map(({ id }) => id), terminalScenes.map(({ id }) => id));
+  for (const { title } of chapters) assert.deepEqual(scenes.filter(({ isTerminal, chapter }) => isTerminal && chapter === title.slice(3)).map(({ id }) => id), terminalScenes.filter(({ chapter }) => title.startsWith(`${chapter}. `)).map(({ id }) => id));
   assert.equal(new Set(scenes.map(({ id }) => id)).size, scenes.length);
 });
 
 test("the numbers of the last cards come from the documents and the session", () => {
   const session: Session = { "generate-and-index": [take("  shoal-documents: done, 1324 documents in 2.3 s\n24729 documents in 19.9 s (1242/s)")], "reef-tests": [take("30 passed in 2 s")], compatibility: [take("489 cases, 0 not as recorded, 0 pending")], "shoal-tests": [take("ℹ pass 3\nℹ fail 0\nℹ skipped 0\nℹ pass 40\nℹ fail 0\nℹ skipped 1")] };
-  const { checks, times } = closing(session, readFileSync(path.resolve(import.meta.dirname, "../../../reef/docs/COMPAT-ROUNDS.md"), "utf8"));
+  const { checks, changes } = closing(session, readFileSync(path.resolve(import.meta.dirname, "../../../reef/docs/HANDOFF-GPU.md"), "utf8"));
   const result = new Map(checks.map(([name, value]) => [name, value]));
   assert.equal(result.get("All tests of Shoal, components included"), "43 pass, 0 fail, 1 skipped");
-  assert.match(result.get("All tests of Reef")!, /^[\d,]+ pass, \d+ are skipped$/);
-  assert.equal(times.rows.at(-1)![2], "19.9 s");
+  assert.match(result.get("All tests of Reef")!, /^[\d,]+ passed, \d+ skipped, 0 failed$/);
+  assert.ok(changes.rows.every(row => row.length === 3));
   assert.equal(plainText([[0, "a\r\n"]]), "a\n");
 });

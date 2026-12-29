@@ -126,10 +126,10 @@ async function record(): Promise<boolean> {
     if (!outcome.passed && index < scenes.length - 1) await shoal.visit(scene.who ? "/search" : "/sign-in").catch(() => undefined);
   }
   if (isSetup) {
-    const { checks, times } = closing(session, readFileSync(path.join(root, "../reef/docs/COMPAT-ROUNDS.md"), "utf8"));
+    const { checks, changes } = closing(session, readFileSync(path.join(root, "../reef/docs/HANDOFF-GPU.md"), "utf8"));
     begun.push({ title: "Measured numbers", at: (Date.now() - startedAt) / 1_000 / speed });
     await strip.card("What was checked", [], pause(8_000), checks);
-    await strip.card("What the new index changed", [`Times are from ${times.source}. Searches became faster, and building the index became slower.`, "Still open: a pattern inside Not reads every text, and so does a pattern without three known letters in a row."], pause(9_000), times.rows);
+    await strip.card("What the latest changes brought", [`Measured apart from this film. Source: ${changes.source}.`, "Still open: many clients at once share one process, and removing a very large namespace takes minutes."], pause(9_000), changes.rows);
   } else await ending(strip, film.outcomes, leftOut, status, pause, journeys);
 
   let length = 0;

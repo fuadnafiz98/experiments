@@ -43,7 +43,7 @@ One full pass on the final tree, in the default body format 2 and again in forma
 
 API map: 1,466 of 1,682 applicable documented items done (87.2 %), 182 partial, 34 missing, 165 not applicable to a single instance.
 
-Not run: any workload at full customer scale, and Shoal's video.
+Not run: any workload at full customer scale. Shoal's video was recorded again with local models on 2026-12-29.
 
 ## What the last rounds changed
 

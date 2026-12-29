@@ -33,6 +33,6 @@ export function reasonsOf({ words, wordPlace, meaningPlace, within, fusedBy, poi
       : both ? [`Place ${wordPlace} by words and ${meaningPlace} by meaning${among}.${fusedBy ? " Shoal combined the two." : ""}`]
       : wordPlace !== null ? [`Place ${wordPlace} by words${among}.`] : meaningPlace !== null ? [`Place ${meaningPlace} by meaning${among}.`] : []),
     ...(parts.length ? [`${parts.map((part) => `${part.label} ${points(part.points)}`).join(" + ")} = ${points(parts.reduce((sum, part) => sum + part.points, 0))} points.`] : []),
-    ...(reranked ? [`Place ${reranked.from} before reranking, which found ${Math.round(reranked.score * 100)}% of the words in it.`] : []),
+    ...(reranked ? [`Place ${reranked.from} before reranking, which scored it ${Math.round(reranked.score * 100)}%.`] : []),
   ];
 }
