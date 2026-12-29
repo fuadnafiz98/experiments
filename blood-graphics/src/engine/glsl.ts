@@ -32,11 +32,12 @@ out vec4 color;
 uniform sampler2D uNoise;
 uniform vec3 uRight, uUp, uBack;
 uniform vec2 uLens;
-uniform float uTime, uGlow, uShift;
+uniform float uTime, uGlow;
+uniform vec2 uShift;
 ${PALETTE}
 void main() {
   vec2 p = vUv * 2.0 - 1.0;
-  vec3 d = normalize(uRight * (p.x + uShift) * uLens.x + uUp * p.y * uLens.y - uBack);
+  vec3 d = normalize(uRight * (p.x + uShift.x) * uLens.x + uUp * (p.y + uShift.y) * uLens.y - uBack);
   vec2 q = vec2(atan(d.z, d.x) / 6.2831853, d.y * 0.35);
   float a = textureLod(uNoise, q * vec2(1.0, 1.0) + uTime * 0.002, 0.0).r;
   float b = textureLod(uNoise, q * vec2(2.0, 1.6) - uTime * 0.003, 0.0).g;

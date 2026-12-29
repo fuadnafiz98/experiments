@@ -24,8 +24,8 @@ export class Camera {
   tangent = 1
   aspect = 1
   distance = 1
-  shift = 0
-  inset = 0
+  shift = [0, 0]
+  inset = [0, 0]
   private orbit!: Orbit
   private yaw = 0
   private pitch = 0
@@ -75,10 +75,11 @@ export class Camera {
       this.spinY *= Math.exp(-dt * 5)
       if (drifting) this.yaw += orbit.drift * dt
     }
+    for (const i of [0, 1]) this.shift[i] += (this.inset[i] - this.shift[i]) * (1 - Math.exp(-dt * 8))
     this.zoom += (this.wantedZoom - this.zoom) * (1 - Math.exp(-dt * 6))
     this.aspect = aspect
     this.tangent = Math.tan(orbit.fov / 2)
-    this.distance = orbit.distance * this.zoom * Math.max(1, 1.25 / aspect)
+    this.distance = orbit.distance * this.zoom * Math.max(1, 1.25 / aspect, 1 / (1 + this.shift[1]))
     const cp = Math.cos(this.pitch)
     this.back = [Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp]
     this.right = normalize(cross([0, 1, 0], this.back))
@@ -91,14 +92,14 @@ export class Camera {
     ]
     this.view = viewFrom(this.right, this.up, this.back, this.eye)
     this.projection = perspective(this.tangent, aspect, this.distance * 0.05, this.distance * 6)
-    this.shift += (this.inset - this.shift) * (1 - Math.exp(-dt * 8))
-    this.projection[8] = this.shift
+    this.projection[8] = this.shift[0]
+    this.projection[9] = this.shift[1]
     this.matrix = multiply(this.projection, this.view)
   }
 
   ray(x: number, y: number): Vec3 {
-    const sx = (x + this.shift) * this.tangent * this.aspect
-    const sy = y * this.tangent
+    const sx = (x + this.shift[0]) * this.tangent * this.aspect
+    const sy = (y + this.shift[1]) * this.tangent
     return normalize([
       this.right[0] * sx + this.up[0] * sy - this.back[0],
       this.right[1] * sx + this.up[1] * sy - this.back[1],

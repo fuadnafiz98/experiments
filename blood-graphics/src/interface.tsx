@@ -28,7 +28,7 @@ function defaults() {
 
 function Choice({ label, options, value, onChange }: { label: string; options: string[]; value: number; onChange: (value: number) => void }) {
   return (
-    <div className="grid gap-1.5">
+    <div className="col-span-full grid gap-1.5">
       <span className="text-muted-foreground">{label}</span>
       <ToggleGroup
         aria-label={label}
@@ -56,7 +56,7 @@ function Control({ setting, value, onChange }: { setting: Setting; value: number
     )
   if (setting.kind === "range")
     return (
-      <div className="grid gap-2">
+      <div className="grid content-start gap-2">
         <div className="flex justify-between">
           <span id={setting.key + "-label"} className="text-muted-foreground">{setting.label}</span>
           <span className="tabular-nums">{value}{setting.unit}</span>
@@ -104,6 +104,7 @@ function Interface() {
   const [open, setOpen] = useState(() => matchMedia("(min-width: 768px)").matches)
   const [stats, setStats] = useState({ rate: 0, simulation: 0, scale: 1, detail: 1 })
   const [failure, setFailure] = useState("")
+  const panel = useRef<HTMLElement>(null)
   const info = SCENES.find((item) => item.id === scene)!
 
   useEffect(() => listen((report) => {
@@ -123,10 +124,19 @@ function Interface() {
   }, [])
 
   useEffect(() => {
-    const place = () => command({ type: "inset", pixels: open && innerWidth >= 768 ? 290 : 0 })
+    const place = () => {
+      const box = panel.current?.getBoundingClientRect()
+      const beside = innerWidth >= 768
+      command({ type: "inset", right: box && beside ? 290 : 0, bottom: box && !beside ? innerHeight - box.top : 0 })
+    }
     place()
+    const watch = new ResizeObserver(place)
+    if (panel.current) watch.observe(panel.current)
     addEventListener("resize", place)
-    return () => removeEventListener("resize", place)
+    return () => {
+      watch.disconnect()
+      removeEventListener("resize", place)
+    }
   }, [open])
 
   function choose(id: string) {
@@ -156,8 +166,12 @@ function Interface() {
           {open ? <XIcon /> : <SettingsIcon />}
         </Button>
         {open && (
-          <section aria-label="Controls" className={`grid w-68 gap-4 overflow-y-auto p-4 ${surface}`}>
-            <header className="grid gap-1">
+          <section
+            ref={panel}
+            aria-label="Controls"
+            className={`grid gap-4 overflow-y-auto overscroll-contain p-4 max-md:fixed max-md:inset-x-3 max-md:bottom-19 max-md:max-h-[38dvh] max-md:grid-cols-2 max-md:gap-x-6 md:w-68 ${surface}`}
+          >
+            <header className="col-span-full grid gap-1 max-md:hidden">
               <h1 className="font-semibold text-title">{info.name}</h1>
               <p className="text-muted-foreground">{info.about}</p>
             </header>
@@ -165,10 +179,10 @@ function Interface() {
               <Control key={scene + setting.key} setting={setting} value={values[scene][setting.key]} onChange={(value) => change(setting.key, value)} />
             ))}
             <Choice label="Colours" options={PALETTES} value={palette} onChange={(value) => { setPalette(value); command({ type: "palette", value }) }} />
-            <Button variant="secondary" onClick={() => { setPlaying(!playing); command({ type: "play", playing: !playing }) }}>
+            <Button variant="secondary" className="col-span-full" onClick={() => { setPlaying(!playing); command({ type: "play", playing: !playing }) }}>
               {playing ? "Pause" : "Play"}
             </Button>
-            <dl className="grid grid-cols-[1fr_auto] gap-y-1 text-xs text-muted-foreground tabular-nums">
+            <dl className="col-span-full grid grid-cols-[1fr_auto] gap-y-1 text-xs text-muted-foreground tabular-nums">
               <dt>Frame rate</dt><dd>{stats.rate ? Math.round(stats.rate) + " fps" : "Measuring"}</dd>
               <dt>Blood simulation</dt><dd>{stats.simulation.toFixed(1)} ms</dd>
               <dt>Resolution</dt><dd>{Math.round(stats.scale * 100)}%</dd>

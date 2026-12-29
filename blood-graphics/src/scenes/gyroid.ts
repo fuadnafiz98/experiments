@@ -8,7 +8,8 @@ out vec4 color;
 uniform sampler2D uNoise;
 uniform vec3 uRight, uUp, uBack, uEye;
 uniform vec2 uLens;
-uniform float uShift, uTime, uKind, uForm, uCell, uWall, uGrade;
+uniform vec2 uShift;
+uniform float uTime, uKind, uForm, uCell, uWall, uGrade;
 float sheet(vec3 p) {
   vec3 q = p * uCell;
   vec3 s = sin(q), c = cos(q);
@@ -41,7 +42,7 @@ vec3 room(vec3 d) {
 }
 void main() {
   vec2 s = vUv * 2.0 - 1.0;
-  vec3 d = normalize(uRight * (s.x + uShift) * uLens.x + uUp * s.y * uLens.y - uBack);
+  vec3 d = normalize(uRight * (s.x + uShift.x) * uLens.x + uUp * (s.y + uShift.y) * uLens.y - uBack);
   float b = dot(uEye, d);
   float h = b * b - dot(uEye, uEye) + 2.62;
   if (h < 0.0) discard;

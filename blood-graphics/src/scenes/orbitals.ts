@@ -22,14 +22,15 @@ out vec4 color;
 uniform sampler3D uFrom, uTo;
 uniform vec3 uRight, uUp, uBack, uEye, uPhase;
 uniform vec2 uLens, uPeak;
-uniform float uShift, uTime, uBlend, uDensity, uCut;
+uniform vec2 uShift;
+uniform float uTime, uBlend, uDensity, uCut;
 vec2 turn(vec2 a, float t) {
   float c = cos(t), s = sin(t);
   return vec2(a.x * c - a.y * s, a.x * s + a.y * c);
 }
 void main() {
   vec2 s = vUv * 2.0 - 1.0;
-  vec3 d = normalize(uRight * (s.x + uShift) * uLens.x + uUp * s.y * uLens.y - uBack);
+  vec3 d = normalize(uRight * (s.x + uShift.x) * uLens.x + uUp * (s.y + uShift.y) * uLens.y - uBack);
   vec3 a = (-1.0 - uEye) / d;
   vec3 b = (1.0 - uEye) / d;
   vec3 low = min(a, b), high = max(a, b);

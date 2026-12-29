@@ -48,7 +48,7 @@ export class Engine {
   private pointer = { x: 0, y: 0, active: false }
   private size = { width: 1, height: 1, ratio: 1, touch: false }
   private playing = true
-  private inset = 0
+  private inset = { right: 0, bottom: 0 }
   private visible = true
   private time = 0
   private last = 0
@@ -119,7 +119,7 @@ export class Engine {
         this.scenes.get(this.current)?.click?.(this.frame(0))
         break
       case "inset":
-        this.inset = command.pixels
+        this.inset = command
         break
       case "play":
         this.playing = command.playing
@@ -256,7 +256,7 @@ export class Engine {
     for (let i = 0; i < 16; i++) this.tint[i] += (goal[i] - this.tint[i]) * Math.min(1, step * 5)
     const dt = this.playing ? step : 0
     this.time += dt
-    this.camera.inset = this.inset / this.size.width
+    this.camera.inset = [this.inset.right / this.size.width, -this.inset.bottom / this.size.height]
     this.camera.update(step, this.output.width / this.output.height, this.playing)
     const scene = this.scenes.get(this.current)!
     const frame = this.frame(dt)

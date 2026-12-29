@@ -13,7 +13,8 @@ out vec4 color;
 uniform sampler2D uPaths, uNoise;
 uniform vec3 uRight, uUp, uBack, uEye;
 uniform vec2 uLens;
-uniform float uShift, uShadow, uTime, uDisk, uGlow;
+uniform vec2 uShift;
+uniform float uShadow, uTime, uDisk, uGlow;
 const float HALF = ${COLUMNS / 2}.0;
 float column(float angle) {
   if (angle < uShadow) return HALF - 0.5 - clamp(sqrt(1.0 - angle / uShadow) * HALF - 0.5, 0.0, HALF - 1.0) - 0.5;
@@ -79,7 +80,7 @@ vec4 disk(vec3 p, vec3 heading, float r) {
 }
 void main() {
   vec2 s = vUv * 2.0 - 1.0;
-  vec3 d = normalize(uRight * (s.x + uShift) * uLens.x + uUp * s.y * uLens.y - uBack);
+  vec3 d = normalize(uRight * (s.x + uShift.x) * uLens.x + uUp * (s.y + uShift.y) * uLens.y - uBack);
   vec3 e1 = normalize(uEye);
   float along = dot(d, e1);
   vec3 lateral = d - along * e1;
