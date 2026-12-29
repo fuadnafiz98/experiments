@@ -609,6 +609,31 @@ def _nearest_members(source, schema, planned, members):
     return _with_vectors(source, schema, planned, page, vectors)
 
 
+def rank_in_one_scan(source, parts, schema, metric):
+    """What select() returns for each of several kNN parts on one column without filters, or a Fallback.
+
+    The column is read once and not kept in memory.
+    """
+    planned = [_planned(part, schema, metric) for part in parts]
+    column, dims = planned[0].column, planned[0].dims
+    found = [([], np.zeros(0)) for _ in planned]
+    rows = source.db.execute(bodies.resolved(source.db, SCAN), (source.name, column))
+    while batch := rows.fetchmany(SCAN_BATCH_ROWS):
+        source.vectors += len(batch)
+        keys, matrix = [row[0] for row in batch], _matrix([row[1] for row in batch], dims)
+        for place, one in enumerate(planned):
+            check()
+            distances = dense_distances(matrix, one.query, one.metric)
+            if not np.isfinite(distances).all():
+                raise Fallback
+            kept_keys, kept = found[place]
+            found[place] = nearest([*kept_keys, *keys], np.concatenate([kept, distances]), one.needed)
+    return [
+        _nearest_members(source, schema, one, sorted(keys))
+        for one, (keys, _) in zip(planned, found, strict=True)
+    ]
+
+
 def _ranked(source, planned, members, view):
     """(keys, distances, vectors compared) of the nearest under `members`, from a View if not None."""
     if view is not None:

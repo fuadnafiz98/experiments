@@ -376,3 +376,34 @@ def test_recall_falls_back_to_the_scan(tmp_path, monkeypatch, case):
     result, scans = scans_during_recall(store, monkeypatch, {**body, "include_ground_truth": True})
     assert scans >= 1
     assert result["ground_truth"][0]["nearest_neighbors"] == exact_rows(store, query_vector, 5, filters)
+
+
+@pytest.mark.parametrize("metric", ["cosine_distance", "euclidean_squared"])
+def test_a_recall_reads_a_column_that_is_not_in_memory_once(tmp_path, monkeypatch, metric):
+    few_probes(monkeypatch)
+    monkeypatch.setenv("REEF_ANN_PROBES", "1")
+    rng = np.random.default_rng(5)
+    data = np.concatenate([rng.normal(size=(ROWS, DIMS)).round(1)] * 2)
+    rows = [{"id": i, "v": vector.tolist()} for i, vector in enumerate(data)]
+    store = Store(tmp_path / "x.db")
+    schema = {"id": "uint", "v": {"type": f"[{DIMS}]f32", "ann": True}}
+    body = {"schema": schema, "distance_metric": metric, "create_namespace": True, "upsert_rows": rows}
+    write(store, "ns", body)
+    asked = {"num": 12, "top_k": 7, "include_ground_truth": True}
+    reads = []
+    select = ann.select
+
+    def counted(source, part, *args, **options):
+        reads.append(part["rank_by"][1])
+        return select(source, part, *args, **options)
+
+    monkeypatch.setattr(ann, "select", counted)
+    with store.transaction() as db:
+        random.seed(3)
+        together = recall.evaluate(store, db, "ns", asked)
+        assert reads.count("kNN") == 0
+        monkeypatch.setattr(recall, "_truth_in_one_scan", lambda *args: None)
+        random.seed(3)
+        assert recall.evaluate(store, db, "ns", asked) == together
+        assert reads.count("kNN") == 12
+    assert 0 < together["avg_recall"] < 1

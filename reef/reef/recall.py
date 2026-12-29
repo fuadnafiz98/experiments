@@ -114,15 +114,24 @@ def _evaluate(store, db, name, body):
     ann_count = exact_count = 0
     recall = 0.0
     truth = []
-    for expr in checked(searches, interval=1):
-        spec = {
+    specs = [
+        {
             "rank_by": expr,
             "filters": body.get("filters"),
             "top_k": top_k,
             "include_attributes": [expr[0]],
         }
-        knn = {**spec, "rank_by": [expr[0], "kNN", expr[2]]}
-        exact = _sidecar_truth(store, db, info, knn) if sidecar else None
+        for expr in searches
+    ]
+    exhaustive = [{**spec, "rank_by": [column, "kNN", spec["rank_by"][2]]} for spec in specs]
+    together = _truth_in_one_scan(store, db, info, exhaustive, sidecar)
+    for place, (expr, spec, knn) in enumerate(
+        checked(zip(searches, specs, exhaustive, strict=True), interval=1)
+    ):
+        if together is not None:
+            exact = together[place]
+        else:
+            exact = _sidecar_truth(store, db, info, knn) if sidecar else None
         if exact is None:
             if rows is None:
                 rows = list(store.documents(db, name))
@@ -214,6 +223,28 @@ def exact_ids(store, db, info, part):
     """
     found = _sidecar_truth(store, db, info, part, whole=False)
     return None if found is None else [row["id"] for row in found]
+
+
+def _truth_in_one_scan(store, db, info, exhaustive, sidecar):
+    """What _sidecar_truth returns for each of several searches, or None to ask it for one at a time.
+
+    That is for a column that searches do not hold in memory: reading it takes longer than comparing.
+    """
+    if not sidecar or len(exhaustive) < 2 or exhaustive[0]["filters"] is not None:
+        return None
+    schema, metric = info["schema"], info["metric"]
+    source = IndexedSource(store, db, info)
+    column = exhaustive[0]["rank_by"][0]
+    if ann.way(source, column, sidecar.dims) not in (ann.Way.PROBE, ann.Way.MISSED):
+        return None
+    try:
+        found = ann.rank_in_one_scan(source, exhaustive, schema, metric)
+    except ann.Fallback:
+        return None
+    return [
+        query(candidates, knn, schema, metric)["rows"]
+        for candidates, knn in zip(found, exhaustive, strict=True)
+    ]
 
 
 def _sidecar_truth(store, db, info, knn, whole=True):
