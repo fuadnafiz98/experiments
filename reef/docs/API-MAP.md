@@ -12,12 +12,12 @@ This file compares Reef with the public turbopuffer documentation, item by item.
 | [Full-text and hybrid search](#t-rows) | 178 | 160 | 10 | 1 | 7 |
 | [Vector search, recall, sharding, testing](#v-rows) | 119 | 87 | 13 | 1 | 18 |
 | [Schema, metadata, namespaces, pinning](#s-rows) | 272 | 225 | 22 | 2 | 23 |
-| [Embedding, reranking, export, branching, backups](#d-rows) | 192 | 115 | 53 | 1 | 23 |
+| [Embedding, reranking, export, branching, backups](#d-rows) | 192 | 118 | 50 | 1 | 23 |
 | [Service: API basics, errors, limits, security, roadmap](#a-rows) | 379 | 248 | 51 | 24 | 56 |
 | [Official SDKs (Python 3.5.0, TypeScript 2.16.0)](#k-rows) | 93 | 78 | 10 | 0 | 5 |
-| **Total** | **1847** | **1436** | **210** | **36** | **165** |
+| **Total** | **1847** | **1439** | **207** | **36** | **165** |
 
-Without the rows that cannot apply, 1436 of 1682 rows are done (85.4 %).
+Without the rows that cannot apply, 1439 of 1682 rows are done (85.6 %).
 
 How to read the status:
 
@@ -1320,7 +1320,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | D52 | Attribute cannot be deleted in place | [export](https://turbopuffer.com/docs/export) | done | Schema {s:null} -> 400 'Invalid schema settings for s' |
 | D53 | Most index settings cannot be changed in place | [export](https://turbopuffer.com/docs/export) | done | Other settings belong to the schema area |
 | D54 | Upsert into a new namespace that sets the new schema on its first write | [export](https://turbopuffer.com/docs/export) | done | S2 {upsert_rows,schema:{num:{type:string,full_text_search:true}}} -> 200 |
-| D55 | schema embed: "\<model>" (string form) | [embedding](https://turbopuffer.com/docs/embedding) | partial | No model out of the box except the lexical local/hash-v1. All models share one endpoint address and token, so models of several makers need a gateway |
+| D55 | schema embed: "\<model>" (string form) | [embedding](https://turbopuffer.com/docs/embedding) | partial | No model out of the box except the lexical local/hash-v1. Each registered model can have its own address and token |
 | D56 | embed.model (object form) | [embedding](https://turbopuffer.com/docs/embedding) | done | Embed {model,dims:1024} -> 200 (configured server) |
 | D57 | embed.dims | [embedding](https://turbopuffer.com/docs/embedding) | done | Every documented size of all 26 models -> 200 for f16 and f32, embedding query on each -> 200 (configured server). A provider that ignores dimensions works with "truncate": true in the entry of the model |
 | D58 | embed.dtype, the choice among a model's data types | [embedding](https://turbopuffer.com/docs/embedding) | partial | I8 refused |
@@ -1390,7 +1390,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | D122 | Data type f32 for embeddings | [embedding](https://turbopuffer.com/docs/embedding) | done | 200 for all 26 models at every size (configured server) |
 | D123 | Data type i8 for embeddings (12 listed models) | [embedding](https://turbopuffer.com/docs/embedding) | missing | I8 embeddings cannot be generated or used with Embed |
 | D124 | Default output dimension per model | [embedding](https://turbopuffer.com/docs/embedding) | done | Embed "\<model>" gave the documented default for all 26, compared by script with the fetched page (configured server) |
-| D125 | Input longer than the context length is truncated, not rejected | [embedding](https://turbopuffer.com/docs/embedding) | partial | Cut at the context length of the model, counted as 4 bytes per token. Usual English text fits. Text with more tokens per byte, such as lists of numbers, can still exceed the limit, and the endpoint may refuse it |
+| D125 | Input longer than the context length is truncated, not rejected | [embedding](https://turbopuffer.com/docs/embedding) | done | Cut at the context length of the model, counted as 4 bytes per token. A text that the endpoint still refuses as too long is cut further, to the token counts in the refusal or by half. With llama.cpp and qwen3-embedding-0.6b, 30 texts of 2 to 30 KB (prose, code, numbers, base64, hex, Chinese) were stored in one write |
 | D126 | Long source text and the filterable limit | [embedding](https://turbopuffer.com/docs/embedding) | done | Follows the documented 4 KiB limit and the documented filterable default, which embed does not switch off. |
 | D127 | Query and document prompts added per model | [embedding](https://turbopuffer.com/docs/embedding) | partial | Nothing is added unless the operator configures templates, so models that tell queries from documents may lose quality silently; an input type field cannot be sent at all |
 | D128 | Pricing per million tokens and calculator | [embedding](https://turbopuffer.com/docs/embedding) | not applicable | Billing |
@@ -1420,14 +1420,14 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | D152 | Works over full-text search | [reranking](https://turbopuffer.com/docs/reranking) | done | rank_by \[text,BM25,q\] with rerank_by -> 200 |
 | D153 | Works over vector search | [reranking](https://turbopuffer.com/docs/reranking) | done | rank_by \[text,ANN,\[Embed,q\]\] with rerank_by -> 200 |
 | D154 | Works over another ranking function | [reranking](https://turbopuffer.com/docs/reranking) | done | rank_by \[n,desc\] and order_by \[n,desc\] with rerank_by -> 200; Sum of BM25 by the first mapper |
-| D155 | Model chosen per query, several models side by side | [reranking](https://turbopuffer.com/docs/reranking) | partial | One external model per server (REEF_RERANK_MODEL) beside the local one, so the page's comparison of several models is not possible without restarts |
-| D156 | Model cohere/rerank-v3.5 (4,096 tokens) | [reranking](https://turbopuffer.com/docs/reranking) | partial | Needs an operator endpoint that knows this exact name: Reef sends 'cohere/rerank-v3.5' unchanged and has no alias for rerankers |
-| D157 | Model typesafe/jev-1.13.0 (32,000 tokens) | [reranking](https://turbopuffer.com/docs/reranking) | partial | Needs an operator endpoint; name sent unchanged |
-| D158 | Model typesafe/jev-1.16.0 (32,000 tokens) | [reranking](https://turbopuffer.com/docs/reranking) | partial | Needs an operator endpoint; name sent unchanged |
-| D159 | Model voyage/rerank-3 (32,000 tokens) | [reranking](https://turbopuffer.com/docs/reranking) | partial | Needs an operator endpoint in Cohere style (results\[\].relevance_score) that knows this exact name |
-| D160 | Model voyage/rerank-3-lite (32,000 tokens) | [reranking](https://turbopuffer.com/docs/reranking) | partial | Needs an operator endpoint in Cohere style that knows this exact name |
-| D161 | Model zeroentropy/zerank-2 (32,768 tokens) | [reranking](https://turbopuffer.com/docs/reranking) | partial | Needs an operator endpoint; name sent unchanged |
-| D162 | Context length caps the tokens considered per pair | [reranking](https://turbopuffer.com/docs/reranking) | partial | No truncation in Reef for reranking; the result depends on the endpoint |
+| D155 | Model chosen per query, several models side by side | [reranking](https://turbopuffer.com/docs/reranking) | done | `REEF_RERANK_MODELS` registers several models, each with its own address, token and alias |
+| D156 | Model cohere/rerank-v3.5 (4,096 tokens) | [reranking](https://turbopuffer.com/docs/reranking) | partial | Needs an operator endpoint in Cohere style; `REEF_RERANK_MODELS` maps this name to the name the endpoint knows |
+| D157 | Model typesafe/jev-1.13.0 (32,000 tokens) | [reranking](https://turbopuffer.com/docs/reranking) | partial | Needs an operator endpoint in Cohere style; `REEF_RERANK_MODELS` maps this name to the name the endpoint knows |
+| D158 | Model typesafe/jev-1.16.0 (32,000 tokens) | [reranking](https://turbopuffer.com/docs/reranking) | partial | Needs an operator endpoint in Cohere style; `REEF_RERANK_MODELS` maps this name to the name the endpoint knows |
+| D159 | Model voyage/rerank-3 (32,000 tokens) | [reranking](https://turbopuffer.com/docs/reranking) | partial | Needs an operator endpoint in Cohere style; `REEF_RERANK_MODELS` maps this name to the name the endpoint knows |
+| D160 | Model voyage/rerank-3-lite (32,000 tokens) | [reranking](https://turbopuffer.com/docs/reranking) | partial | Needs an operator endpoint in Cohere style; `REEF_RERANK_MODELS` maps this name to the name the endpoint knows |
+| D161 | Model zeroentropy/zerank-2 (32,768 tokens) | [reranking](https://turbopuffer.com/docs/reranking) | partial | Needs an operator endpoint in Cohere style; `REEF_RERANK_MODELS` maps this name to the name the endpoint knows |
+| D162 | Context length caps the tokens considered per pair | [reranking](https://turbopuffer.com/docs/reranking) | done | A pair is cut at `max_input_bytes`, and further when the endpoint refuses it as too long. Passages and questions of up to five times the context of qwen3-reranker-0.6b were ranked |
 | D163 | Keep the first-stage score with compute_attributes BM25 | [reranking](https://turbopuffer.com/docs/reranking) | done | compute_attributes {bm25_score:\[text,BM25,q\]} -> \$dist 0.5 and bm25_score 2.08; page's example ran |
 | D164 | VectorDist computed attribute for vector search | [reranking](https://turbopuffer.com/docs/reranking) | done | {vd:\[text,VectorDist,\[Embed,q\]\]} -> vd 0.451 beside \$dist 0.5 |
 | D165 | Same-named computed attribute needs one definition in all subqueries | [reranking](https://turbopuffer.com/docs/reranking) | done | Same definition -> 200; different -> 400 "Computed attribute 'b' must use the same definition in every subquery" |

@@ -1,8 +1,9 @@
 """HTTP client for the operator's embedding and reranking providers, and the memory of their vectors.
 
-One `Client` per task posts JSON to `REEF_<task>_URL` over connections that are kept open, repeats
-requests that failed for a passing reason, and turns every failure into a `ModelUnavailable`. The
-URL, the authorization and the proxy are server-side configuration, never request fields.
+One `Client` per task posts JSON to `REEF_<task>_URL`, or to the endpoint of the model, over connections
+that are kept open, repeats requests that failed for a passing reason, and turns every failure into a
+`ModelUnavailable`. The URL, the authorization and the proxy are server-side configuration, never
+request fields.
 
 All pauses of a query's request together stay below MAX_QUERY_PAUSE, so that a query does not hold
 up others for long. A connection idle for IDLE_SECONDS is not used again, as a firewall may have
@@ -24,6 +25,7 @@ from array import array
 from base64 import b64encode
 from collections import OrderedDict
 from concurrent.futures import Future
+from contextlib import suppress
 from threading import Lock
 from typing import NamedTuple
 from urllib import request
@@ -86,6 +88,16 @@ _SECRET_PLACES = (
 )
 _PATH_KEY = re.compile(r"(?=.*[0-9])(?=.*[A-Za-z])[\w.~%+=-]{16,}")
 ENTRY_BYTES = 300
+_LENGTH = r"\b(?:context|tokens|(?:sequence|input|prompt|model)[ _]length)"
+_TOO_LONG = re.compile(
+    r"exceed_context|too many tokens|too large to process|"
+    r"(?:input|prompt|text|sequence|document|query)s? (?:is |are )?too long|"
+    rf"(?:exceed\w*|max\w*|(?:longer|larger|more|less|fewer) than)\b.{{0,80}}?{_LENGTH}|"
+    rf"{_LENGTH}.{{0,80}}?\bexceed",
+    re.IGNORECASE | re.DOTALL,
+)
+_NAMES_INPUT = re.compile(r"input|prompt|tokens", re.IGNORECASE)
+_TOKEN_COUNT = re.compile(r"\b([1-9]\d*) (?:\w+ )?tokens")
 
 
 class ModelUnavailable(RuntimeError):
@@ -103,6 +115,20 @@ class ModelTimeout(ModelUnavailable):
 
     def __init__(self, message):
         super().__init__(message, {"Retry-After": str(TIMEOUT_RETRY_AFTER)})
+
+
+class ModelInputTooLong(ModelUnavailable):
+    """A provider refused a request because a text in it has too many tokens.
+
+    `tokens` and `limit` are the two counts that the provider names, or None. Without `lasting` the
+    server only lacked room for all that it was working on, so the same text may pass alone or later.
+    """
+
+    def __init__(self, message, headers, text, lasting):
+        super().__init__(message, headers)
+        counts = [int(count) for count in _TOKEN_COUNT.findall(text)]
+        self.tokens, self.limit = (max(counts), min(counts)) if len(counts) > 1 else (None, None)
+        self.lasting = lasting
 
 
 class ModelRateLimited(ModelUnavailable):
@@ -150,6 +176,13 @@ def _error_detail():
     return env_int("REEF_MODEL_ERROR_DETAIL", 0)
 
 
+class Endpoint(NamedTuple):
+    """The address of a provider and the bearer token for it, if it needs one."""
+
+    url: str
+    token: str | None = None
+
+
 class _Target(NamedTuple):
     """Where a connection leads; equal targets can share kept connections."""
 
@@ -184,26 +217,39 @@ class Client:
         self._lock = Lock()
         self._idle = []
 
+    def endpoint(self):
+        """The endpoint of the models that have none of their own."""
+        url = os.environ.get(f"REEF_{self.task}_URL", "")
+        return Endpoint(url, os.environ.get(f"REEF_{self.task}_TOKEN"))
+
     def timeout(self):
         """Seconds that one request, with its repeats, may take."""
         return env_int(f"REEF_{self.task}_TIMEOUT_SECONDS", 15, 1)
 
     def time_limit(self):
-        """The monotonic time at which a request started now ends, at the latest with its query."""
+        """The monotonic time at which a request started now ends, at the latest with its query.
+
+        A query whose time is already over raises QueryTimeout, as it did not wait for the provider.
+        """
+        deadline.check()
         limit = time.monotonic() + self.timeout()
         query_limit = deadline._deadline.get()
         return limit if query_limit is None else min(limit, query_limit)
 
     def timed_out(self):
-        """The error for a request that reached its time limit; raises QueryTimeout for a query's."""
-        deadline.check()
+        """The error for a request that reached its time limit, be it its own or that of its query."""
+        with suppress(deadline.QueryTimeout):
+            deadline.check()
         return ModelTimeout(f"Model request failed: the {self.name} provider did not answer in time")
 
-    def post(self, data):
+    def post(self, data, endpoint=None):
         """Send `data` and return the decoded JSON answer, repeating what failed for a passing reason.
 
+        A refusal because of the length of several texts is not repeated, as the caller can divide them.
         The error may hold the token, so only its type is logged.
         """
+        endpoint = endpoint or self.endpoint()
+        several = len(data.get("documents", data.get("input", ()))) > 1
         body = json.dumps(data).encode()
         limit = self.time_limit()
         retries = _retries()
@@ -212,13 +258,16 @@ class Client:
             after = cause = None
             passing = True
             try:
-                status, headers, raw = self._exchange(body, limit)
+                status, headers, raw = self._exchange(body, limit, endpoint)
             except TimeoutError as exc:
                 logger.warning("%s provider: %s", self.name, str(exc) or "timed out")
                 failure, cause = self.timed_out(), exc
             except (OSError, http.client.HTTPException) as exc:
                 logger.warning(
-                    "%s provider: %s: %s", self.name, type(exc).__name__, self._shown(str(exc))
+                    "%s provider: %s: %s",
+                    self.name,
+                    type(exc).__name__,
+                    self._shown(str(exc), endpoint),
                 )
                 failure = ModelUnavailable(
                     f"Model request failed: the connection to the {self.name} provider failed"
@@ -232,7 +281,9 @@ class Client:
                     return self._decoded(raw)
                 after = _seconds(headers.get("Retry-After", ""))
                 passing = status == 429 or status >= 500
-                failure = self._refusal(status, after, raw)
+                failure = self._refusal(status, after, raw, endpoint)
+                if isinstance(failure, ModelInputTooLong):
+                    passing = not (failure.lasting or several)
             pause = FIRST_PAUSE * 2**attempt if after is None else int(after)
             pauses_left -= pause
             if not passing or attempt >= retries or pauses_left < 0 or time.monotonic() + pause >= limit:
@@ -249,20 +300,31 @@ class Client:
             logger.warning("%s provider: the answer is not valid JSON", self.name)
             raise ModelUnavailable("Model request failed") from exc
 
-    def _refusal(self, status, retry_after, raw):
-        """Log an answer other than 2xx and return the error for it."""
-        text = self._shown(raw.decode(errors="replace"))
-        logger.warning("%s provider answered %d: %s", self.name, status, text)
+    def _refusal(self, status, retry_after, raw, endpoint=None):
+        """Log an answer other than 2xx and return the error for it.
+
+        A text that is too long is no fault of the provider, and the caller sends it again shorter.
+        """
+        reason = raw.decode(errors="replace")
+        text = self._shown(reason, endpoint)
+        too_long = status == 413 or (status in (400, 422) or status >= 500) and _TOO_LONG.search(reason)
+        level = logging.INFO if too_long else logging.WARNING
+        logger.log(level, "%s provider answered %d: %s", self.name, status, text)
         if status == 429:
             return ModelRateLimited(retry_after)
         message = f"Model request failed: the {self.name} provider answered {status}"
         if text and _error_detail():
             message += f": {text}"
-        return ModelUnavailable(message, {"x-should-retry": "false"} if 400 <= status < 500 else None)
+        headers = {"x-should-retry": "false"} if 400 <= status < 500 else None
+        if too_long:
+            lasting = status < 500 or _NAMES_INPUT.search(reason) is not None
+            return ModelInputTooLong(message, headers, reason, lasting)
+        return ModelUnavailable(message, headers)
 
-    def _shown(self, text):
+    def _shown(self, text, endpoint=None):
         """The beginning of a provider's text as it may be logged and shown, without secrets."""
-        secrets = _secrets(self._token(), os.environ.get(f"REEF_{self.task}_URL", ""))
+        endpoint = endpoint or self.endpoint()
+        secrets = _secrets(endpoint.token, endpoint.url)
         for secret, name in secrets:
             text = text.replace(secret, name)
         text = _without_cut_secret(text, secrets)
@@ -270,16 +332,12 @@ class Client:
             text = place.sub(hidden, text)
         return _shown(text)
 
-    def _token(self):
-        return os.getenv(f"REEF_{self.task}_TOKEN")
-
-    def _exchange(self, body, limit):
+    def _exchange(self, body, limit, endpoint):
         """Send one request and return (status, headers, body); a refusal's body is cut short.
 
         A provider may close a kept connection at any time, which is no failure of its own.
         """
-        url = os.environ[f"REEF_{self.task}_URL"]
-        parts = urlsplit(url)
+        parts = urlsplit(endpoint.url)
         if parts.scheme not in ("http", "https") or not parts.hostname:
             raise ValueError("Provider URL must start with http:// or https:// and name a host")
         proxy = proxy_for(parts.scheme, parts.hostname)
@@ -287,8 +345,8 @@ class Client:
         target = _Target(parts.scheme, parts.hostname, port, proxy)
         path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
         headers = {"Content-Type": "application/json", "User-Agent": "reef"}
-        if token := self._token():
-            headers["Authorization"] = "Bearer " + token
+        if endpoint.token:
+            headers["Authorization"] = "Bearer " + endpoint.token
         if proxy is not None and parts.scheme == "http":
             path = f"http://{parts.netloc.rpartition('@')[2]}{path}"
             headers |= target.proxy_headers()

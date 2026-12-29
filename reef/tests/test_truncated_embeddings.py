@@ -63,6 +63,13 @@ def test_a_vector_that_cannot_be_cut_is_refused(register, vector):
         embed()
 
 
+@pytest.mark.parametrize("zero", [0, 0.0, -0.0])
+def test_a_vector_of_zeros_is_refused(register, zero):
+    register([zero, zero])
+    with pytest.raises(ModelUnavailable, match="Invalid vector from model"):
+        embed()
+
+
 def test_the_setting_has_to_be_true_or_false(register):
     register([3.0, 4.0], truncate="yes")
     with pytest.raises(ValueError, match="truncate"):

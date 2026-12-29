@@ -159,7 +159,8 @@ def test_the_deadline_runs_from_the_arrival_of_the_query(client, monkeypatch, ta
         started = time.monotonic()
         late = ask(client, embedded("nobody answers") if task == "EMBED" else RERANKED)
         assert 0.3 <= time.monotonic() - started < 2
-    assert late.status_code == 503 and "REEF_QUERY_TIMEOUT_SECONDS" in late.json()["error"]
+    assert late.status_code == 504 and "provider did not answer in time" in late.json()["error"]
+    assert late.headers["retry-after"] == "1"
 
 
 def test_the_time_at_the_provider_counts_for_the_search(docs, remote, monkeypatch):

@@ -371,9 +371,37 @@ def test_a_slow_body_counts_against_the_same_limit(stand_in, monkeypatch):
 def test_a_query_waits_no_longer_than_its_deadline(silent, monkeypatch, parts):
     monkeypatch.setenv("REEF_EMBED_MAX_INPUTS", "1")
     started = time.monotonic()
-    with pytest.raises(deadline.QueryTimeout), deadline.query_deadline(0.3):
+    with pytest.raises(provider.ModelTimeout), deadline.query_deadline(0.3):
         embed(*["one", "two"][:parts])
     assert time.monotonic() - started < 3
+
+
+@pytest.mark.parametrize("task", ["EMBED", "RERANK"])
+@pytest.mark.parametrize("sooner", ["query", "provider"])
+def test_a_slow_provider_is_a_504_whichever_limit_ends_first(api, silent, monkeypatch, task, sooner):
+    """See https://turbopuffer.com/docs/errors: such a timeout has a Retry-After header."""
+    silent.before = lambda data: None
+    assert upsert(api, "a", "one").is_success
+    release = threading.Event()
+    silent.before = lambda data: release.wait(10)
+    monkeypatch.setenv("REEF_QUERY_TIMEOUT_SECONDS", "1" if sooner == "query" else "9")
+    monkeypatch.setenv(f"REEF_{task}_TIMEOUT_SECONDS", "9" if sooner == "query" else "1")
+    if task == "EMBED":
+        late = ask(api, "a", "two")
+    else:
+        rerank = {"model": "r", "query": "q", "attribute": "text"}
+        body = {"rank_by": ["id", "asc"], "top_k": 1, "rerank_by": rerank}
+        late = api.post("/v2/namespaces/a/query", json=body)
+    release.set()
+    assert late.status_code == 504 and late.headers["Retry-After"] == "1"
+    assert "x-should-retry" not in late.headers
+    assert "provider did not answer in time" in late.json()["error"]
+
+
+def test_a_query_without_time_left_does_not_blame_the_provider(stand_in):
+    with pytest.raises(deadline.QueryTimeout), deadline.query_deadline(1e-9):
+        embed("one")
+    assert stand_in.requests == []
 
 
 def test_a_cancelled_query_is_not_repeated(stand_in):
@@ -635,7 +663,7 @@ def test_a_waiting_query_keeps_its_own_deadline(stand_in):
         first = pool.submit(embed, "shared")
         while not stand_in.requests:
             time.sleep(0.01)
-        with pytest.raises(deadline.QueryTimeout), deadline.query_deadline(0.2):
+        with pytest.raises(provider.ModelTimeout), deadline.query_deadline(0.2):
             embed("shared")
         assert not first.done()
         release.set()

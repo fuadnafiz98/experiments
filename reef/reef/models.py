@@ -2,8 +2,10 @@
 
 An entry of REEF_EMBED_MODELS under a name of HOSTED_DIMS that states no size takes its sizes from
 there, the default last. A text longer than the context length of its model is cut at its end: at
-`max_input_bytes` of the entry, or else at four bytes to a token of CONTEXT_TOKENS. A vector longer than
-the column is refused, unless the entry has `truncate`: then its first values are used.
+`max_input_bytes` of the entry, or else at four bytes to a token of CONTEXT_TOKENS. One that the provider
+still finds too long is cut further, after it was refused alone, so that the cut depends on nothing but
+the text and the model. A vector longer than the column is refused, unless the entry has `truncate`:
+then its first values are used.
 """
 
 import hashlib
@@ -22,7 +24,7 @@ from typing import NamedTuple
 
 from . import metrics
 from .deadline import query_deadline
-from .provider import CLIENTS, MEMORY, ModelUnavailable, cache_bytes
+from .provider import CLIENTS, MEMORY, Endpoint, ModelInputTooLong, ModelUnavailable, cache_bytes
 from .provider import ModelRateLimited as ModelRateLimited
 from .query import MAX_LIMIT, _attribute_type, _page, _parse_limit, _project_attributes, query
 from .schema import embedding_aliases
@@ -94,12 +96,14 @@ CONTEXT_TOKENS = {
 }
 DEFAULT_CONTEXT_TOKENS = 32768
 BYTES_PER_TOKEN = 4
+MAX_CUTS = 10
+CUT_MARGIN_PERCENT = 95
 
 
 @cache
 def _log_hosted(model, alias):
     """Log once per process which upstream model answers under a hosted model's name."""
-    logger.info("embedding model %s is answered by %s at REEF_EMBED_URL", model, alias)
+    logger.info("embedding model %s is answered by %s at its endpoint", model, alias)
 
 
 def _with_hosted_shape(model, config):
@@ -108,23 +112,48 @@ def _with_hosted_shape(model, config):
     if sizes is None or "dims" in config or "default_dims" in config:
         return config
     _log_hosted(model, str(config.get("alias", model)))
-    return {"dims": sizes, "default_dims": sizes[-1], "dtypes": ("f16", "f32")} | config
+    return {"dims": sizes, "default_dims": sizes[-1]} | config
+
+
+def _registered(task, kind, model):
+    """The entry of a model in REEF_<task>_MODELS, or None if it has none or no endpoint."""
+    variable = f"REEF_{task}_MODELS"
+    models = json.loads(os.getenv(variable, "{}"))
+    if not isinstance(models, dict):
+        raise ValueError(f"{variable} must be a JSON object")
+    config = models.get(model)
+    if model in models and not isinstance(config, dict):
+        raise ValueError(f"Invalid configuration for {kind} model {model!r}")
+    return config if config and config.get("url") or os.getenv(f"REEF_{task}_URL") else None
+
+
+def _endpoint(task, config):
+    """What `_post` needs besides the request: the model's own endpoint, or nothing for the common one.
+
+    The common token is not sent to a model's own address. No error shows a value of the entry, since an
+    operator may have written the token in the wrong place.
+    """
+    url, token, variable = (config.get(name) for name in ("url", "token", "token_env"))
+    if not (url or token or variable):
+        return ()
+    if any(not isinstance(value, str | None) for value in (url, token, variable)):
+        raise ValueError("url, token and token_env of a model must be strings")
+    if token and variable:
+        raise ValueError("A model takes either token or token_env")
+    if variable and not (token := os.getenv(variable)):
+        raise ValueError("The variable that token_env of a model names is not set")
+    return (Endpoint(url or os.environ[f"REEF_{task}_URL"], token),)
 
 
 def _embedding_config(model):
     if not isinstance(model, str) or not model:
         raise ValueError(f"Unknown embedding model {model!r}")
-    if os.getenv("REEF_EMBED_URL"):
-        models = json.loads(os.getenv("REEF_EMBED_MODELS", "{}"))
-        if not isinstance(models, dict):
-            raise ValueError("REEF_EMBED_MODELS must be a JSON object")
-        if model in models:
-            config = models[model]
-            if not isinstance(config, dict):
-                raise ValueError(f"Invalid configuration for embedding model {model!r}")
-            return _with_hosted_shape(model, config)
-        if model == os.getenv("REEF_EMBED_MODEL"):
-            return {"default_dims": int(os.getenv("REEF_EMBED_DIMS", "512")), "default_dtype": "f32"}
+    config = _registered("EMBED", "embedding", model)
+    if config is not None:
+        return _with_hosted_shape(model, config)
+    if os.getenv("REEF_EMBED_URL") and model == os.getenv("REEF_EMBED_MODEL"):
+        dims = int(os.getenv("REEF_EMBED_DIMS", "512"))
+        return {"default_dims": dims, "default_dtype": "f32", "dtypes": ("f32",)}
     raise ValueError(f"Unknown embedding model {model!r}")
 
 
@@ -145,12 +174,12 @@ def validate_model_shape(model, dims, dtype):
     config = _embedding_config(model)
     if dims not in config.get("dims", [config.get("default_dims")]):
         raise ValueError(f"Model {model} does not support {dims} dimensions")
-    if dtype not in config.get("dtypes", [config.get("default_dtype", "f16")]):
+    if dtype not in config.get("dtypes", ("f16", "f32")):
         raise ValueError(f"Model {model} does not support {dtype} precision")
 
 
-def _post(task, data):
-    return CLIENTS[task].post(data)
+def _post(task, data, endpoint=None):
+    return CLIENTS[task].post(data, endpoint)
 
 
 def _ordered(items, count, field):
@@ -188,7 +217,7 @@ def _fitted(vector, dims, dtype, truncate):
     With `truncate`, a vector longer than `dims` is cut to its first values, scaled to unit length.
     The error asks clients not to repeat the request where the model would answer the same again.
     """
-    if not isinstance(vector, list) or not all(map(_finite, vector)):
+    if not isinstance(vector, list) or not all(map(_finite, vector)) or not any(vector):
         raise ModelUnavailable("Invalid vector from model")
     lasting = {"x-should-retry": "false"}
     if len(vector) > dims and truncate:
@@ -221,6 +250,26 @@ def _estimated_tokens(text):
 def _cut(text, size):
     """The longest beginning of a text that has at most `size` bytes and ends with a whole character."""
     return text.encode()[:size].decode(errors="ignore")
+
+
+def _shorter(size, refusal):
+    """How many of the `size` bytes of a refused input to send next, by the token counts if known."""
+    if refusal.limit is None:
+        return size // 2
+    return size * refusal.limit * CUT_MARGIN_PERCENT // (refusal.tokens * 100)
+
+
+def _divided(items, sizes, refusal):
+    """Two parts of the `items` of a refused request, whose lengths in bytes are `sizes`.
+
+    What has fewer bytes than the model reads tokens is not too long, so it goes on together.
+    """
+    fits = [refusal.limit is not None and size < refusal.limit for size in sizes]
+    if len(set(fits)) == 2:
+        pairs = list(zip(items, fits, strict=True))
+        return [item for item, fit in pairs if fit], [item for item, fit in pairs if not fit]
+    middle = len(items) // 2
+    return items[:middle], items[middle:]
 
 
 def _embedding_batches(texts, max_inputs, max_tokens):
@@ -262,10 +311,35 @@ def _remote_embeddings(texts, model, dims, dtype, document):
     truncate = config.get("truncate", False)
     if type(truncate) is not bool:
         raise ValueError("truncate must be true or false")
+    endpoint = _endpoint("EMBED", config)
     remembered = cache_bytes()
 
     def request_batch(batch):
-        """Embed one batch and return {input: vector} and the tokens without the prefixes.
+        """Embed one batch, divided and cut as far as the provider finds texts in it too long.
+
+        Only a text that was refused alone is cut, so that no text is cut because of another one.
+        """
+        try:
+            return request(batch, batch)
+        except ModelInputTooLong as refused:
+            refusal = refused
+        if len(batch) > 1:
+            parts = _divided(batch, [len(text.encode()) for text in batch], refusal)
+            (vectors, count), (others, more) = map(request_batch, parts)
+            return vectors | others, count + more
+        cut = batch[0]
+        for _ in range(MAX_CUTS):
+            cut = _cut(cut, _shorter(len(cut.encode()), refusal))
+            if not refusal.lasting or len(cut) <= len(prefix):
+                break
+            try:
+                return request(batch, [cut])
+            except ModelInputTooLong as refused:
+                refusal = refused
+        raise refusal
+
+    def request(batch, sent):
+        """Send a batch as the texts `sent`; return {input: vector} and the tokens without the prefixes.
 
         Vectors are kept batch by batch, so that a write repeated after a failure sends only what is
         missing.
@@ -274,10 +348,11 @@ def _remote_embeddings(texts, model, dims, dtype, document):
             "EMBED",
             {
                 "model": upstream,
-                "input": batch,
+                "input": sent,
                 "dimensions": dims,
                 "encoding_format": "float",
             },
+            *endpoint,
         )
         if not isinstance(result, dict):
             raise ModelUnavailable("Invalid embedding response")
@@ -286,7 +361,7 @@ def _remote_embeddings(texts, model, dims, dtype, document):
         usage = result.get("usage")
         count = usage.get("prompt_tokens") if isinstance(usage, dict) else None
         if type(count) is not int or count < 0:
-            count = sum(map(_estimated_tokens, batch))
+            count = sum(map(_estimated_tokens, sent))
         metrics.inc("reef_embedding_tokens_sent_total", count)
         vectors = dict(zip(batch, vectors, strict=True))
         if remembered:
@@ -311,21 +386,21 @@ def _remote_embeddings(texts, model, dims, dtype, document):
         return vectors, sum(count for _, count in results)
 
     if remembered:
-        keys = {text: _memory_key(upstream, dims, dtype, truncate, text) for text in inputs}
+        keys = {text: _memory_key(endpoint, upstream, dims, dtype, truncate, text) for text in inputs}
         vectors, count = _remembered(keys, send)
     else:
         vectors, count = send(dict.fromkeys(inputs))
     return [list(vectors[text]) for text in inputs], count
 
 
-def _memory_key(upstream, dims, dtype, truncate, text):
+def _memory_key(endpoint, upstream, dims, dtype, truncate, text):
     """Identify a vector by all that decides it: the endpoint, the model, its shape and the text sent.
 
     The text includes the prompt prefix of the query or document template. The authorization is part
     of the key, so that the provider checks a changed token.
     """
-    endpoint = os.environ.get("REEF_EMBED_URL"), os.environ.get("REEF_EMBED_TOKEN")
-    return hashlib.sha256(repr((*endpoint, upstream, dims, dtype, truncate, text)).encode()).digest()
+    url, token = endpoint[0] if endpoint else CLIENTS["EMBED"].endpoint()
+    return hashlib.sha256(repr((url, token, upstream, dims, dtype, truncate, text)).encode()).digest()
 
 
 def _remembered(keys, send):
@@ -547,17 +622,89 @@ def _embed_requests(requests, stats):
     }
 
 
-def _check_rerank_model(model):
-    """Raise ValueError unless the reranking model is local or the configured external one."""
-    if model == LEXICAL:
-        return
-    if (
-        not isinstance(model, str)
-        or not model
-        or model != os.getenv("REEF_RERANK_MODEL")
-        or not os.getenv("REEF_RERANK_URL")
-    ):
-        raise ValueError("Unknown reranking model")
+def _rerank_config(model):
+    """The settings of an external reranking model, or a ValueError if there is no such model."""
+    if isinstance(model, str) and model:
+        config = _registered("RERANK", "reranking", model)
+        if config is not None:
+            return config
+        if model == os.getenv("REEF_RERANK_MODEL") and os.getenv("REEF_RERANK_URL"):
+            return {}
+    raise ValueError("Unknown reranking model")
+
+
+def _external_scores(model, text, passages):
+    """The scores and tokens of an external model, which reads the query and a passage as one input.
+
+    A pair over `max_input_bytes`, or one that the provider refuses alone as too long, loses the end of
+    its passage. The query is cut only where it takes more than half of the pair, and then for every
+    passage, so that all scores answer the same question. The refused pair is then sent alone until the
+    query is short enough; from then on only passages are cut.
+    """
+    config = _rerank_config(model)
+    default = BYTES_PER_TOKEN * DEFAULT_CONTEXT_TOKENS
+    pair_bytes = _positive_integer(config.get("max_input_bytes", default), "max_input_bytes")
+    endpoint = _endpoint("RERANK", config)
+
+    def size(passage):
+        return len(text.encode()) + len(passage.encode())
+
+    def cut_query(pair_bytes, passage):
+        return _cut(text, max(pair_bytes // 2, pair_bytes - len(passage.encode())))
+
+    text = min((cut_query(pair_bytes, passage) for passage in passages), key=len)
+    passages = [_cut(passage, pair_bytes - len(text.encode())) for passage in passages]
+    scores, count, cuts = {}, 0, Counter()
+    question_cut = settled = False
+    waiting = [list(range(len(passages)))]
+    while waiting:
+        if not (part := waiting.pop()):
+            continue
+        sent = [passages[i] for i in part]
+        try:
+            found, tokens = _request_scores(config.get("alias", model), text, sent, endpoint)
+        except ModelInputTooLong as refusal:
+            if len(part) > 1:
+                waiting += reversed(_divided(part, list(map(size, sent)), refusal))
+                continue
+            (i,) = part
+            pair_bytes = _shorter(size(passages[i]), refusal)
+            shorter = text if settled else cut_query(pair_bytes, passages[i])
+            cuts[i] += 1
+            if not refusal.lasting or cuts[i] > MAX_CUTS or not shorter:
+                raise
+            if shorter == text:
+                half = len(passages[i].encode()) // 2
+                passages[i] = _cut(passages[i], max(half, pair_bytes - len(text.encode())))
+                waiting.append(part)
+            else:
+                text, scores, question_cut = shorter, {}, True
+                waiting = [[other for other in range(len(passages)) if other != i], part]
+            continue
+        settled = question_cut
+        scores |= zip(part, found, strict=True)
+        count += tokens
+    return [scores[i] for i in range(len(passages))], count
+
+
+def _request_scores(model, text, passages, endpoint):
+    """Send one reranking request; return the score of each passage and the tokens used."""
+    result = _post("RERANK", {"model": model, "query": text, "documents": passages}, *endpoint)
+    if not isinstance(result, dict):
+        raise ModelUnavailable("Invalid reranking response")
+    scores = _ordered(result.get("results"), len(passages), "relevance_score")
+    if not all(map(_finite, scores)):
+        raise ModelUnavailable("Invalid relevance scores")
+    usage = result.get("usage")
+    reported = (
+        (usage.get(field) for field in ("total_tokens", "input_tokens", "prompt_tokens"))
+        if isinstance(usage, dict)
+        else ()
+    )
+    count = next((value for value in reported if type(value) is int and value >= 0), None)
+    if count is None:
+        count = len(passages) * _estimated_tokens(text) + sum(map(_estimated_tokens, passages))
+    return scores, count
 
 
 def _scores(model, text, passages):
@@ -575,25 +722,7 @@ def _scores(model, text, passages):
             matches = tokens & terms
             scores.append(matches.total() / max(1, terms.total()))
         return scores, count
-    _check_rerank_model(model)
-    if not passages:
-        return [], 0
-    result = _post("RERANK", {"model": model, "query": text, "documents": passages})
-    if not isinstance(result, dict):
-        raise ModelUnavailable("Invalid reranking response")
-    scores = _ordered(result.get("results"), len(passages), "relevance_score")
-    if not all(map(_finite, scores)):
-        raise ModelUnavailable("Invalid relevance scores")
-    usage = result.get("usage")
-    reported = (
-        (usage.get(field) for field in ("total_tokens", "input_tokens", "prompt_tokens"))
-        if isinstance(usage, dict)
-        else ()
-    )
-    count = next((value for value in reported if type(value) is int and value >= 0), None)
-    if count is None:
-        count = len(passages) * _estimated_tokens(text) + sum(map(_estimated_tokens, passages))
-    return scores, count
+    return _external_scores(model, text, passages) if passages else ([], 0)
 
 
 def _legacy_projections(part, aliases):
@@ -625,7 +754,8 @@ def _rerank_options(rerank, parts, schema):
         isinstance(value, str) and value.strip() for value in rerank.values()
     ):
         raise ValueError("Expected rerank_by with model, query and attribute")
-    _check_rerank_model(rerank["model"])
+    if rerank["model"] != LEXICAL:
+        _rerank_config(rerank["model"])
     field = rerank["attribute"]
     if _attribute_type(field, schema) != "string":
         raise ValueError("Reranking requires a stored string field")

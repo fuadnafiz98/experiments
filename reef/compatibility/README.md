@@ -26,7 +26,7 @@ The runner gives each case its own Reef in the same process, on an empty tempora
 | `environment` | Extra server variables |
 | `roles` | Key roles by key name. A step picks one with `role`; without it the admin key is used |
 | `encryption_key_names` | Names for which the runner makes random encryption keys |
-| `model_endpoint` | Starts a local stand-in for an embedding and reranking service, with an optional fixed status, headers, delay in `seconds` and `length` of its vectors |
+| `model_endpoint` | Starts a local stand-in for an embedding and reranking service, with an optional fixed status, headers, delay in `seconds`, `length` of its vectors and `context` of its models in tokens |
 | `steps` | The requests, in order |
 
 A step has `method`, `path`, `headers` and `body`. A body that is a string is sent as it is. `{"$repeat": [part, count]}` repeats a text or list. `{"$rows": [count, row]}` makes numbered rows, with `"$n"` for the number. `{"$fields": [prefix, count, value]}` makes an object with numbered names. `save` keeps a value of the answer for later use as `${name}`. `wait` repeats the request until `expect` holds. `repeat` sends it so many times, with `${n}` for the number in its path.
@@ -61,7 +61,7 @@ These rows of the API map have no case. Every other row that can apply to Reef h
 | Q3, Q4, Q193, Q201, Q204, Q206, Q209, Q212, Q213, W89, W204, V42, V78, V95, D3, A96, A97, A98, A109, A110, Q200, Q203, Q215 | Speed or throughput; the answers are the same |
 | F98, V26, S49, A171 | A missing index; the answers are right, only slower |
 | V5, A114, F106 | Recall above 100,000 vectors, too large for a replay |
-| W106, Q18, Q19, Q20, Q98, Q99, Q217, T156, T157, V8, S90, K41, D55, D94, D95, D96, D97, D98, D99, D100, D101, D102, D103, D104, D105, D106, D107, D108, D109, D110, D111, D112, D113, D114, D115, D116, D117, D118, D119, D127, D142, D155, D156, D157, D158, D159, D160, D161, D162, A243, A245, A251, A258 | Needs a real embedding or reranking model |
+| W106, Q18, Q19, Q20, Q98, Q99, Q217, T156, T157, V8, S90, K41, D55, D94, D95, D96, D97, D98, D99, D100, D101, D102, D103, D104, D105, D106, D107, D108, D109, D110, D111, D112, D113, D114, D115, D116, D117, D118, D119, D127, D142, D156, D157, D158, D159, D160, D161, A243, A245, A251, A258 | Needs a real embedding or reranking model |
 | W113, W114, K11, D26, A165, A172, A173 | Needs a cloud key service |
 | W76, V99, D21, A291 | Needs a second server or organization |
 | W109, S184, S238, S245, S246, K29, A82, A83, A85, A113, A254, A278 | Capacity and hardware of the hosted service |

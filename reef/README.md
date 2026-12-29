@@ -154,7 +154,7 @@ With Docker Compose, a variable reaches the server only if `compose.yaml` lists 
 | `REEF_MAX_CONCURRENT_QUERIES` | `8` | Queries executing at once across all namespaces | startup |
 | `REEF_MAX_QUEUED_QUERIES` | `16` | Queries waiting for an executing slot; more get HTTP 429 at once | startup |
 | `REEF_QUERY_SHARE` | `namespace` | Who shares the places of the two rows above fairly while several have queries: `namespace`, `key` (each API key) or `off` (order of arrival); see [Limits](#limits) | startup |
-| `REEF_QUERY_TIMEOUT_SECONDS` | `30` | Per-query time limit, then HTTP 503; `0` disables. It starts when a `/v2` query arrives; see [Limits](#limits) | startup |
+| `REEF_QUERY_TIMEOUT_SECONDS` | `30` | Per-query time limit, then HTTP 503, or 504 while it waits for a model provider; `0` disables. It starts when a `/v2` query arrives; see [Limits](#limits) | startup |
 | `REEF_QUERY_MEMORY_BYTES` | `0` (off); `33554432` in `compose.yaml` | Bytes of documents one query may decode, then HTTP 503. See [below](#memory-limit-of-a-query) for what it counts | per request |
 | `REEF_VECTOR_CACHE_BYTES` | `536870912` | Memory for vector columns kept between exact scans, the least recently used dropped first (while columns are loaded, as much again). A column that was searched in the last 120 s is dropped only for one that was searched eight times since. A deleted namespace gives its memory back at once. `0` turns it off | per request |
 | `REEF_MAX_WRITE_BODY_BYTES` | `512000000` | Decoded body limit for namespace writes | per request |
@@ -176,13 +176,14 @@ With Docker Compose, a variable reaches the server only if `compose.yaml` lists 
 | `REEF_EMBED_URL` | unset | OpenAI-compatible embedding endpoint | |
 | `REEF_EMBED_MODEL` | unset | Model name served at `REEF_EMBED_URL` | |
 | `REEF_EMBED_DIMS` | `512` | Output dimensions of `REEF_EMBED_MODEL` | per request |
-| `REEF_EMBED_MODELS` | `{}` | JSON object of additional named models at the same endpoint | per request |
+| `REEF_EMBED_MODELS` | `{}` | JSON object of additional named models, at the same endpoint or at their own; see [Automatic embeddings and reranking](#automatic-embeddings-and-reranking) | per request |
 | `REEF_EMBED_TOKEN` | unset | Bearer token for the embedding endpoint | |
 | `REEF_EMBED_MAX_BATCH_SIZE` | `256` | Automatic embeddings per attribute per write | per request |
 | `REEF_EMBED_MAX_INPUTS` | `2048` | Provider inputs per HTTP request (at most 2,048) | per request |
 | `REEF_EMBED_CONCURRENCY` | `10` | Concurrent provider requests per embedding batch | per request |
 | `REEF_RERANK_URL` | unset | Cohere-style reranking endpoint | |
 | `REEF_RERANK_MODEL` | unset | Model name served at `REEF_RERANK_URL` | |
+| `REEF_RERANK_MODELS` | `{}` | JSON object of additional named reranking models, at the same endpoint or at their own | per request |
 | `REEF_RERANK_TOKEN` | unset | Bearer token for the reranking endpoint | |
 | `REEF_EMBED_TIMEOUT_SECONDS`, `REEF_RERANK_TIMEOUT_SECONDS` | `15` | Time limit of one provider request with its repeats; for a query also limited by the query's own time | startup |
 | `REEF_MODEL_RETRIES` | `2` | Repeats of a provider request that failed with 429, a 5xx status or a connection error, within the time limit. The pauses before the repeats of a query's request are at most 0.7 s together | startup |
@@ -834,7 +835,7 @@ For a separate model service, set the following environment variables before sta
 | Task | Required settings | Optional authorization |
 | --- | --- | --- |
 | OpenAI-compatible embedding endpoint | `REEF_EMBED_URL` (full endpoint), `REEF_EMBED_MODEL`, `REEF_EMBED_DIMS` | `REEF_EMBED_TOKEN` |
-| Cohere-style reranking endpoint | `REEF_RERANK_URL` (full endpoint), `REEF_RERANK_MODEL` | `REEF_RERANK_TOKEN` |
+| Cohere-style reranking endpoint | `REEF_RERANK_URL` (full endpoint), `REEF_RERANK_MODEL` or `REEF_RERANK_MODELS` | `REEF_RERANK_TOKEN` |
 
 OpenRouter works as an embedding endpoint. This was tried with `openai/text-embedding-3-small`; the token is your OpenRouter key:
 
@@ -858,15 +859,27 @@ llama-server -m qwen3-reranker-0.6b-q8_0.gguf --alias qwen3-reranker-0.6b --rera
 
 ```sh
 REEF_EMBED_URL=http://127.0.0.1:8091/v1/embeddings
-REEF_EMBED_MODELS='{"qwen3-embedding-0.6b": {"default_dims": 1024, "dtypes": ["f16", "f32"], "max_input_bytes": 8192, "query_template": {"prefix": "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"}}}'
+REEF_EMBED_MODELS='{"qwen3-embedding-0.6b": {"default_dims": 1024, "dtypes": ["f16", "f32"], "max_input_bytes": 16384, "query_template": {"prefix": "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:", "tokens": 19}}}'
 REEF_EMBED_MAX_INPUTS=32
+REEF_EMBED_CONCURRENCY=1
 REEF_RERANK_URL=http://127.0.0.1:8092/v1/rerank
-REEF_RERANK_MODEL=qwen3-reranker-0.6b
+REEF_RERANK_MODELS='{"qwen3-reranker-0.6b": {"max_input_bytes": 16384}}'
 ```
 
-`llama-server` ignores `dimensions` and always returns the full size, so `default_dims` has to be the model's own, or `truncate` has to be set. A text of more tokens than `-c` is refused with HTTP 400, so `max_input_bytes` cuts it before. On a server without a GPU, set `-t` to the number of cores it may use: with more threads than cores it was many times slower.
+`llama-server` ignores `dimensions` and always returns the full size, so `default_dims` has to be the model's own, or `truncate` has to be set. `tokens` is the length of the prompt, which Reef takes off the reported usage. A text of more tokens than `-c` is refused with HTTP 400; Reef then cuts it, as described below. With `--kv-unified` all requests share the tokens of `-c`, so long texts side by side can fail with HTTP 500 "Context size has been exceeded"; 256 texts of 6,000 bytes in one write failed with 8 requests at a time and took 77 s with `REEF_EMBED_CONCURRENCY=1`. On a server without a GPU, set `-t` to the number of cores it may use: with more threads than cores it was many times slower.
 
-With `REEF_EMBED_URL` set, `REEF_EMBED_MODELS` can register named models as a JSON object at the same endpoint. The settings below register `my-embedding-model` with two output sizes and an upstream model name. Use `dtypes` and `default_dtype` to configure the storage precision. Registered models default to `f16`. A model registered under a name that turbopuffer documents, such as `voyage/voyage-4`, takes the documented dimensions unless the entry states its own; use `alias` for the name that your endpoint knows. A longer text than the model reads is cut at its end. The limit is `max_input_bytes`. Its default is the documented context length of the model at 4 bytes per token, or 131,072 bytes for other names. Set it lower if your texts have more tokens per byte, or the endpoint may refuse them. Reef asks the endpoint for vectors of the column's length. If the endpoint returns longer ones all the same, the request fails with HTTP 502, unless the entry has `"truncate": true`: then Reef keeps the first values and scales them to unit length. Set it only for models that were trained for shortened vectors (Matryoshka embeddings), since for others the shortened vectors rank badly. The single-model environment variables above use `f32`.
+`REEF_EMBED_MODELS` can register named models as a JSON object, at `REEF_EMBED_URL` or at an address of their own. The settings below register `my-embedding-model` with two output sizes and an upstream model name. Registered models store `f16` by default and also accept `f32`. `default_dtype` changes the default, and `dtypes` restricts the choice. A model registered under a name that turbopuffer documents, such as `voyage/voyage-4`, takes the documented dimensions unless the entry states its own; use `alias` for the name that your endpoint knows. A longer text than the model reads is cut at its end. The limit is `max_input_bytes`. Its default is the documented context length of the model at 4 bytes per token, or 131,072 bytes for other names. Text with more tokens per byte can still be too long. When the endpoint refuses a request for the length of its texts, Reef divides the request until it finds them, cuts each one to the token counts in the refusal or else to half, and sends it again, at most 10 times. Other texts are not touched, and the same text is always cut at the same place. A refused text costs a few short requests, so a limit near the context length saves time. Measured with `Qwen3-Embedding-0.6B` and its 4,096 tokens:
+
+| Text | Bytes per token | Bytes that fit |
+| --- | --- | --- |
+| English words | 7 | 28,000 |
+| Chinese | 3 to 8 | 12,000 to 32,000 |
+| Source code | 4.2 | 17,000 |
+| Base64 | 1.35 | 5,500 |
+| Hexadecimal | 1.12 | 4,600 |
+| Digits | 1 | 4,100 |
+
+Reef asks the endpoint for vectors of the column's length. If the endpoint returns longer ones all the same, the request fails with HTTP 502, unless the entry has `"truncate": true`: then Reef keeps the first values and scales them to unit length. Set it only for models that were trained for shortened vectors (Matryoshka embeddings), since for others the shortened vectors rank badly. The single-model environment variables above use `f32`.
 
 ```json
 {
@@ -883,6 +896,19 @@ With `REEF_EMBED_URL` set, `REEF_EMBED_MODELS` can register named models as a JS
 }
 ```
 
+An entry with its own `url` (the full endpoint) uses that instead of `REEF_EMBED_URL`, which may then be unset. Its bearer token is `token`, or the value of the environment variable that `token_env` names; `REEF_EMBED_TOKEN` is not sent to it. Pass such a variable on to the container if you use Compose. To offer one model under several names, register each name with the same `alias`.
+
+`REEF_RERANK_MODELS` registers reranking models in the same way, with `url`, `token`, `token_env`, `alias` and `max_input_bytes`, so that a query can choose among several. The names of the turbopuffer documentation work once they are registered:
+
+```json
+{
+  "cohere/rerank-v3.5": {"url": "https://api.cohere.com/v2/rerank", "token_env": "COHERE_API_KEY", "alias": "rerank-v3.5"},
+  "zeroentropy/zerank-2": {"url": "http://127.0.0.1:8092/v1/rerank", "alias": "qwen3-reranker-0.6b", "max_input_bytes": 16384}
+}
+```
+
+A reranking model reads the query and one candidate together. `max_input_bytes` limits the two, by default to 131,072 bytes. A pair that is longer, or that the endpoint refuses for its length, loses the end of the candidate. The query is cut only if it takes more than half of the pair, and then equally for all candidates. The time grows with the tokens read: with `Qwen3-Reranker-0.6B`, 23 candidates, most of them longer than its context of 4,096 tokens, took 7 s. Set a lower `max_input_bytes` if long candidates take too much of the query's time.
+
 `REEF_EMBED_MAX_BATCH_SIZE` caps automatic embeddings per attribute in a write. `REEF_EMBED_MAX_INPUTS` caps provider inputs per HTTP request and defaults to 2,048. `REEF_EMBED_CONCURRENCY` caps concurrent provider requests per embedding batch and defaults to 10. Reef sends `dimensions` and `encoding_format: "float"` to the embedding endpoint. A query is validated before any provider call, may embed at most 16 distinct texts with an external model, and sends them in one request per model.
 
 ### Storage and access
@@ -893,7 +919,7 @@ With `REEF_EMBED_URL` set, `REEF_EMBED_MODELS` can register named models as a JS
 * `REEF_MAX_CONCURRENT_QUERIES` (default 8) caps queries executing at once across all namespaces, and `REEF_MAX_QUEUED_QUERIES` (default 16) caps queries waiting for a slot; beyond that, or after the 0.8 s admission wait, queries get HTTP 429. A lower cap can answer more: vector searches on 400 small tenants with 8 clients on 4 cores gave 256, 205, 137 and 114 answers per second with a cap of 1, 2, 4 and 8. The default stays 8, because a lower cap refused more requests and, for small tenants with uploads, had a worse p99 (182 ms against 132); [the tables](docs/PLAN-USE-CASES.md#result-of-the-gate). Pinned namespaces and heavy legacy reads share this cap.
 * While several namespaces have queries, they share these places (`REEF_QUERY_SHARE`): a free place goes to the namespace that runs the fewest queries, and one namespace runs at most a quarter of `REEF_MAX_CONCURRENT_QUERIES` until no other has had a query for a second. If every place is taken, a query of a namespace that holds fewer takes the place of the newest waiting query of the one that holds the most, which gets HTTP 429 and is repeated by the SDKs. A query is never refused while a place is free: one that has waited its 0.8 s behind the share starts in such a place. A namespace that is alone may use every place, so a single tenant notices nothing. The share has a price for the busiest namespace: in a mix of tenants of very different size with 16 clients the median answer took 160 ms instead of 260, but the slowest 5 % took 0.7 s instead of 0.3, at the same number of answers per second. `REEF_QUERY_SHARE=off` avoids that and gives up the protection. In one replay a search of a small workspace beside 16 busy clients of another took 38 ms instead of 325, and none was refused beside 32, where 63 of 74 were before.
 * Queries that call a model provider hold no slot while they wait for it; they are limited to the same total by a count of their own, in order of arrival. `/healthz` answers from a storage probe cached for one second and reports a short write-lock check in the `x-reef-writable` header.
-* `REEF_QUERY_TIMEOUT_SECONDS` (default 30, `0` disables) starts when a `/v2` query arrives (for the v1 API, recall and `explain_query` after admission) and covers the wait for a slot, calls to model providers, reading snapshots, index candidate selection, every shard of a search, ranking, aggregation and highlighting. Row loops check the deadline, and a watchdog interrupts the running SQL statement of a query that reads from the database on demand. The query then returns HTTP 503 with `x-should-retry: false`, because the same query would take as long again. A query that lost at least a tenth of the limit (and 0.05 seconds) waiting for other queries says so in its error and carries no such header.
+* `REEF_QUERY_TIMEOUT_SECONDS` (default 30, `0` disables) starts when a `/v2` query arrives (for the v1 API, recall and `explain_query` after admission) and covers the wait for a slot, calls to model providers, reading snapshots, index candidate selection, every shard of a search, ranking, aggregation and highlighting. Row loops check the deadline, and a watchdog interrupts the running SQL statement of a query that reads from the database on demand. The query then returns HTTP 503 with `x-should-retry: false`, because the same query would take as long again. A query whose time ends while it waits for a model provider returns HTTP 504 with `Retry-After` instead. A query that lost at least a tenth of the limit (and 0.05 seconds) waiting for other queries says so in its error and carries no such header.
 * Decoded request bodies are limited to `REEF_MAX_WRITE_BODY_BYTES` (default 512,000,000) on namespace writes and `REEF_MAX_QUERY_BODY_BYTES` (default 4 MiB) on every other route, where `REEF_MAX_QUERY_JSON_CONTAINERS` (default 100,000) also caps JSON arrays and objects before parsing. A body over its byte limit gets HTTP 413.
 * `/_debug/recall` accepts only `num`, `top_k`, `filters`, `rank_by` and `include_ground_truth`, with `num * top_k` up to `REEF_RECALL_MAX_ROWS` (default 10,000) and results up to `REEF_RECALL_MAX_RESULT_BYTES` (default 4 MiB); `REEF_MAX_PENDING_RECALLS` (default 4) caps queued asynchronous recalls per namespace.
 * On creation, use `"sharding":{"num_shards":4}` for stable local hash partitions. Unpinned dense vector searches with simple numeric limits can scan one shard at a time and merge the nearest candidates. Other queries use the full snapshot. Copies can change shard count. All partitions share a host and database.

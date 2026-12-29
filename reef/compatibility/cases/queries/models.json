@@ -597,5 +597,103 @@
     }
    }
   ]
+ },
+ {
+  "id": "D155",
+  "area": "queries",
+  "title": "Model chosen per query, several models side by side",
+  "url": "https://turbopuffer.com/docs/reranking",
+  "classification": "done",
+  "environment": {
+   "REEF_RERANK_MODELS": "{\"cohere/rerank-v3.5\": {\"alias\": \"small\"}, \"zeroentropy/zerank-2\": {}}"
+  },
+  "model_endpoint": {},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "t": "whale"}, {"id": 2, "t": "blue whale"}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 2,
+     "include_attributes": ["t"],
+     "rerank_by": {"model": "cohere/rerank-v3.5", "attribute": "t", "query": "blue"}
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2, 1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 2,
+     "include_attributes": ["t"],
+     "rerank_by": {"model": "zeroentropy/zerank-2", "attribute": "t", "query": "blue"}
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2, 1]]]}
+   },
+   {
+    "model_requests": true,
+    "expect": {"body": [["*.model", "equals", ["small", "zeroentropy/zerank-2"]]]}
+   }
+  ]
+ },
+ {
+  "id": "D162",
+  "area": "queries",
+  "title": "Context length caps the tokens considered per pair",
+  "url": "https://turbopuffer.com/docs/reranking",
+  "classification": "done",
+  "environment": {"REEF_RERANK_MODELS": "{\"cohere/rerank-v3.5\": {}}"},
+  "model_endpoint": {"context": 4096},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "filterable": false}},
+     "upsert_rows": [
+      {"id": 1, "t": {"$repeat": ["whale ", 20000]}},
+      {"id": 2, "t": "blue whale"},
+      {"id": 3, "t": {"$repeat": ["blue 1 ", 9000]}}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 3,
+     "include_attributes": ["id", "t"],
+     "rerank_by": {"model": "cohere/rerank-v3.5", "attribute": "t", "query": "blue"}
+    },
+    "expect": {
+     "status": 200,
+     "body": [["rows.*.id", "equals", [2, 3, 1]], ["rows.*.$dist", "equals", [1, 1, 0]]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 3,
+     "include_attributes": ["id", "t"],
+     "rerank_by": {
+      "model": "cohere/rerank-v3.5",
+      "attribute": "t",
+      "query": {"$repeat": ["blue ", 20000]}
+     }
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2, 3, 1]]]}
+   }
+  ]
  }
 ]
