@@ -119,6 +119,10 @@ export class Orbitals implements Scene {
     cloud.slice = last
   }
 
+  click(frame: Frame) {
+    frame.report("state", (frame.settings.state + 1) % 6)
+  }
+
   update(frame: Frame) {
     const { settings, dt } = frame
     this.rest += dt

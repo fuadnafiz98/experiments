@@ -2,6 +2,7 @@ import { clamp, type Vec3 } from "../engine/math"
 import type { Device, Program } from "../engine/gl"
 import { HEAD, PALETTE, RANDOM } from "../engine/glsl"
 import type { Block, Kernel } from "../engine/kernel"
+import { pitch } from "./elements"
 import type { Frame, Scene } from "./scene"
 
 const CAPACITY = 4800
@@ -190,6 +191,7 @@ export class Atoms implements Scene {
   private heat = 0
   private phase = 0
   private rest = 0
+  private struck = 0
 
   constructor(private device: Device, private kernel: Kernel) {
     this.body = device.program(BODY_VERTEX, BODY_FRAGMENT)
@@ -225,6 +227,15 @@ export class Atoms implements Scene {
       gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0)
       gl.bindVertexArray(null)
     }
+  }
+
+  click(frame: Frame) {
+    const { camera, pointer } = frame
+    const ray = camera.ray(pointer.x, pointer.y)
+    this.kernel.call("atoms_kick", this.state, ...camera.eye, ...ray, 34, 7)
+    this.struck = 0.9
+    const [stiffness, density, loss] = [[70, 2.7, 0.0003], [45, 1.74, 0.006], [77, 2.06, 0.004]][this.shown]
+    frame.sounds.ring(pitch(stiffness, density, 180, 10), loss, 0.8)
   }
 
   private load(structure: number) {
@@ -269,18 +280,20 @@ export class Atoms implements Scene {
       frame.report("structure", (settings.structure + 1) % 3)
     }
     const wanted = this.phase > 0 || liquid ? 1 : 0
+    const loose = Math.max(this.melt, Math.min(0.6, this.struck))
     this.melt = clamp(this.melt + Math.sign(wanted - this.melt) * dt * (wanted ? 1.6 : 0.75), 0, 1)
     this.orbit.distance += (114 * Math.max(1, this.extent[1] / 21.5) - this.orbit.distance) * Math.min(1, dt * 2)
+    this.struck = Math.max(0, this.struck - dt)
     this.heat += (clamp(settings.temperature / melting, 0, 1.4) - this.heat) * Math.min(1, dt * 4)
     if (dt > 0 || !this.made) {
       if (--this.wait <= 0 || !this.made) {
-        this.wait = this.melt > 0.02 ? 3 : 12
+        this.wait = loose > 0.02 ? 3 : 12
         const reach = this.melt > 0.5 ? 3 : REACH[this.shown]
         this.made = kernel.call("atoms_bonds", this.state, this.grid, this.next, this.pairs, reach)
         gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer)
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, kernel.words(this.pairs, this.made))
       }
-      kernel.call("atoms_step", this.state, this.goal, { at: this.pairs.at, count: this.made }, dt, time, this.heat, this.melt)
+      kernel.call("atoms_step", this.state, this.goal, { at: this.pairs.at, count: this.made }, dt, time, this.heat, loose)
       device.upload(this.texture, COLUMNS, ROWS, gl.RGBA, gl.FLOAT, kernel.floats(this.state))
     }
   }

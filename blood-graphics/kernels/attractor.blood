@@ -69,22 +69,10 @@ priv fn flow(mut xs: [f32], mut ys: [f32], mut zs: [f32], mut packed_xy: [u32], 
         graphics.store(fy, mut ys, i)
         graphics.store(fz, mut zs, i)
         let speed = std.simd.f32x4.min(square * graphics.inverse_root(square) * brisk, graphics.splat(1.99))
-        std.simd.u32x4.store_slice(pack(fx, fy), mut packed_xy, i)
-        std.simd.u32x4.store_slice(pack(fz, speed), mut packed_zs, i)
+        std.simd.u32x4.store_slice(graphics.pack(fx, fy), mut packed_xy, i)
+        std.simd.u32x4.store_slice(graphics.pack(fz, speed), mut packed_zs, i)
         i += 4
     }
-}
-
-/// Two values in `-2..2` as signed 16-bit halves of one word. Adding `magic` leaves the rounded
-/// value in the low bits of the float.
-@inline(always)
-@overflow(wrap)
-priv fn pack(a: simd<f32, 4>, b: simd<f32, 4>) -> simd<u32, 4> {
-    let unit = graphics.splat(16383.0)
-    let magic = graphics.splat(12582912.0)
-    let low = graphics.bits(a * unit + magic) & std.simd.u32x4.splat(0xffff)
-    let high = graphics.bits(b * unit + magic) << std.simd.u32x4.splat(16)
-    low | high
 }
 
 @inline(always)
@@ -126,4 +114,29 @@ priv fn dadras(x: simd<f32, 4>, y: simd<f32, 4>, z: simd<f32, 4>) -> (simd<f32, 
     let dy = graphics.splat(1.7) * y - x * z + z
     let dz = graphics.splat(2.0) * x * y - graphics.splat(9.0) * z
     (dx, dy, dz)
+}
+
+/// Pushes particles away from the line through `o` along the unit vector `d`.
+@overflow(wrap)
+pub fn push(mut xs: [f32], mut ys: [f32], mut zs: [f32], ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32, amount: f32) {
+    let i: u64 = 0
+    while i + 4 <= xs.len() && i + 4 <= ys.len() && i + 4 <= zs.len() {
+        let x = graphics.load(xs, i)
+        let y = graphics.load(ys, i)
+        let z = graphics.load(zs, i)
+        let rx = x - graphics.splat(ox)
+        let ry = y - graphics.splat(oy)
+        let rz = z - graphics.splat(oz)
+        let along = rx * graphics.splat(dx) + ry * graphics.splat(dy) + rz * graphics.splat(dz)
+        let ax = rx - along * graphics.splat(dx)
+        let ay = ry - along * graphics.splat(dy)
+        let az = rz - along * graphics.splat(dz)
+        let near = ax * ax + ay * ay + az * az
+        let falloff = graphics.splat(1.0) + near * graphics.splat(9.0)
+        let force = graphics.splat(amount) / (falloff * falloff)
+        graphics.store(graphics.held(x + ax * force, -1.85, 1.85), mut xs, i)
+        graphics.store(graphics.held(y + ay * force, -1.85, 1.85), mut ys, i)
+        graphics.store(graphics.held(z + az * force, -1.85, 1.85), mut zs, i)
+        i += 4
+    }
 }

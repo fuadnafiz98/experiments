@@ -10,6 +10,7 @@ export type Orbit = {
   high: number
   drift: number
   fov: number
+  spread?: number
   target?: Vec3
 }
 
@@ -79,7 +80,7 @@ export class Camera {
     this.zoom += (this.wantedZoom - this.zoom) * (1 - Math.exp(-dt * 6))
     this.aspect = aspect
     this.tangent = Math.tan(orbit.fov / 2)
-    this.distance = orbit.distance * this.zoom * Math.max(1, 1.25 / aspect, 1 / (1 + this.shift[1]))
+    this.distance = orbit.distance * this.zoom * Math.max(1, (orbit.spread ?? 1.25) / aspect, 1 / (1 + this.shift[1]))
     const cp = Math.cos(this.pitch)
     this.back = [Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp]
     this.right = normalize(cross([0, 1, 0], this.back))

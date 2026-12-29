@@ -16,11 +16,11 @@ A team chat with search, a record of past decisions and an agent that answers wi
 
 ## [Blood Graphics](blood-graphics/)
 
-Seven colourful real-time 3D scenes: metal crystals, dendrites, a gyroid, electron orbitals, chaotic flows, liquid metal and a black hole. The simulations are written in Blood, run as WebAssembly in a worker, and are drawn with WebGL 2 shaders.
+Twelve colourful real-time 3D scenes to tap and break: a metal test lab, Al-Mg-Si alloys, bars that ring like real elements, crystals, fluids, galaxies and more. The simulations are written in Blood, run as WebAssembly in a worker, and are drawn with WebGL 2 shaders. [Open the site](https://viz.fuadnafiz98.com).
 
 ![An aluminium crystal of dotted atoms with its measurements](docs/screenshots/blood-graphics-atoms.jpg)
 
-![Magnesium dendrites growing in a melt](docs/screenshots/blood-graphics-dendrites.jpg)
+![A soft aluminium specimen in a pull test with its stress curve](docs/screenshots/blood-graphics-lab.jpg)
 
 ## [Dither Garden](dither-orchid/)
 

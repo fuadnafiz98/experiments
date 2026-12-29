@@ -1,3 +1,4 @@
+import { play, touch, wake } from "./feedback"
 import address from "./engine/kernels.wasm?url"
 import type { Command, Report } from "./engine/messages"
 import { SCENES } from "./scenes/catalog"
@@ -8,6 +9,7 @@ let latest: Report | null = null
 
 const receive = (report: Report) => {
   if (report.type === "ready") document.documentElement.dataset.ready = String(Math.round(performance.now()))
+  if (report.type === "sound") play(report)
   if (report.type === "failed") latest = report
   for (const listener of listeners) listener(report)
 }
@@ -104,7 +106,11 @@ function attach(target: HTMLCanvasElement) {
   const finish = (event: PointerEvent) => {
     if (!touches.delete(event.pointerId)) return
     if (!touches.size) command({ type: "hold", held: false })
-    if (event.type === "pointerup" && travelled < 6 && !touches.size) command({ type: "click" })
+    if (event.type === "pointerup" && travelled < 6 && !touches.size) {
+      wake()
+      touch("hit")
+      command({ type: "click" })
+    }
     if (event.pointerType !== "mouse") place(event, false)
   }
   target.addEventListener("pointerup", finish)

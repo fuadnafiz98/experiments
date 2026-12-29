@@ -14,7 +14,7 @@ uniform sampler2D uPaths, uNoise;
 uniform vec3 uRight, uUp, uBack, uEye;
 uniform vec2 uLens;
 uniform vec2 uShift;
-uniform float uShadow, uTime, uDisk, uGlow;
+uniform float uFlare, uShadow, uTime, uDisk, uGlow;
 const float HALF = ${COLUMNS / 2}.0;
 float column(float angle) {
   if (angle < uShadow) return HALF - 0.5 - clamp(sqrt(1.0 - angle / uShadow) * HALF - 0.5, 0.0, HALF - 1.0) - 0.5;
@@ -74,6 +74,8 @@ vec4 disk(vec3 p, vec3 heading, float r) {
   float shift = sqrt((1.0 - 1.0 / r) * (1.0 - beta * beta)) / (1.0 - beta * dot(orbit, -heading));
   float warmth = pow(3.0 / r, 0.75) * shift;
   vec3 c = tint(1.12 - warmth * 0.95 + cloud * 0.22) + vec3(1.0, 0.85, 0.7) * smoothstep(0.75, 1.5, warmth) * 0.9;
+  float burst = r - 3.2 - uFlare * 5.0;
+  c += tint(0.2 + uFlare * 0.3) * 6.0 * exp(-burst * burst * 5.0) * exp(-uFlare * 0.9);
   float power = pow(shift, 3.0) * pow(3.2 / r, 1.5) * (0.12 + 2.6 * dust * dust);
   float cover = inner * outer * (0.2 + 0.8 * dust);
   return vec4(c * power * 3.4 * uGlow * inner * outer, cover * 0.92);
@@ -129,6 +131,7 @@ export class Hole implements Scene {
   private distance = 0
   private shadow = 0
   private clock = 0
+  private flare = 9
 
   constructor(private device: Device, private kernel: Kernel) {
     this.sky = device.program(SCREEN, FRAGMENT)
@@ -142,7 +145,12 @@ export class Hole implements Scene {
     this.texture = this.device.texture(COLUMNS, ROWS + 1, gl.R32F, gl.NEAREST)
   }
 
+  click() {
+    this.flare = 0
+  }
+
   update(frame: Frame) {
+    this.flare = Math.min(9, this.flare + frame.dt)
     const { gl } = this.device
     this.clock += (frame.dt * frame.settings.speed) / 100
     const { distance } = frame.camera
@@ -159,7 +167,7 @@ export class Hole implements Scene {
     this.sky.use({
       uRight: camera.right, uUp: camera.up, uBack: camera.back, uEye: camera.eye,
       uLens: [camera.tangent * camera.aspect, camera.tangent], uTint: frame.tint,
-      uShift: camera.shift, uShadow: this.shadow, uTime: this.clock, uDisk: settings.disk, uGlow: settings.glow / 100,
+      uShift: camera.shift, uFlare: this.flare, uShadow: this.shadow, uTime: this.clock, uDisk: settings.disk, uGlow: settings.glow / 100,
     })
     this.sky.texture("uPaths", 0, this.texture).texture("uNoise", 1, frame.noise)
     this.device.fill()

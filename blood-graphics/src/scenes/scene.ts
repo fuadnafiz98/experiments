@@ -1,6 +1,8 @@
 import type { Camera, Orbit } from "../engine/camera"
 import type { Device, Program, Target } from "../engine/gl"
+import type { Sounds } from "../engine/sounds"
 import type { Kernel } from "../engine/kernel"
+import type { Curve } from "../engine/messages"
 import type { Vec3 } from "../engine/math"
 
 export type Pointer = { x: number; y: number; active: boolean }
@@ -23,12 +25,15 @@ export type Frame = {
   fadeThen: (action: () => void) => void
   label: (text: string, at: Vec3) => void
   report: (key: string, value: number) => void
+  sounds: Sounds
+  curve: (curve: Curve) => void
 }
 
 export interface Scene {
   orbit: Orbit
   bloom: number
   settle?: number
+  grab?: boolean
   programs: Program[]
   enter(): void
   update(frame: Frame): void

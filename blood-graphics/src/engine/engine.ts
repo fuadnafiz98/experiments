@@ -1,22 +1,29 @@
 import { Atoms } from "../scenes/atoms"
 import { SCENES } from "../scenes/catalog"
+import { Chimes } from "../scenes/chimes"
 import { Dendrites } from "../scenes/dendrites"
+import { Galaxy } from "../scenes/galaxy"
 import { Flow } from "../scenes/flow"
 import { Gyroid } from "../scenes/gyroid"
 import { Hole } from "../scenes/hole"
+import { Ink } from "../scenes/ink"
+import { Lab } from "../scenes/lab"
 import { Liquid } from "../scenes/liquid"
 import { Orbitals } from "../scenes/orbitals"
 import type { Frame, Scene, SceneClass } from "../scenes/scene"
+import { Slip } from "../scenes/slip"
 import { Camera } from "./camera"
 import { Device, type Program, type Target } from "./gl"
 import { BACKDROP, SCREEN } from "./glsl"
 import type { Kernel } from "./kernel"
 import type { Command, Mark, Report } from "./messages"
 import { Pace } from "./pace"
+import { Sounds } from "./sounds"
 import { Post } from "./post"
 
 const CLASSES: Record<string, SceneClass> = {
   atoms: Atoms, dendrites: Dendrites, gyroid: Gyroid, orbitals: Orbitals, flow: Flow, liquid: Liquid, hole: Hole,
+  chimes: Chimes, lab: Lab, slip: Slip, ink: Ink, galaxy: Galaxy,
 }
 
 const TINTS = [
@@ -48,7 +55,8 @@ export class Engine {
   private pointer = { x: 0, y: 0, active: false }
   private size = { width: 1, height: 1, ratio: 1, touch: false }
   private playing = true
-  private inset = { right: 0, bottom: 0 }
+  private sounds: Sounds
+  private inset = { left: 0, right: 0, bottom: 0 }
   private visible = true
   private time = 0
   private last = 0
@@ -67,6 +75,7 @@ export class Engine {
     }) as WebGL2RenderingContext | null
     if (!gl) throw new Error("WebGL 2 is unavailable")
     this.device = new Device(gl)
+    this.sounds = new Sounds(kernel, send)
     this.post = new Post(this.device)
     this.backdrop = this.device.program(SCREEN, BACKDROP)
     for (const scene of SCENES) {
@@ -104,7 +113,7 @@ export class Engine {
         this.scenes.get(this.current)?.act?.(command.key, this.frame(0))
         break
       case "drag":
-        this.camera.drag(command.x, command.y)
+        if (!this.scenes.get(this.current)?.grab) this.camera.drag(command.x, command.y)
         break
       case "hold":
         this.camera.hold(command.held)
@@ -210,6 +219,8 @@ export class Engine {
           y: 0.5 - (0.5 * (m[1] * at[0] + m[5] * at[1] + m[9] * at[2] + m[13])) / w,
         })
       },
+      sounds: this.sounds,
+      curve: (curve) => this.send({ type: "curve", curve }),
       report: (key, value) => {
         this.values[this.current][key] = value
         this.send({ type: "changed", scene: this.current, key, value })
@@ -221,6 +232,7 @@ export class Engine {
     const next = this.make(this.wanted)
     if (![...next.programs, ...this.post.programs, this.backdrop].every((program) => program.ready)) return
     this.current = this.wanted
+    this.send({ type: "curve", curve: null })
     next.enter()
     this.camera.reset(next.orbit)
     if (!this.playing && !this.settled.has(next)) {
@@ -256,7 +268,7 @@ export class Engine {
     for (let i = 0; i < 16; i++) this.tint[i] += (goal[i] - this.tint[i]) * Math.min(1, step * 5)
     const dt = this.playing ? step : 0
     this.time += dt
-    this.camera.inset = [this.inset.right / this.size.width, -this.inset.bottom / this.size.height]
+    this.camera.inset = [(this.inset.right - this.inset.left) / this.size.width, -this.inset.bottom / this.size.height]
     this.camera.update(step, this.output.width / this.output.height, this.playing)
     const scene = this.scenes.get(this.current)!
     const frame = this.frame(dt)

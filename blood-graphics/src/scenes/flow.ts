@@ -1,6 +1,7 @@
 import type { Device, Program, Target } from "../engine/gl"
 import { HEAD, PALETTE, SCREEN } from "../engine/glsl"
 import type { Block, Kernel } from "../engine/kernel"
+import type { Vec3 } from "../engine/math"
 import type { Frame, Scene } from "./scene"
 
 const LIMIT = 524288
@@ -57,6 +58,9 @@ export class Flow implements Scene {
   private array!: WebGLVertexArrayObject
   private trail?: Target
   private rest = 0
+  private blast = 0
+  private origin: Vec3 = [0, 0, 0]
+  private along: Vec3 = [0, 0, 1]
 
   constructor(private device: Device, private kernel: Kernel) {
     this.points = device.program(VERTEX, FRAGMENT)
@@ -85,6 +89,13 @@ export class Flow implements Scene {
     gl.bindVertexArray(null)
   }
 
+  click(frame: Frame) {
+    const { camera, pointer } = frame
+    this.along = camera.ray(pointer.x, pointer.y)
+    this.origin = camera.eye.map((value) => value / 2) as Vec3
+    this.blast = 1
+  }
+
   update(frame: Frame) {
     const { settings, dt } = frame
     const { kernel, device } = this
@@ -97,6 +108,10 @@ export class Flow implements Scene {
     const count = this.count = Math.round(settings.particles * frame.detail * 256) * 4
     const [x, y, z] = this.position.map((block) => ({ at: block.at, count }))
     const [xy, zs] = this.packed.map((block) => ({ at: block.at, count }))
+    if (this.blast > 0.03 && dt > 0) {
+      kernel.call("attractor_push", x, y, z, ...this.origin, ...this.along, this.blast * dt * 22)
+      this.blast *= Math.exp(-dt * 6)
+    }
     kernel.call("attractor_step", settings.shape, x, y, z, xy, zs, (dt * settings.speed) / 100)
     ;[xy, zs].forEach((block, i) => {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers[i])

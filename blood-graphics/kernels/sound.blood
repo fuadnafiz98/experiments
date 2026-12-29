@@ -1,0 +1,70 @@
+/// Sounds worked out from the properties of a metal. A struck bar vibrates in the bending modes of
+/// Euler and Bernoulli, whose pitches depend on stiffness, density and shape, and fade at a rate
+/// set by the loss inside the metal.
+namespace graphics.sound
+
+/// Fills `out` with the ring of a free bar. `pitch` is the lowest mode in hertz, `loss` the loss
+/// factor, `place` where the bar is struck (0 at one end, 1 at the other) and `hard` how sharp the
+/// strike is, in hertz.
+@overflow(wrap)
+pub fn ring(mut out: [f32], rate: f32, pitch: f32, loss: f32, place: f32, hard: f32) {
+    let shapes: [f32; 8] = [4.730_041, 7.853_205, 10.995_608, 14.137_165, 17.278_76, 20.420_35, 23.561_945, 26.703_537]
+    for i in 0..out.len() { out[i] = 0.0 }
+    for m in 0..8u64 {
+        let b = shapes[m]
+        let share = b / shapes[0]
+        let f = pitch * share * share
+        if f < rate * 0.45 {
+            let x = std.f32.min(place, 1.0 - place) * b
+            let lift = (0.0 - x).exp() + x.cos() - x.sin()
+            let gain = lift.abs() * (0.0 - (f / hard) * (f / hard)).exp() / share.sqrt()
+            let turn = 2.0 * std.f32.PI * f / rate
+            let fade = (0.0 - turn * loss * 0.5).exp()
+            let c = turn.cos() * fade
+            let s = turn.sin() * fade
+            let re: f32 = 0.0
+            let im = gain
+            for i in 0..out.len() {
+                out[i] += im
+                let next = re * c - im * s
+                im = re * s + im * c
+                re = next
+            }
+        }
+    }
+    finish(mut out)
+}
+
+/// Fills `out` with a crack: many tiny releases of stress that come close together and thin out.
+/// `tone` sets the pitch of the noise in hertz and `length` its duration in seconds.
+@overflow(wrap)
+pub fn crack(mut out: [f32], rate: f32, tone: f32, length: f32, seed: u32) {
+    let low: f32 = 0.0
+    let band: f32 = 0.0
+    let f = 2.0 * (std.f32.PI * tone / rate).sin()
+    let burst: f32 = 0.0
+    for i in 0..out.len() {
+        let t = i.to_f32() / rate
+        let chance = 0.02 * (0.0 - t / (length * 0.3)).exp()
+        if graphics.hash01(seed + i.to_u32() * 2) < chance { burst = 1.0 }
+        burst *= 0.985
+        let noise = (graphics.hash01(seed + i.to_u32() * 2 + 1) * 2.0 - 1.0) * (burst + (0.0 - t * 400.0).exp())
+        low += f * band
+        let high = noise - low - band * 0.7
+        band += f * high
+        out[i] = (band + high * 0.4) * (0.0 - t / (length * 0.5)).exp()
+    }
+    finish(mut out)
+}
+
+/// Sets the loudest sample to 0.9 and fades the end.
+@overflow(wrap)
+priv fn finish(mut out: [f32]) {
+    let most: f32 = 0.000_001
+    for i in 0..out.len() { most = std.f32.max(most, out[i].abs()) }
+    let tail = std.f32.min(out.len().to_f32() * 0.1, 2000.0)
+    for i in 0..out.len() {
+        let left = std.f32.min((out.len() - i).to_f32() / tail, 1.0)
+        out[i] *= 0.9 / most * left
+    }
+}

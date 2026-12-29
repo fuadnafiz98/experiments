@@ -287,3 +287,26 @@ priv fn repel(mut state: [f32], pairs: [u32], strength: f32) {
         }
     }
 }
+
+/// Hits the crystal along the line through `o` with the unit direction `d`. Atoms within about
+/// `reach` of the line fly outwards and along the line.
+@overflow(wrap)
+pub fn kick(mut state: [f32], ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32, strength: f32, reach: f32) {
+    let i: u64 = 0
+    while i + STRIDE <= state.len() {
+        let rx = state[i] - ox
+        let ry = state[i + 1] - oy
+        let rz = state[i + 2] - oz
+        let along = rx * dx + ry * dy + rz * dz
+        let ax = rx - along * dx
+        let ay = ry - along * dy
+        let az = rz - along * dz
+        let near = ax * ax + ay * ay + az * az
+        let force = strength * (0.0 - near / (reach * reach)).exp()
+        let out = force / (near + 1.0).sqrt()
+        state[i + 4] += ax * out + dx * force * 0.35
+        state[i + 5] += ay * out + dy * force * 0.35
+        state[i + 6] += az * out + dz * force * 0.35
+        i += STRIDE
+    }
+}

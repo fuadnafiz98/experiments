@@ -133,6 +133,21 @@ export class Liquid implements Scene {
     gl.bindVertexArray(null)
   }
 
+  click(frame: Frame) {
+    const { camera, pointer } = frame
+    const ray = camera.ray(pointer.x, pointer.y)
+    const drops = this.kernel.floats(this.drops)
+    for (let i = 0; i < MOST; i++) {
+      const at = i * 8
+      const from = [0, 1, 2].map((k) => drops[at + k] - camera.eye[k])
+      const along = from[0] * ray[0] + from[1] * ray[1] + from[2] * ray[2]
+      const away = from.map((value, k) => value - along * ray[k])
+      const near = Math.hypot(...away)
+      const force = 5 * Math.exp(-near * near * 1.4)
+      for (let k = 0; k < 3; k++) drops[at + 4 + k] += (away[k] / (near + 0.1) + ray[k] * 0.5) * force
+    }
+  }
+
   update(frame: Frame) {
     const { kernel, device } = this
     const { gl } = device

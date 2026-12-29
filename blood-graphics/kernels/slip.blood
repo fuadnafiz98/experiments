@@ -1,0 +1,54 @@
+/// Dislocation lines that glide over a slip plane and catch on needles. A line has `samples`
+/// positions `x(z)`; stress pushes it on and line tension keeps it short, so that it bows out
+/// between two needles by about `Gb / L`.
+namespace graphics.slip
+
+/// Advances the lines. A needle has `x`, `z` in samples, its radius in samples and a glow. `passed`
+/// has one value per line and needle: 0 before contact, 1 while holding, 2 once passed.
+@overflow(wrap)
+pub fn step(mut lines: [f32], mut spare: [f32], needles: [f32], mut passed: [f32], samples: u32, stress: f32, strength: f32, width: f32, dt: f32) {
+    let size = samples.to_u64()
+    let count = needles.len() / 4
+    let gap = width / samples.to_f32()
+    let steps = (dt / (gap * gap * 0.4)).to_u32() + 1
+    let h = dt / steps.to_f32()
+    for n in 0..lines.len() / size {
+        let line = n * size
+        for _ in 0..steps {
+            for i in 0..size {
+                let before = lines[line + (i + size - 1) % size]
+                let after = lines[line + (i + 1) % size]
+                let here = lines[line + i]
+                let slope = (after - before) / (2.0 * gap)
+                let bend = (after - 2.0 * here + before) / (gap * gap)
+                let long = 1.0 + slope * slope
+                spare[i] = stress * long.sqrt() + bend / long
+            }
+            for k in 0..count {
+                let at = n * count + k
+                if passed[at] < 1.5 && needles[k * 4 + 2] > 0.0 {
+                    let middle = needles[k * 4 + 1].to_u32().to_u64()
+                    let reach = needles[k * 4 + 2].to_u32().to_u64()
+                    let edge = needles[k * 4]
+                    let pull: f32 = 0.0
+                    let touching = false
+                    for m in 0..reach * 2 + 1 {
+                        let i = (middle + size + m - reach) % size
+                        if lines[line + i] >= edge - 0.02 {
+                            touching = true
+                            pull += std.f32.max(spare[i], 0.0) * gap
+                        }
+                    }
+                    if touching && pull > strength { passed[at] = 2.0 } else if touching {
+                        passed[at] = 1.0
+                        for m in 0..reach * 2 + 1 {
+                            let i = (middle + size + m - reach) % size
+                            if lines[line + i] >= edge - 0.02 { spare[i] = std.f32.min(spare[i], 0.0) }
+                        }
+                    }
+                }
+            }
+            for i in 0..size { lines[line + i] += spare[i] * h }
+        }
+    }
+}

@@ -1,0 +1,168 @@
+/// A swirling fluid on a square grid, after Stam, "Stable Fluids" (1999). Speeds are in cells per
+/// second. The shader moves the ink itself; this solver only makes the flow.
+namespace graphics.ink
+
+pub const SIZE: u64 = 192
+
+@inline(always)
+@overflow(wrap)
+priv fn row(plane: [f32], j: u64) -> [f32] { plane[j * SIZE..j * SIZE + SIZE] }
+
+/// Drags the fluid around `(x, y)` along with the speed `(sx, sy)`.
+@overflow(wrap)
+pub fn stir(mut u: [f32], mut v: [f32], x: f32, y: f32, sx: f32, sy: f32, radius: f32) {
+    for j in 1..SIZE - 1 {
+        for i in 1..SIZE - 1 {
+            let dx = i.to_f32() - x
+            let dy = j.to_f32() - y
+            let near = (dx * dx + dy * dy) / (radius * radius)
+            if near < 6.0 {
+                let share = (0.0 - near).exp()
+                let at = j * SIZE + i
+                u[at] += (sx - u[at]) * share
+                v[at] += (sy - v[at]) * share
+            }
+        }
+    }
+}
+
+/// Advances the flow. `a` and `b` are scratch planes and `p` keeps the pressure between calls.
+/// `swirl` strengthens small eddies. Fluid wells up around `(x, y)` at the rate `burst`.
+@overflow(wrap)
+pub fn step(mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], mut p: [f32], dt: f32, swirl: f32, fade: f32, x: f32, y: f32, burst: f32) {
+    carry(u, v, mut a, mut b, dt, fade)
+    curl(a, b, mut u, mut v)
+    confine(u, v, mut a, mut b, swirl * dt)
+    diverge(a, b, mut u, x, y, burst)
+    for _ in 0..14u32 { relax(mut p, u) }
+    project(a, b, p, mut u, mut v)
+}
+
+/// Moves the velocity along itself.
+@overflow(wrap)
+priv fn carry(u: [f32], v: [f32], mut a: [f32], mut b: [f32], dt: f32, fade: f32) {
+    let most = (SIZE - 2).to_f32() + 0.499
+    for j in 1..SIZE - 1 {
+        for i in 1..SIZE - 1 {
+            let at = j * SIZE + i
+            let x = std.f32.min(std.f32.max(i.to_f32() - dt * u[at], 0.5), most)
+            let y = std.f32.min(std.f32.max(j.to_f32() - dt * v[at], 0.5), most)
+            let ix = x.to_u64()
+            let iy = y.to_u64()
+            let fx = x - ix.to_f32()
+            let fy = y - iy.to_f32()
+            let from = iy * SIZE + ix
+            let w00 = (1.0 - fx) * (1.0 - fy) * fade
+            let w10 = fx * (1.0 - fy) * fade
+            let w01 = (1.0 - fx) * fy * fade
+            let w11 = fx * fy * fade
+            a[at] = u[from] * w00 + u[from + 1] * w10 + u[from + SIZE] * w01 + u[from + SIZE + 1] * w11
+            b[at] = v[from] * w00 + v[from + 1] * w10 + v[from + SIZE] * w01 + v[from + SIZE + 1] * w11
+        }
+    }
+}
+
+/// Writes the spin of the flow and its size.
+@overflow(wrap)
+priv fn curl(a: [f32], b: [f32], mut spin: [f32], mut size: [f32]) {
+    for j in 1..SIZE - 1 {
+        let above = row(a, j - 1)
+        let below = row(a, j + 1)
+        let here = row(b, j)
+        let i: u64 = 4
+        while i < SIZE - 4 {
+            let w = (graphics.load(here, i + 1) - graphics.load(here, i - 1) - graphics.load(below, i) + graphics.load(above, i)) * graphics.splat(0.5)
+            graphics.store(w, mut spin, j * SIZE + i)
+            graphics.store(std.simd.f32x4.max(w, graphics.splat(0.0) - w), mut size, j * SIZE + i)
+            i += 4
+        }
+    }
+}
+
+/// Pushes the flow around the centres of its eddies.
+@overflow(wrap)
+priv fn confine(spin: [f32], size: [f32], mut a: [f32], mut b: [f32], strength: f32) {
+    let force = graphics.splat(strength)
+    for j in 2..SIZE - 2 {
+        let above = row(size, j - 1)
+        let here = row(size, j)
+        let below = row(size, j + 1)
+        let turning = row(spin, j)
+        let i: u64 = 4
+        while i < SIZE - 4 {
+            let gx = graphics.load(here, i + 1) - graphics.load(here, i - 1)
+            let gy = graphics.load(below, i) - graphics.load(above, i)
+            let push = graphics.inverse_root(gx * gx + gy * gy + graphics.splat(0.01)) * graphics.load(turning, i) * force
+            let at = j * SIZE + i
+            graphics.store(graphics.load(a, at) + gy * push, mut a, at)
+            graphics.store(graphics.load(b, at) - gx * push, mut b, at)
+            i += 4
+        }
+    }
+}
+
+@overflow(wrap)
+priv fn diverge(a: [f32], b: [f32], mut out: [f32], x: f32, y: f32, burst: f32) {
+    let ramp = std.simd.f32x4.from_array([0.0, 1.0, 2.0, 3.0])
+    for j in 1..SIZE - 1 {
+        let here = row(a, j)
+        let above = row(b, j - 1)
+        let below = row(b, j + 1)
+        let dy = j.to_f32() - y
+        let i: u64 = 4
+        while i < SIZE - 4 {
+            let dx = ramp + graphics.splat(i.to_f32() - x)
+            let near = graphics.splat(1.0) + (dx * dx + graphics.splat(dy * dy)) * graphics.splat(0.02)
+            let source = graphics.splat(burst) / (near * near * near)
+            let sum = graphics.load(here, i + 1) - graphics.load(here, i - 1) + graphics.load(below, i) - graphics.load(above, i)
+            graphics.store(sum * graphics.splat(0.5) - source, mut out, j * SIZE + i)
+            i += 4
+        }
+    }
+}
+
+/// One sweep towards the pressure that removes the divergence.
+@overflow(wrap)
+priv fn relax(mut p: [f32], divergence: [f32]) {
+    for j in 1..SIZE - 1 {
+        let source = row(divergence, j)
+        let i: u64 = 4
+        while i < SIZE - 4 {
+            let at = j * SIZE + i
+            let around = graphics.load(p, at - 1) + graphics.load(p, at + 1) + graphics.load(p, at - SIZE) + graphics.load(p, at + SIZE)
+            graphics.store((around - graphics.load(source, i)) * graphics.splat(0.25), mut p, at)
+            i += 4
+        }
+    }
+}
+
+@overflow(wrap)
+priv fn project(a: [f32], b: [f32], p: [f32], mut u: [f32], mut v: [f32]) {
+    let half = graphics.splat(0.5)
+    for j in 1..SIZE - 1 {
+        let above = row(p, j - 1)
+        let here = row(p, j)
+        let below = row(p, j + 1)
+        let from_a = row(a, j)
+        let from_b = row(b, j)
+        let i: u64 = 4
+        while i < SIZE - 4 {
+            let gx = (graphics.load(here, i + 1) - graphics.load(here, i - 1)) * half
+            let gy = (graphics.load(below, i) - graphics.load(above, i)) * half
+            graphics.store(graphics.held(graphics.load(from_a, i) - gx, -900.0, 900.0), mut u, j * SIZE + i)
+            graphics.store(graphics.held(graphics.load(from_b, i) - gy, -900.0, 900.0), mut v, j * SIZE + i)
+            i += 4
+        }
+    }
+}
+
+/// Packs both speeds of every cell as half floats.
+@overflow(wrap)
+pub fn image(u: [f32], v: [f32], mut out: [u32]) {
+    let i: u64 = 0
+    while i + 4 <= u.len() && i + 4 <= v.len() && i + 4 <= out.len() {
+        let packed = graphics.signed_half(graphics.load(u, i)) | (graphics.signed_half(graphics.load(v, i)) << std.simd.u32x4.splat(16))
+        std.simd.u32x4.store_slice(packed, mut out, i)
+        i += 4
+    }
+}

@@ -88,3 +88,28 @@ pub fn half_float(v: simd<f32, 4>) -> simd<u32, 4> {
     let shifted = (bits(v) - std.simd.u32x4.splat(0x3800_0000) + std.simd.u32x4.splat(0x1000)) >> std.simd.u32x4.splat(13)
     std.simd.u32x4.select(v > splat(0.0001), shifted, std.simd.u32x4.splat(0))
 }
+
+/// Lanes in `-65504..65504` as half floats in the low 16 bits.
+@inline(always)
+pub fn signed_half(v: simd<f32, 4>) -> simd<u32, 4> {
+    let raw = bits(v)
+    let size = from_bits(raw & std.simd.u32x4.splat(0x7fff_ffff))
+    half_float(size) | ((raw >> std.simd.u32x4.splat(16)) & std.simd.u32x4.splat(0x8000))
+}
+
+/// Two values in `-2..2` as signed 16-bit halves of one word. Adding `magic` leaves the rounded
+/// value in the low bits of the float.
+@inline(always)
+pub fn pack(a: simd<f32, 4>, b: simd<f32, 4>) -> simd<u32, 4> {
+    let unit = splat(16383.0)
+    let magic = splat(12582912.0)
+    let low = bits(a * unit + magic) & std.simd.u32x4.splat(0xffff)
+    let high = bits(b * unit + magic) << std.simd.u32x4.splat(16)
+    low | high
+}
+
+/// `v` held between `low` and `high`.
+@inline(always)
+pub fn held(v: simd<f32, 4>, low: f32, high: f32) -> simd<f32, 4> {
+    std.simd.f32x4.min(std.simd.f32x4.max(v, splat(low)), splat(high))
+}

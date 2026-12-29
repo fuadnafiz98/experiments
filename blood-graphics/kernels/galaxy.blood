@@ -1,0 +1,112 @@
+/// Colliding galaxies. Stars feel the heavy cores but not each other, as in Toomre and Toomre,
+/// "Galactic Bridges and Tails" (1972). A core has eight values: position, mass, velocity and a spare.
+namespace graphics.galaxy
+
+const SOFT: f32 = 0.03
+/// Positions leave as sixteen bits each, in units of four.
+const UNIT: f32 = 0.25
+
+/// Fills the slices with a spinning disc of stars around a core at `(px, py, pz)` that moves with
+/// `(wx, wy, wz)`. `(nx, ny, nz)` is the unit axis of the disc.
+@overflow(wrap)
+pub fn spawn(mut x: [f32], mut y: [f32], mut z: [f32], mut u: [f32], mut v: [f32], mut w: [f32], px: f32, py: f32, pz: f32, wx: f32, wy: f32, wz: f32, nx: f32, ny: f32, nz: f32, mass: f32, radius: f32, seed: u32) {
+    let flat = (nx * nx + nz * nz + 0.000_01).sqrt()
+    let ax = nz / flat
+    let az = 0.0 - nx / flat
+    let bx = ny * az
+    let by = nz * ax - nx * az
+    let bz = 0.0 - ny * ax
+    for i in 0..x.len() {
+        let key = (seed + i.to_u32()) * 4
+        let share = graphics.hash01(key + 1)
+        let r = radius * (0.05 + 0.95 * share.sqrt() * (0.35 + 0.65 * share))
+        let arm = (graphics.hash01(key + 2) * 2.0).floor() * std.f32.PI
+        let loose = graphics.hash01(key + 3)
+        let angle = arm + (r / radius * 5.5) + (loose - 0.5) * 2.6 * (0.4 + loose)
+        let c = angle.cos()
+        let s = angle.sin()
+        let lift = (graphics.hash01(key + 4) - 0.5) * 0.07 * radius
+        let speed = (mass * r * r / ((r * r + SOFT) * (r * r + SOFT).sqrt())).sqrt()
+        x[i] = px + (ax * c + bx * s) * r + nx * lift
+        y[i] = py + by * s * r + ny * lift
+        z[i] = pz + (az * c + bz * s) * r + nz * lift
+        u[i] = wx + (bx * c - ax * s) * speed
+        v[i] = wy + by * c * speed
+        w[i] = wz + (bz * c - az * s) * speed
+    }
+}
+
+/// Moves the cores. Close cores lose speed to each other, so they merge after a few passes.
+@overflow(wrap)
+pub fn cores(mut core: [f32], dt: f32) {
+    let count = core.len() / 8
+    for i in 0..count {
+        let a = i * 8
+        for j in 0..count {
+            let b = j * 8
+            if i != j && core[a + 3] > 0.0 && core[b + 3] > 0.0 {
+                let dx = core[b] - core[a]
+                let dy = core[b + 1] - core[a + 1]
+                let dz = core[b + 2] - core[a + 2]
+                let d2 = dx * dx + dy * dy + dz * dz + 0.06
+                let pull = core[b + 3] / (d2 * d2.sqrt()) * dt
+                let drag = 0.35 * dt / (0.4 + d2 * 3.0)
+                core[a + 4] += dx * pull + (core[b + 4] - core[a + 4]) * drag
+                core[a + 5] += dy * pull + (core[b + 5] - core[a + 5]) * drag
+                core[a + 6] += dz * pull + (core[b + 6] - core[a + 6]) * drag
+            }
+        }
+    }
+    for i in 0..count {
+        let a = i * 8
+        for k in 0..3u64 {
+            core[a + 4 + k] -= core[a + k] * 0.03 * dt
+            core[a + k] += core[a + 4 + k] * dt
+        }
+    }
+}
+
+/// Moves the stars and packs their positions and speeds for the shader.
+@overflow(wrap)
+pub fn step(mut xs: [f32], mut ys: [f32], mut zs: [f32], mut us: [f32], mut vs: [f32], mut ws: [f32], core: [f32], mut packed_xy: [u32], mut packed_zs: [u32], dt: f32) {
+    if core.len() < 32 { return }
+    let time = graphics.splat(dt)
+    let soft = graphics.splat(SOFT)
+    let unit = graphics.splat(UNIT)
+    let i: u64 = 0
+    while i + 4 <= xs.len() {
+        let x = graphics.load(xs, i)
+        let y = graphics.load(ys, i)
+        let z = graphics.load(zs, i)
+        let fx = graphics.splat(0.0)
+        let fy = fx
+        let fz = fx
+        for k in 0..4u64 {
+            let dx = graphics.splat(core[k * 8]) - x
+            let dy = graphics.splat(core[k * 8 + 1]) - y
+            let dz = graphics.splat(core[k * 8 + 2]) - z
+            let near = graphics.inverse_root(dx * dx + dy * dy + dz * dz + soft)
+            let pull = graphics.splat(core[k * 8 + 3]) * near * near * near
+            fx = fx + dx * pull
+            fy = fy + dy * pull
+            fz = fz + dz * pull
+        }
+        let u = graphics.load(us, i) + fx * time
+        let v = graphics.load(vs, i) + fy * time
+        let w = graphics.load(ws, i) + fz * time
+        let nx = x + u * time
+        let ny = y + v * time
+        let nz = z + w * time
+        graphics.store(u, mut us, i)
+        graphics.store(v, mut vs, i)
+        graphics.store(w, mut ws, i)
+        graphics.store(nx, mut xs, i)
+        graphics.store(ny, mut ys, i)
+        graphics.store(nz, mut zs, i)
+        let square = u * u + v * v + w * w + graphics.splat(0.000_001)
+        let speed = square * graphics.inverse_root(square) * unit
+        std.simd.u32x4.store_slice(graphics.pack(graphics.held(nx * unit, -1.99, 1.99), graphics.held(ny * unit, -1.99, 1.99)), mut packed_xy, i)
+        std.simd.u32x4.store_slice(graphics.pack(graphics.held(nz * unit, -1.99, 1.99), graphics.held(speed, 0.0, 1.99)), mut packed_zs, i)
+        i += 4
+    }
+}

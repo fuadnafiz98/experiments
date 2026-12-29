@@ -1,5 +1,7 @@
 import type { Device, Program } from "../engine/gl"
 import { HEAD, PALETTE, SCREEN } from "../engine/glsl"
+import type { Vec3 } from "../engine/math"
+import { pitch } from "./elements"
 import type { Frame, Scene } from "./scene"
 
 const FRAGMENT = `${HEAD}${PALETTE}
@@ -9,6 +11,7 @@ uniform sampler2D uNoise;
 uniform vec3 uRight, uUp, uBack, uEye;
 uniform vec2 uLens;
 uniform vec2 uShift;
+uniform vec4 uHit;
 uniform float uTime, uKind, uForm, uCell, uWall, uGrade;
 float sheet(vec3 p) {
   vec3 q = p * uCell;
@@ -20,7 +23,9 @@ float sheet(vec3 p) {
 float wall(vec3 p) {
   float grade = clamp(0.5 + p.y * 0.5, 0.0, 1.0);
   float wave = 0.5 + 0.5 * sin(p.y * 3.2 + p.x * 1.1 - uTime * 0.9);
-  return uWall * mix(1.0, 0.18 + 1.75 * mix(grade, wave, 0.35), uGrade);
+  float ring = distance(p, uHit.xyz) - uHit.w * 1.5;
+  float pulse = exp(-ring * ring * 22.0) * exp(-uHit.w * 1.1);
+  return pulse * 0.55 + uWall * mix(1.0, 0.18 + 1.75 * mix(grade, wave, 0.35), uGrade);
 }
 float hull(vec3 p) {
   if (uForm < 0.5) {
@@ -76,7 +81,8 @@ void main() {
   float grain = textureLod(uNoise, p.xy * 1.7 + p.z * 0.9, 0.0).g;
   vec3 film = mix(vec3(0.75, 0.78, 0.85), tint(p.y * 0.3 + facing * 0.7 + grain * 0.2 + 0.55) * 1.3, 0.72);
   float rim = pow(1.0 - facing, 4.0);
-  vec3 c = room(r) * mix(film * 1.2, vec3(1.1), rim) * (0.15 + 0.85 * shade) * (0.3 + 0.7 * open);
+  float wave = distance(p, uHit.xyz) - uHit.w * 1.5;
+  vec3 c = tint(0.3 + uHit.w * 0.4) * 2.2 * exp(-wave * wave * 30.0) * exp(-uHit.w * 1.1) + room(r) * mix(film * 1.2, vec3(1.1), rim) * (0.15 + 0.85 * shade) * (0.3 + 0.7 * open);
   c += film * 0.07 * shade;
   c += inner * depth * depth * (0.28 + 0.8 * (1.0 - shade)) * 0.75;
   color = vec4(min(c, vec3(7.0)) + inner * glow * 0.5, 1.0);
@@ -93,9 +99,26 @@ export class Gyroid implements Scene {
     this.programs = [this.lattice]
   }
 
+  private place: Vec3 = [0, 0, 0]
+  private since = 9
+
   enter() {}
 
-  update() {}
+  click(frame: Frame) {
+    const { eye } = frame.camera
+    const ray = frame.camera.ray(frame.pointer.x, frame.pointer.y)
+    const b = eye[0] * ray[0] + eye[1] * ray[1] + eye[2] * ray[2]
+    const h = b * b - (eye[0] ** 2 + eye[1] ** 2 + eye[2] ** 2) + 1.25
+    if (h < 0) return
+    const t = -b - Math.sqrt(h)
+    this.place = [0, 1, 2].map((k) => eye[k] + ray[k] * t) as Vec3
+    this.since = 0
+    frame.sounds.ring(pitch(70, 2.7, 260, 8), 0.004, 0.7, 0.3)
+  }
+
+  update(frame: Frame) {
+    this.since = Math.min(9, this.since + frame.dt)
+  }
 
   draw(frame: Frame) {
     const { gl } = this.device
@@ -105,7 +128,7 @@ export class Gyroid implements Scene {
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     this.lattice.use({
       uRight: camera.right, uUp: camera.up, uBack: camera.back, uEye: camera.eye, uShift: camera.shift,
-      uLens: [camera.tangent * camera.aspect, camera.tangent], uTint: frame.tint, uTime: frame.time,
+      uLens: [camera.tangent * camera.aspect, camera.tangent], uTint: frame.tint, uTime: frame.time, uHit: [...this.place, this.since],
       uKind: settings.kind, uForm: settings.form, uCell: settings.cells * Math.PI, uWall: 0.1 + (settings.wall / 100) * 0.7,
       uGrade: settings.grade / 100,
     }).texture("uNoise", 0, frame.noise)

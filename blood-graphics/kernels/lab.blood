@@ -1,0 +1,292 @@
+/// Mechanical tests on a metal specimen made of points joined by bonds. Bonds stretch like springs,
+/// keep a new length once they yield, and break when they have stretched too far. One unit is the
+/// distance between neighbouring points, and speeds are in units per step.
+///
+/// `state` holds eight values per point: position, stress, spare, wear, flash, and grip (0 free,
+/// 1 lower grip, 2 upper grip). `bonds` holds the rest length, the wear and the relative
+/// strength of every bond, which joins nearest or second-nearest neighbours.
+namespace graphics.lab
+
+const STRIDE: u64 = 8
+const STEP: f32 = 0.707_106_78
+pub const BROKEN: f32 = 1000.0
+
+/// Whether the specimen of a test fills the point, and which grip holds it: -1 for outside.
+priv fn shape(kind: u32, x: f32, y: f32, z: f32) -> f32 {
+    let high = y.abs()
+    let round = (x * x + z * z).sqrt()
+    if kind == 0 {
+        let blend = std.f32.min(std.f32.max((high - 12.0) / 4.0, 0.0), 1.0)
+        let radius = 3.25 + 0.012 * high + 1.9 * blend * blend * (3.0 - 2.0 * blend)
+        if high > 21.0 || round > radius { return 0.0 - 1.0 }
+        if y < 0.0 - 17.5 { return 1.0 }
+        if y > 17.5 { return 2.0 }
+        return 0.0
+    }
+    if kind == 1 {
+        if high > 8.0 || round > 6.3 { return 0.0 - 1.0 }
+        return 0.0
+    }
+    if kind == 2 {
+        if x.abs() > 21.0 || high > 2.9 || z.abs() > 3.6 { return 0.0 - 1.0 }
+        return 0.0
+    }
+    if kind == 3 {
+        if x.abs() > 18.0 || high > 3.6 || z.abs() > 3.6 { return 0.0 - 1.0 }
+        if y < 0.0 - 1.2 && x.abs() < (0.0 - 1.2 - y) * 0.45 + 0.4 { return 0.0 - 1.0 }
+        return 0.0
+    }
+    if high > 4.3 || round > 10.5 { return 0.0 - 1.0 }
+    0.0
+}
+
+/// Fills the arrays with a face-centred cubic specimen. Writes the number of points and bonds.
+@overflow(wrap)
+pub fn build(kind: u32, mut state: [f32], mut speed: [f32], mut pairs: [u32], mut bonds: [f32], mut counts: [u32]) {
+    let count: u64 = 0
+    let room = state.len() / STRIDE
+    for i in 0..61u32 {
+        for j in 0..61u32 {
+            for k in 0..61u32 {
+                if (i + j + k) % 2 == 0 && count < room {
+                    let x = (i.to_f32() - 30.0) * STEP
+                    let y = (j.to_f32() - 30.0) * STEP
+                    let z = (k.to_f32() - 30.0) * STEP
+                    let grip = shape(kind, x, y, z)
+                    if grip >= 0.0 {
+                        let at = count * STRIDE
+                        state[at] = x
+                        state[at + 1] = y
+                        state[at + 2] = z
+                        state[at + 3] = 0.0
+                        state[at + 4] = 0.0
+                        state[at + 5] = 0.0
+                        state[at + 6] = 0.0
+                        state[at + 7] = grip
+                        for n in 0..4u64 { speed[count * 4 + n] = 0.0 }
+                        count += 1
+                    }
+                }
+            }
+        }
+    }
+    let made: u64 = 0
+    for a in 0..count {
+        let b = a + 1
+        while b < count {
+            let dx = state[b * STRIDE] - state[a * STRIDE]
+            if dx > 1.5 { break }
+            let dy = state[b * STRIDE + 1] - state[a * STRIDE + 1]
+            let dz = state[b * STRIDE + 2] - state[a * STRIDE + 2]
+            let square = dx * dx + dy * dy + dz * dz
+            if square < 2.1 && made < pairs.len() {
+                pairs[made] = a.to_u32() | (b.to_u32() << 16)
+                bonds[made * 3] = square.sqrt()
+                bonds[made * 3 + 1] = 0.0
+                bonds[made * 3 + 2] = 0.92 + 0.16 * graphics.hash01(made.to_u32())
+                made += 1
+            }
+            b += 1
+        }
+    }
+    counts[0] = count.to_u32()
+    counts[1] = made.to_u32()
+}
+
+/// Advances the specimen by `steps`. The upper grip moves up by `lift` and turns by `turn` in each
+/// step. `law` holds stiffness, yield stretch, hardening, wear limit, stretch limit and damping.
+/// `tools` has eight values each: kind (0 none, 1 bar along z, 2 ball, 3 plate above, 4 plate
+/// below), position, radius and velocity. `out` receives the mean pull and torque on the upper
+/// grip, the number of broken bonds, a spare, and the upward force on every tool.
+@overflow(wrap)
+pub fn step(mut state: [f32], mut speed: [f32], mut force: [f32], pairs: [u32], mut bonds: [f32], tools: [f32], mut out: [f32], law: [f32], lift: f32, turn: f32, gravity: f32, steps: u32) {
+    let count = state.len() / STRIDE
+    let stiff = law[0]
+    let limit = law[1]
+    let harden = law[2]
+    let most = law[3]
+    let snap = law[4]
+    let damp = law[5]
+    let share = 1.0 / std.f32.max(steps.to_f32(), 1.0)
+    let broken: u32 = 0
+    for i in 0..out.len() { out[i] = 0.0 }
+    for round in 0..steps {
+        for i in 0..count * 4 { force[i] = 0.0 }
+        broken = 0
+        for n in 0..pairs.len() {
+            let i = (pairs[n] & 0xffff).to_u64()
+            let j = (pairs[n] >> 16).to_u64()
+            let a = i * STRIDE
+            let b = j * STRIDE
+            let dx = state[b] - state[a]
+            let dy = state[b + 1] - state[a + 1]
+            let dz = state[b + 2] - state[a + 2]
+            let size = (dx * dx + dy * dy + dz * dz + 0.000_001).sqrt()
+            let rest = bonds[n * 3]
+            let wear = bonds[n * 3 + 1]
+            if wear >= BROKEN {
+                broken += 1
+                if size < 0.94 {
+                    let push = stiff * (size - 0.94) / size
+                    force[i * 4] += dx * push
+                    force[i * 4 + 1] += dy * push
+                    force[i * 4 + 2] += dz * push
+                    force[j * 4] -= dx * push
+                    force[j * 4 + 1] -= dy * push
+                    force[j * 4 + 2] -= dz * push
+                }
+            } else {
+                let stretch = size - rest
+                let part = bonds[n * 3 + 2]
+                let hold = limit * part * (1.0 + harden * wear / (wear + 0.12))
+                let pulled = stretch
+                if stretch.abs() > hold {
+                    pulled = if stretch > 0.0 { hold } else { 0.0 - hold }
+                    let flow = stretch - pulled
+                    bonds[n * 3] = std.f32.min(std.f32.max(rest + flow, 0.55), 2.2)
+                    bonds[n * 3 + 1] = wear + flow.abs()
+                }
+                if stretch > 0.0 && (wear > most * part || stretch > snap * part) {
+                    bonds[n * 3 + 1] = BROKEN
+                    state[a + 6] = 1.0
+                    state[b + 6] = 1.0
+                }
+                let vx = speed[j * 4] - speed[i * 4]
+                let vy = speed[j * 4 + 1] - speed[i * 4 + 1]
+                let vz = speed[j * 4 + 2] - speed[i * 4 + 2]
+                let along = (vx * dx + vy * dy + vz * dz) / size
+                let pull = (stiff * pulled + damp * along) / size
+                force[i * 4] += dx * pull
+                force[i * 4 + 1] += dy * pull
+                force[i * 4 + 2] += dz * pull
+                force[j * 4] -= dx * pull
+                force[j * 4 + 1] -= dy * pull
+                force[j * 4 + 2] -= dz * pull
+                let strain = pulled.abs()
+                force[i * 4 + 3] += strain
+                force[j * 4 + 3] += strain
+            }
+        }
+        let ago = steps.to_f32() - round.to_f32()
+        for t in 0..tools.len() / 8 {
+            press(state, speed, mut force, tools[t * 8..t * 8 + 8], ago, stiff, mut out, 4 + t, share)
+        }
+        for i in 0..count {
+            let a = i * STRIDE
+            let grip = state[a + 7]
+            if grip == 0.0 {
+                for k in 0..3u64 {
+                    let v = (speed[i * 4 + k] + force[i * 4 + k]) * 0.9995
+                    if k == 1 { v -= gravity }
+                    let held = std.f32.min(std.f32.max(v, 0.0 - 0.4), 0.4)
+                    speed[i * 4 + k] = held
+                    state[a + k] += held
+                }
+            } else if grip > 1.5 {
+                out[0] -= force[i * 4 + 1] * share
+                out[1] -= (state[a + 2] * force[i * 4] - state[a] * force[i * 4 + 2]) * share
+                let vx = state[a + 2] * turn
+                let vz = 0.0 - state[a] * turn
+                speed[i * 4] = vx
+                speed[i * 4 + 1] = lift
+                speed[i * 4 + 2] = vz
+                state[a] += vx
+                state[a + 1] += lift
+                state[a + 2] += vz
+            }
+            state[a + 3] += (force[i * 4 + 3] - state[a + 3]) * 0.03
+            state[a + 6] *= 0.994
+        }
+    }
+    out[2] = broken.to_f32()
+    wearing(mut state, mut force, pairs, bonds)
+}
+
+/// Pushes points out of one tool, which has `ago` steps left of its movement.
+@overflow(wrap)
+priv fn press(state: [f32], speed: [f32], mut force: [f32], tool: [f32], ago: f32, stiff: f32, mut out: [f32], slot: u64, share: f32) {
+    let kind = tool[0]
+    if kind == 0.0 { return }
+    let tx = tool[1] - tool[5] * ago
+    let ty = tool[2] - tool[6] * ago
+    let tz = tool[3] - tool[7] * ago
+    let radius = tool[4]
+    for i in 0..state.len() / STRIDE {
+        let a = i * STRIDE
+        let nx: f32 = 0.0
+        let ny: f32 = 1.0
+        let nz: f32 = 0.0
+        let deep: f32 = 0.0
+        if kind == 3.0 {
+            deep = state[a + 1] + 0.5 - ty
+            ny = 0.0 - 1.0
+        } else if kind == 4.0 {
+            deep = ty - state[a + 1] + 0.5
+        } else {
+            nx = state[a] - tx
+            ny = state[a + 1] - ty
+            nz = if kind == 2.0 { state[a + 2] - tz } else { 0.0 }
+            let away = (nx * nx + ny * ny + nz * nz + 0.000_1).sqrt()
+            deep = radius + 0.5 - away
+            nx /= away
+            ny /= away
+            nz /= away
+        }
+        if deep > 0.0 {
+            let push = std.f32.min(deep, 1.0) * stiff * 2.5
+            let sx = speed[i * 4] - tool[5]
+            let sy = speed[i * 4 + 1] - tool[6]
+            let sz = speed[i * 4 + 2] - tool[7]
+            let into = sx * nx + sy * ny + sz * nz
+            let load = std.f32.max(push - into * 0.3, 0.0)
+            let rub: f32 = 0.12
+            force[i * 4] += nx * load - (sx - into * nx) * rub
+            force[i * 4 + 1] += ny * load - (sy - into * ny) * rub
+            force[i * 4 + 2] += nz * load - (sz - into * nz) * rub
+            out[slot] -= ny * load * share
+        }
+    }
+}
+
+/// Writes the mean wear of the bonds of every point. A broken bond counts as fully worn.
+@overflow(wrap)
+priv fn wearing(mut state: [f32], mut force: [f32], pairs: [u32], bonds: [f32]) {
+    let count = state.len() / STRIDE
+    for i in 0..count { force[i * 4] = 0.0 }
+    for n in 0..pairs.len() {
+        let wear = std.f32.min(bonds[n * 3 + 1], 1.0)
+        force[(pairs[n] & 0xffff).to_u64() * 4] += wear
+        force[(pairs[n] >> 16).to_u64() * 4] += wear
+    }
+    for i in 0..count { state[i * STRIDE + 5] = force[i * 4] / 18.0 }
+}
+
+/// Knocks free points near the line through `o` along the unit vector `d`. Returns how many.
+@overflow(wrap)
+pub fn hit(state: [f32], mut speed: [f32], ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32, strength: f32, reach: f32) -> u32 {
+    let first: f32 = 1000.0
+    for turn in 0..2u32 {
+        let struck: u32 = 0
+        for i in 0..state.len() / STRIDE {
+            let a = i * STRIDE
+            let rx = state[a] - ox
+            let ry = state[a + 1] - oy
+            let rz = state[a + 2] - oz
+            let along = rx * dx + ry * dy + rz * dz
+            let ax = rx - along * dx
+            let ay = ry - along * dy
+            let az = rz - along * dz
+            let near = (ax * ax + ay * ay + az * az) / (reach * reach)
+            if near < 1.0 && turn == 0 { first = std.f32.min(first, along) }
+            if near < 4.0 && turn == 1 && along < first + reach * 1.5 {
+                let share = strength * (0.0 - near).exp()
+                speed[i * 4] += dx * share
+                speed[i * 4 + 1] += dy * share
+                speed[i * 4 + 2] += dz * share
+                struck += 1
+            }
+        }
+        if turn == 1 { return struck }
+    }
+    0
+}

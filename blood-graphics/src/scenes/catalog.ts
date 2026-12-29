@@ -1,10 +1,13 @@
+import { METALS, RECIPES } from "./alloys"
+import { TESTS } from "./rig"
+
 export type Setting =
   | { kind: "range"; key: string; label: string; min: number; max: number; step: number; value: number; unit?: string }
   | { kind: "choice"; key: string; label: string; options: string[]; value: number }
   | { kind: "toggle"; key: string; label: string; value: number }
   | { kind: "action"; key: string; label: string }
 
-export type SceneInfo = { id: string; name: string; about: string; settings: Setting[] }
+export type SceneInfo = { id: string; name: string; about: string; tap: string; settings: Setting[] }
 
 export const PALETTES = ["Prism", "Neon", "Ember", "Aurora", "Acid"]
 
@@ -13,6 +16,7 @@ export const SCENES: SceneInfo[] = [
     id: "atoms",
     name: "Atoms",
     about: "Real aluminium, magnesium and Mg17Al12 lattices. Heat a crystal past its melting point to break it.",
+    tap: "Tap the crystal to hit it.",
     settings: [
       { kind: "choice", key: "structure", label: "Structure", options: ["Al", "Mg", "Mg17Al12"], value: 0 },
       { kind: "range", key: "temperature", label: "Temperature", min: 20, max: 900, step: 10, value: 240, unit: " °C" },
@@ -23,9 +27,51 @@ export const SCENES: SceneInfo[] = [
     ],
   },
   {
+    id: "lab",
+    name: "Test lab",
+    about: "Break metal the way a quality lab does. Every point is joined to its neighbours by bonds that stretch, yield and snap.",
+    tap: "Tap the specimen to strike it. Drag Load to pull by hand.",
+    settings: [
+      { kind: "choice", key: "test", label: "Test", options: TESTS, value: 0 },
+      { kind: "choice", key: "metal", label: "Material", options: METALS.map((metal) => metal.name), value: 1 },
+      { kind: "range", key: "load", label: "Load", min: 0, max: 100, step: 1, value: 0, unit: "%" },
+      { kind: "range", key: "temperature", label: "Temperature", min: 20, max: 600, step: 10, value: 20, unit: " °C" },
+      { kind: "choice", key: "view", label: "Show", options: ["Stress", "Damage", "Metal"], value: 0 },
+      { kind: "action", key: "again", label: "New specimen" },
+      { kind: "toggle", key: "repeat", label: "Repeat", value: 1 },
+    ],
+  },
+  {
+    id: "slip",
+    name: "Al-Mg-Si",
+    about: "Metal bends when lines of slipped atoms move. Ageing grows Mg5Si6 needles that stop them.",
+    tap: "Tap to place a needle. Push harder until the lines break through.",
+    settings: [
+      { kind: "choice", key: "recipe", label: "Alloy", options: RECIPES.map((recipe) => recipe.name), value: 1 },
+      { kind: "range", key: "push", label: "Push", min: 0, max: 400, step: 5, value: 180, unit: " MPa" },
+      { kind: "range", key: "hours", label: "Ageing", min: 0, max: 48, step: 0.5, value: 8, unit: " h" },
+      { kind: "range", key: "mg", label: "Magnesium", min: 0, max: 1.5, step: 0.05, value: 1, unit: "%" },
+      { kind: "range", key: "si", label: "Silicon", min: 0, max: 1.5, step: 0.05, value: 0.6, unit: "%" },
+      { kind: "range", key: "celsius", label: "Oven", min: 120, max: 240, step: 5, value: 175, unit: " °C" },
+      { kind: "action", key: "clear", label: "Remove my needles" },
+    ],
+  },
+  {
+    id: "chimes",
+    name: "Chimes",
+    about: "Ten bars of the same size, each a pure element. Stiffness and density set the pitch, and losses inside the metal set how long it rings.",
+    tap: "Tap a bar to hear it. Tap its end or its middle for a different tone.",
+    settings: [
+      { kind: "range", key: "length", label: "Length", min: 100, max: 300, step: 10, value: 180, unit: " mm" },
+      { kind: "range", key: "thick", label: "Thickness", min: 4, max: 20, step: 1, value: 10, unit: " mm" },
+      { kind: "toggle", key: "tune", label: "Play by itself", value: 0 },
+    ],
+  },
+  {
     id: "dendrites",
     name: "Dendrites",
-    about: "Metal freezing from the melt. Click the surface to start a new crystal.",
+    about: "Metal freezing from the melt.",
+    tap: "Tap the melt to start a crystal.",
     settings: [
       { kind: "choice", key: "view", label: "View", options: ["Crystal", "Thermal", "Neon"], value: 0 },
       { kind: "choice", key: "metal", label: "Metal", options: ["Aluminium", "Magnesium"], value: 1 },
@@ -39,6 +85,7 @@ export const SCENES: SceneInfo[] = [
     id: "gyroid",
     name: "Gyroid",
     about: "A porous metal lattice with walls that grow thicker towards the top.",
+    tap: "Tap the lattice to send a wave through it.",
     settings: [
       { kind: "choice", key: "kind", label: "Lattice", options: ["Gyroid", "Diamond", "Primitive"], value: 0 },
       { kind: "choice", key: "form", label: "Shape", options: ["Cube", "Sphere", "Cylinder"], value: 1 },
@@ -51,6 +98,7 @@ export const SCENES: SceneInfo[] = [
     id: "orbitals",
     name: "Orbitals",
     about: "Electron clouds of the hydrogen atom. Colour shows the phase of the wave.",
+    tap: "Tap for the next orbital.",
     settings: [
       { kind: "choice", key: "state", label: "Orbital", options: ["2p", "3d", "4d", "4f", "5f", "6g"], value: 3 },
       { kind: "range", key: "density", label: "Density", min: 5, max: 100, step: 1, value: 50, unit: "%" },
@@ -62,6 +110,7 @@ export const SCENES: SceneInfo[] = [
     id: "flow",
     name: "Flow",
     about: "Particles following chaotic flows. Every particle moves by the equations of the selected shape.",
+    tap: "Tap to blast the particles apart.",
     settings: [
       { kind: "choice", key: "shape", label: "Shape", options: ["Aizawa", "Thomas", "Halvorsen", "Lorenz", "Dadras"], value: 0 },
       { kind: "range", key: "particles", label: "Particles", min: 32, max: 512, step: 16, value: 192, unit: "k" },
@@ -74,7 +123,8 @@ export const SCENES: SceneInfo[] = [
   {
     id: "liquid",
     name: "Liquid metal",
-    about: "Drops of molten metal that merge and split. Move the pointer to pull them.",
+    about: "Drops of molten metal that merge and split.",
+    tap: "Tap to splash. Hold to pull the drops.",
     settings: [
       { kind: "range", key: "drops", label: "Drops", min: 4, max: 24, step: 1, value: 16 },
       { kind: "range", key: "film", label: "Oxide film", min: 0, max: 100, step: 1, value: 60, unit: "%" },
@@ -82,9 +132,33 @@ export const SCENES: SceneInfo[] = [
     ],
   },
   {
+    id: "ink",
+    name: "Ink",
+    about: "Glowing ink in a swirling fluid.",
+    tap: "Drag to stir. Tap to drop ink.",
+    settings: [
+      { kind: "range", key: "swirl", label: "Swirl", min: 0, max: 100, step: 1, value: 45, unit: "%" },
+      { kind: "range", key: "last", label: "Ink lasts", min: 0, max: 100, step: 1, value: 60, unit: "%" },
+      { kind: "toggle", key: "drift", label: "Stir by itself", value: 1 },
+      { kind: "action", key: "clear", label: "Clear" },
+    ],
+  },
+  {
+    id: "galaxy",
+    name: "Galaxies",
+    about: "Two spinning galaxies that collide and pull tails out of each other.",
+    tap: "Tap to drop a black hole that pulls the stars.",
+    settings: [
+      { kind: "range", key: "stars", label: "Stars", min: 32, max: 256, step: 16, value: 128, unit: "k" },
+      { kind: "range", key: "speed", label: "Speed", min: 0, max: 200, step: 5, value: 100, unit: "%" },
+      { kind: "action", key: "again", label: "Collide again" },
+    ],
+  },
+  {
     id: "hole",
     name: "Black hole",
     about: "Light bent by gravity, from a table of light paths. Scroll to move closer.",
+    tap: "Tap to feed the disk.",
     settings: [
       { kind: "range", key: "disk", label: "Disk size", min: 5, max: 16, step: 0.5, value: 11 },
       { kind: "range", key: "glow", label: "Disk brightness", min: 0, max: 200, step: 5, value: 100, unit: "%" },

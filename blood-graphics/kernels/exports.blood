@@ -67,3 +67,69 @@ pub fn dendrites_image(phase: [f32], heat: [f32], born: [f32], grain: [f32], mut
 pub fn orbital_bake(mut out: [f32], size: u32, first: u32, last: u32, extent: f32, n: u32, l: u32, m: u32, balance: f32) -> f32 {
     graphics.orbitals.bake(mut out, size, first, last, extent, n, l, m, balance)
 }
+
+@export("blood_graphics_atoms_kick")
+pub fn atoms_kick(mut state: [f32], ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32, strength: f32, reach: f32) {
+    graphics.atoms.kick(mut state, ox, oy, oz, dx, dy, dz, strength, reach)
+}
+
+@export("blood_graphics_attractor_push")
+pub fn attractor_push(mut x: [f32], mut y: [f32], mut z: [f32], ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32, amount: f32) {
+    graphics.attractor.push(mut x, mut y, mut z, ox, oy, oz, dx, dy, dz, amount)
+}
+
+@export("blood_graphics_ink_stir")
+pub fn ink_stir(mut u: [f32], mut v: [f32], x: f32, y: f32, sx: f32, sy: f32, radius: f32) {
+    graphics.ink.stir(mut u, mut v, x, y, sx, sy, radius)
+}
+
+@export("blood_graphics_ink_step")
+pub fn ink_step(mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], mut p: [f32], dt: f32, swirl: f32, fade: f32, x: f32, y: f32, burst: f32) {
+    graphics.ink.step(mut u, mut v, mut a, mut b, mut p, dt, swirl, fade, x, y, burst)
+}
+
+@export("blood_graphics_ink_image")
+pub fn ink_image(u: [f32], v: [f32], mut out: [u32]) { graphics.ink.image(u, v, mut out) }
+
+@export("blood_graphics_galaxy_spawn")
+pub fn galaxy_spawn(mut x: [f32], mut y: [f32], mut z: [f32], mut u: [f32], mut v: [f32], mut w: [f32], px: f32, py: f32, pz: f32, wx: f32, wy: f32, wz: f32, nx: f32, ny: f32, nz: f32, mass: f32, radius: f32, seed: u32) {
+    graphics.galaxy.spawn(mut x, mut y, mut z, mut u, mut v, mut w, px, py, pz, wx, wy, wz, nx, ny, nz, mass, radius, seed)
+}
+
+@export("blood_graphics_galaxy_cores")
+pub fn galaxy_cores(mut core: [f32], dt: f32) { graphics.galaxy.cores(mut core, dt) }
+
+@export("blood_graphics_galaxy_step")
+pub fn galaxy_step(mut x: [f32], mut y: [f32], mut z: [f32], mut u: [f32], mut v: [f32], mut w: [f32], core: [f32], mut xy: [u32], mut zs: [u32], dt: f32) {
+    graphics.galaxy.step(mut x, mut y, mut z, mut u, mut v, mut w, core, mut xy, mut zs, dt)
+}
+
+@export("blood_graphics_lab_build")
+pub fn lab_build(kind: u32, mut state: [f32], mut speed: [f32], mut pairs: [u32], mut bonds: [f32], mut counts: [u32]) {
+    graphics.lab.build(kind, mut state, mut speed, mut pairs, mut bonds, mut counts)
+}
+
+@export("blood_graphics_lab_step")
+pub fn lab_step(mut state: [f32], mut speed: [f32], mut force: [f32], pairs: [u32], mut bonds: [f32], tools: [f32], mut out: [f32], law: [f32], lift: f32, turn: f32, gravity: f32, steps: u32) {
+    graphics.lab.step(mut state, mut speed, mut force, pairs, mut bonds, tools, mut out, law, lift, turn, gravity, steps)
+}
+
+@export("blood_graphics_lab_hit")
+pub fn lab_hit(state: [f32], mut speed: [f32], ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32, strength: f32, reach: f32) -> u32 {
+    graphics.lab.hit(state, mut speed, ox, oy, oz, dx, dy, dz, strength, reach)
+}
+
+@export("blood_graphics_slip_step")
+pub fn slip_step(mut lines: [f32], mut spare: [f32], needles: [f32], mut passed: [f32], samples: u32, stress: f32, strength: f32, width: f32, dt: f32) {
+    graphics.slip.step(mut lines, mut spare, needles, mut passed, samples, stress, strength, width, dt)
+}
+
+@export("blood_graphics_sound_ring")
+pub fn sound_ring(mut out: [f32], rate: f32, pitch: f32, loss: f32, place: f32, hard: f32) {
+    graphics.sound.ring(mut out, rate, pitch, loss, place, hard)
+}
+
+@export("blood_graphics_sound_crack")
+pub fn sound_crack(mut out: [f32], rate: f32, tone: f32, length: f32, seed: u32) {
+    graphics.sound.crack(mut out, rate, tone, length, seed)
+}
