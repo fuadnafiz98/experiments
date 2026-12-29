@@ -1,25 +1,50 @@
-import { clamp } from "./math"
+type Level = { scale: number; detail: number; scaleCeiling: number; detailCeiling: number }
 
 const WINDOW = 40
+const LEAST_SCALE = 0.4
+const LEAST_DETAIL = 0.25
+const BUDGET = 0.32
 
 export class Pace {
-  scale = 1
   rate = 0
   simulation = 0
+  level: Level
+  private levels = new Map<string, Level>()
   private gaps: number[] = []
   private refresh = 16.7
   private calm = 0
-  private ceiling = 1
   private ignore = 8
+  private stuck = 0
+  private last = 0
+
+  private start: { scale: number; detail: number }
+
+  constructor(start = { scale: 1, detail: 1 }) {
+    this.start = start
+    this.level = this.open()
+  }
+
+  private open(): Level {
+    return { ...this.start, scaleCeiling: 1, detailCeiling: 1 }
+  }
+
+  begin(start: { scale: number; detail: number }) {
+    this.start = start
+    this.levels.clear()
+    this.level = this.open()
+  }
 
   skip() {
     this.gaps = []
     this.ignore = 8
   }
 
-  fresh() {
-    this.ceiling = 1
-    this.calm = 0
+  enter(scene: string) {
+    const known = this.levels.get(scene) ?? this.open()
+    this.levels.set(scene, known)
+    this.level = known
+    this.simulation = 0
+    this.calm = this.stuck = this.last = 0
     this.skip()
   }
 
@@ -33,26 +58,51 @@ export class Pace {
       return false
     }
     this.gaps.push(gap)
-    const struggling = this.gaps.length >= 8 && this.gaps.reduce((sum, x) => sum + x, 0) / this.gaps.length > 36
+    const total = this.gaps.reduce((sum, x) => sum + x, 0)
+    const struggling = this.gaps.length >= 8 && total / this.gaps.length > this.refresh * 2.1
     if (this.gaps.length < WINDOW && !struggling) return false
     const sorted = this.gaps.toSorted((a, b) => a - b)
-    const mean = sorted.reduce((sum, x) => sum + x, 0) / sorted.length
+    const mean = total / sorted.length
     const usual = sorted[sorted.length >> 1]
     this.gaps = []
     this.rate = 1000 / mean
-    this.refresh = clamp(Math.min(this.refresh, usual), 4, 16.7)
-    const before = this.scale
+    this.refresh = Math.max(4, Math.min(this.refresh, usual))
+    const { level } = this
+    const before = level.scale
+    const heavy = this.simulation > this.refresh * BUDGET
     if (mean > this.refresh * 1.22) {
       this.calm = 0
-      if (this.scale < this.ceiling) this.ceiling = this.scale
-      const wanted = this.scale * clamp(Math.sqrt((this.refresh * 1.05) / mean), 0.62, 0.92)
-      this.scale = Math.max(0.4, wanted)
-    } else if (++this.calm >= 5 && this.scale < this.ceiling) {
-      this.calm = 0
-      this.scale = Math.min(this.ceiling, this.scale * 1.1)
+      this.stuck = this.last && Math.abs(mean - this.last) < this.last * 0.04 && !heavy ? this.stuck + 1 : 0
+      this.last = mean
+      const spread = sorted[Math.floor(sorted.length * 0.9)] - sorted[Math.floor(sorted.length * 0.1)]
+      const limited = usual > 31 && usual < 36 && spread < 4
+      if (this.stuck >= 3 && limited) {
+        this.refresh = usual
+        this.stuck = this.last = 0
+        Object.assign(level, this.open())
+      } else if (heavy || level.scale <= LEAST_SCALE || (this.stuck >= 2 && !limited)) this.simplify()
+      else {
+        level.scaleCeiling = Math.min(level.scaleCeiling, level.scale)
+        level.scale = Math.max(LEAST_SCALE, level.scale * Math.max(0.62, Math.min(0.92, Math.sqrt((this.refresh * 1.05) / mean))))
+      }
+    } else {
+      this.last = this.stuck = 0
+      if (this.simulation > this.refresh * BUDGET * 1.3) this.simplify()
+      else if (++this.calm >= 5) {
+        this.calm = 0
+        if (level.scale < level.scaleCeiling) level.scale = Math.min(level.scaleCeiling, level.scale * 1.1)
+        else if (level.detail < level.detailCeiling && this.simulation < this.refresh * BUDGET * 0.75)
+          level.detail = Math.min(level.detailCeiling, level.detail * 1.15)
+      }
     }
-    if (this.scale === before) return false
+    if (level.scale === before) return false
     this.ignore = 6
     return true
+  }
+
+  private simplify() {
+    const { level } = this
+    level.detailCeiling = Math.min(level.detailCeiling, level.detail)
+    level.detail = Math.max(LEAST_DETAIL, level.detail * 0.75)
   }
 }

@@ -1,21 +1,11 @@
 /// Crystals growing in an undercooled melt, after the phase-field model of Kobayashi (1993).
+/// Each quantity has its own plane of `CELLS` values: solid fraction, temperature, the cosine and
+/// sine of the crystal orientation, freezing time and grain number.
 namespace graphics.dendrites
 
 pub const WIDTH: u64 = 480
 pub const HEIGHT: u64 = 288
 pub const CELLS: u64 = 138240
-/// Planes in the state: solid fraction, temperature, two scratch planes, two orientation planes,
-/// freezing time and grain number.
-pub const PLANES: u64 = 8
-
-const PHASE: u64 = 0
-const TEMPERATURE: u64 = 138240
-const STIFFNESS: u64 = 276480
-const TWIST: u64 = 414720
-const COS: u64 = 552960
-const SIN: u64 = 691200
-const BORN: u64 = 829440
-const GRAIN: u64 = 967680
 
 const DX: f32 = 0.03
 const DT: f32 = 0.000_2
@@ -24,23 +14,18 @@ const TAU: f32 = 0.000_3
 const LATENT: f32 = 2.1
 
 /// Fills the box with melt. `undercooling` runs from `0` at the melting point to `1`.
-@overflow(wrap)
-pub fn clear(mut state: [f32], undercooling: f32) {
-    for i in 0..CELLS {
-        state[PHASE + i] = 0.0
-        state[TEMPERATURE + i] = 1.0 - undercooling
-        state[STIFFNESS + i] = EPSILON * EPSILON
-        state[TWIST + i] = 0.0
-        state[COS + i] = 1.0
-        state[SIN + i] = 0.0
-        state[BORN + i] = 0.0
-        state[GRAIN + i] = 0.0
-    }
+pub fn clear(mut phase: [f32], mut heat: [f32], mut cosine: [f32], mut sine: [f32], mut born: [f32], mut grain: [f32], undercooling: f32) {
+    for i in 0..phase.len() { phase[i] = 0.0 }
+    for i in 0..heat.len() { heat[i] = 1.0 - undercooling }
+    for i in 0..cosine.len() { cosine[i] = 1.0 }
+    for i in 0..sine.len() { sine[i] = 0.0 }
+    for i in 0..born.len() { born[i] = 0.0 }
+    for i in 0..grain.len() { grain[i] = 0.0 }
 }
 
 /// Places a round crystal nucleus. Its arms point along `angle`, in radians.
 @overflow(wrap)
-pub fn seed(mut state: [f32], x: f32, y: f32, radius: f32, angle: f32) {
+pub fn seed(mut phase: [f32], mut cosine: [f32], mut sine: [f32], mut grain: [f32], x: f32, y: f32, radius: f32, angle: f32) {
     let tone = 0.05 + 0.95 * graphics.hash01((x * 97.0 + y * 1013.0).to_u32() + 5)
     for j in 2..HEIGHT - 2 {
         for i in 2..WIDTH - 2 {
@@ -48,11 +33,11 @@ pub fn seed(mut state: [f32], x: f32, y: f32, radius: f32, angle: f32) {
             let dy = j.to_f32() - y
             let d = (dx * dx + dy * dy).sqrt()
             let at = j * WIDTH + i
-            if d < radius + 3.0 && state[PHASE + at] < 0.1 {
-                if d < radius { state[PHASE + at] = 1.0 }
-                state[COS + at] = angle.cos()
-                state[SIN + at] = angle.sin()
-                state[GRAIN + at] = tone
+            if d < radius + 3.0 && phase[at] < 0.1 {
+                if d < radius { phase[at] = 1.0 }
+                cosine[at] = angle.cos()
+                sine[at] = angle.sin()
+                grain[at] = tone
             }
         }
     }
@@ -60,10 +45,13 @@ pub fn seed(mut state: [f32], x: f32, y: f32, radius: f32, angle: f32) {
 
 /// Advances the melt by one time step. `folds` is `4` for cubic crystals and `6` for hexagonal ones.
 @overflow(wrap)
-pub fn step(mut state: [f32], folds: u32, cooling: f32, noise: f32, tick: u32) {
-    if folds == 6 { surface(mut state) { c, s => six(c, s) } } else { surface(mut state) { c, s => four(c, s) } }
-    grow(mut state, cooling, noise, tick)
-    if tick & 3 == 0 { spread(mut state) }
+pub fn step(mut phase: [f32], mut heat: [f32], mut cosine: [f32], mut sine: [f32], mut born: [f32], mut grain: [f32], folds: u32, cooling: f32, noise: f32, tick: u32) {
+    if folds == 6 {
+        grow(mut phase, mut heat, cosine, sine, mut born, cooling, noise, tick) { c, s => six(c, s) }
+    } else {
+        grow(mut phase, mut heat, cosine, sine, mut born, cooling, noise, tick) { c, s => four(c, s) }
+    }
+    if tick & 3 == 0 { spread(phase, mut cosine, mut sine, mut grain) }
 }
 
 /// Cosine and sine of four times an angle, and the strength of the preference for that direction.
@@ -81,53 +69,54 @@ priv fn six(c: simd<f32, 4>, s: simd<f32, 4>) -> (simd<f32, 4>, simd<f32, 4>) {
     ((c3 * c3 - s3 * s3) * graphics.splat(0.035), graphics.splat(-0.42) * c3 * s3)
 }
 
-/// Stores the squared surface energy and its twist for the current direction of every interface.
+/// Row `j` of a plane. The fixed length lets the compiler drop the bounds checks inside a row.
 @inline(always)
 @overflow(wrap)
-priv fn surface(mut state: [f32], prefer: (simd<f32, 4>, simd<f32, 4>) -> (simd<f32, 4>, simd<f32, 4>)) {
+priv fn row(plane: [f32], j: u64) -> [f32] { plane[j * WIDTH..j * WIDTH + WIDTH] }
+
+/// Writes the squared surface energy and its twist for one row of interfaces.
+@inline(always)
+@overflow(wrap)
+priv fn surface(above: [f32], here: [f32], below: [f32], cosine: [f32], sine: [f32], mut energy: [f32], mut twist: [f32], to: u64, prefer: (simd<f32, 4>, simd<f32, 4>) -> (simd<f32, 4>, simd<f32, 4>)) {
     let one = graphics.splat(1.0)
-    let zero = graphics.splat(0.0)
     let tiny = graphics.splat(0.000_000_1)
     let plain = graphics.splat(EPSILON * EPSILON)
-    for j in 1..HEIGHT - 1 {
-        let row = j * WIDTH
-        let i: u64 = 4
-        while i < WIDTH - 4 {
-            let at = row + i
-            let gx = graphics.load(state, at + 1) - graphics.load(state, at - 1)
-            let gy = graphics.load(state, at + WIDTH) - graphics.load(state, at - WIDTH)
-            let g2 = gx * gx + gy * gy
-            if (g2 > tiny).any() {
-                let inverse = one / std.simd.f32x4.sqrt(g2 + tiny)
-                let nx = gx * inverse
-                let ny = gy * inverse
-                let c = graphics.load(state, COS + at)
-                let s = graphics.load(state, SIN + at)
-                let (a, da) = prefer(nx * c + ny * s, ny * c - nx * s)
-                let e = one + a
-                graphics.store(plain * e * e, mut state, STIFFNESS + at)
-                graphics.store(plain * e * da, mut state, TWIST + at)
-            } else {
-                graphics.store(plain, mut state, STIFFNESS + at)
-                graphics.store(zero, mut state, TWIST + at)
-            }
-            i += 4
+    let i: u64 = 4
+    while i < WIDTH - 4 {
+        let gx = graphics.load(here, i + 1) - graphics.load(here, i - 1)
+        let gy = graphics.load(below, i) - graphics.load(above, i)
+        let g2 = gx * gx + gy * gy
+        if (g2 > tiny).any() {
+            let inverse = graphics.inverse_root(g2 + tiny)
+            let nx = gx * inverse
+            let ny = gy * inverse
+            let c = graphics.load(cosine, i)
+            let s = graphics.load(sine, i)
+            let (a, da) = prefer(nx * c + ny * s, ny * c - nx * s)
+            let e = plain * (one + a)
+            graphics.store(e * (one + a), mut energy, to + i)
+            graphics.store(e * da, mut twist, to + i)
+        } else {
+            graphics.store(plain, mut energy, to + i)
+            graphics.store(graphics.splat(0.0), mut twist, to + i)
         }
+        i += 4
     }
 }
 
 @inline(always)
 @overflow(wrap)
-priv fn laplacian(state: [f32], at: u64, centre: simd<f32, 4>) -> simd<f32, 4> {
-    let sides = graphics.load(state, at - 1) + graphics.load(state, at + 1) + graphics.load(state, at - WIDTH) + graphics.load(state, at + WIDTH)
-    let corners = graphics.load(state, at - WIDTH - 1) + graphics.load(state, at - WIDTH + 1) + graphics.load(state, at + WIDTH - 1) + graphics.load(state, at + WIDTH + 1)
+priv fn laplacian(above: [f32], here: [f32], below: [f32], i: u64, centre: simd<f32, 4>) -> simd<f32, 4> {
+    let sides = graphics.load(here, i - 1) + graphics.load(here, i + 1) + graphics.load(above, i) + graphics.load(below, i)
+    let corners = graphics.load(above, i - 1) + graphics.load(above, i + 1) + graphics.load(below, i - 1) + graphics.load(below, i + 1)
     (sides * graphics.splat(4.0) + corners - centre * graphics.splat(20.0)) * graphics.splat(1.0 / (6.0 * DX * DX))
 }
 
-/// Updates the phase and the temperature. Each row reads the row above from a saved copy, so the
-/// update needs no second pair of planes.
+/// Updates the phase and the temperature in one pass. The surface energy lives in three rows that
+/// roll down the box, and a finished row is written back once the row below no longer reads it.
+@inline(always)
 @overflow(wrap)
-priv fn grow(mut state: [f32], cooling: f32, noise: f32, tick: u32) {
+priv fn grow(mut phase: [f32], mut heat: [f32], cosine: [f32], sine: [f32], mut born: [f32], cooling: f32, noise: f32, tick: u32, prefer: (simd<f32, 4>, simd<f32, 4>) -> (simd<f32, 4>, simd<f32, 4>)) {
     let one = graphics.splat(1.0)
     let zero = graphics.splat(0.0)
     let half = graphics.splat(0.5)
@@ -140,91 +129,116 @@ priv fn grow(mut state: [f32], cooling: f32, noise: f32, tick: u32) {
     let random = std.simd.u32x4.from_array([tick * 7 + 1, tick * 13 + 5, tick * 29 + 11, tick * 53 + 17])
     let step_a = std.simd.u32x4.splat(1664525)
     let step_b = std.simd.u32x4.splat(1013904223)
-    let mask = std.simd.u32x4.splat(0xffff)
     let sixteen = std.simd.u32x4.splat(16)
-    let saved_phase: [f32; 960] = [0.0; 960]
-    let saved_heat: [f32; 960] = [0.0; 960]
-    for j in 1..HEIGHT - 1 {
-        let row = j * WIDTH
+    let energy: [f32; 1440] = [EPSILON * EPSILON; 1440]
+    let twist: [f32; 1440] = [0.0; 1440]
+    let phase_rows: [f32; 960] = [0.0; 960]
+    let heat_rows: [f32; 960] = [0.0; 960]
+    for j in 0..HEIGHT - 1 {
+        let last = (j + 1) % 3
+        if j < HEIGHT - 2 {
+            surface(row(phase, j), row(phase, j + 1), row(phase, j + 2), row(cosine, j + 1), row(sine, j + 1), mut energy, mut twist, last * WIDTH) { c, s => prefer(c, s) }
+        } else {
+            for k in last * WIDTH..last * WIDTH + WIDTH {
+                energy[k] = EPSILON * EPSILON
+                twist[k] = 0.0
+            }
+        }
+        if j == 0 { continue }
+        let e0 = row(energy, (j + 2) % 3)
+        let e1 = row(energy, j % 3)
+        let e2 = row(energy, last)
+        let w0 = row(twist, (j + 2) % 3)
+        let w1 = row(twist, j % 3)
+        let w2 = row(twist, last)
         let now = (j & 1) * WIDTH
-        let before = ((j + 1) & 1) * WIDTH
+        let pa = row(phase, j - 1)
+        let ph = row(phase, j)
+        let pb = row(phase, j + 1)
+        let ta = row(heat, j - 1)
+        let th = row(heat, j)
+        let tb = row(heat, j + 1)
         let i: u64 = 4
         while i < WIDTH - 4 {
-            let at = row + i
-            let p = graphics.load(state, at)
-            let t = graphics.load(state, TEMPERATURE + at)
-            let warmth = laplacian(state, TEMPERATURE + at, t)
-            let lap = laplacian(state, at, p)
+            let p = graphics.load(ph, i)
+            let t = graphics.load(th, i)
+            let warmth = laplacian(ta, th, tb, i, t)
+            let lap = laplacian(pa, ph, pb, i, p)
             let change = zero
             if ((p > graphics.splat(0.000_01)) & (p < graphics.splat(0.999_99)) | (lap > graphics.splat(0.01)) | (lap < graphics.splat(-0.01))).any() {
-                let gx = graphics.load(state, at + 1) - graphics.load(state, at - 1)
-                let gy = graphics.load(state, at + WIDTH) - graphics.load(state, at - WIDTH)
-                let ex = graphics.load(state, STIFFNESS + at + 1) - graphics.load(state, STIFFNESS + at - 1)
-                let ey = graphics.load(state, STIFFNESS + at + WIDTH) - graphics.load(state, STIFFNESS + at - WIDTH)
-                let wx = graphics.load(state, TWIST + at + 1) - graphics.load(state, TWIST + at - 1)
-                let wy = graphics.load(state, TWIST + at + WIDTH) - graphics.load(state, TWIST + at - WIDTH)
+                let gx = graphics.load(ph, i + 1) - graphics.load(ph, i - 1)
+                let gy = graphics.load(pb, i) - graphics.load(pa, i)
+                let ex = graphics.load(e1, i + 1) - graphics.load(e1, i - 1)
+                let ey = graphics.load(e2, i) - graphics.load(e0, i)
+                let wx = graphics.load(w1, i + 1) - graphics.load(w1, i - 1)
+                let wy = graphics.load(w2, i) - graphics.load(w0, i)
                 let bend = (ex * gx + ey * gy - wx * gy + wy * gx) * slope
                 let drive = (one - t) * graphics.splat(6.4)
-                let size = std.simd.f32x4.sqrt(one + drive * drive)
-                let m = drive * graphics.splat(0.45) / size
+                let m = drive * graphics.splat(0.45) * graphics.inverse_root(one + drive * drive)
                 random = random * step_a + step_b
-                let chance = std.simd.u32x4.to_f32((random >> sixteen) & mask) * graphics.splat(1.0 / 65536.0) - half
+                let chance = graphics.whole(random >> sixteen) * graphics.splat(1.0 / 65536.0) - half
                 let body = p * (one - p)
                 let react = body * (p - half + m + chance * graphics.splat(noise))
-                let grown = p + rate * (graphics.load(state, STIFFNESS + at) * lap + bend + react)
+                let grown = p + rate * (graphics.load(e1, i) * lap + bend + react)
                 let after = std.simd.f32x4.min(std.simd.f32x4.max(grown, zero), one)
                 change = after - p
                 let frozen = (p < half) & (after >= half)
-                graphics.store(graphics.pick(frozen, clock, graphics.load(state, BORN + at)), mut state, BORN + at)
+                if frozen.any() {
+                    let at = j * WIDTH + i
+                    graphics.store(graphics.pick(frozen, clock, graphics.load(born, at)), mut born, at)
+                }
             }
-            graphics.store(p + change, mut saved_phase, now + i)
-            graphics.store(std.simd.f32x4.max(t + dt * warmth + latent * change - chill, zero), mut saved_heat, now + i)
+            graphics.store(p + change, mut phase_rows, now + i)
+            graphics.store(std.simd.f32x4.max(t + dt * warmth + latent * change - chill, zero), mut heat_rows, now + i)
             i += 4
         }
-        if j > 1 { settle(saved_phase, saved_heat, mut state, row - WIDTH, before) }
+        if j > 1 { settle(row(phase_rows, (j + 1) & 1), row(heat_rows, (j + 1) & 1), mut phase, mut heat, j - 1) }
     }
-    settle(saved_phase, saved_heat, mut state, (HEIGHT - 2) * WIDTH, ((HEIGHT - 2) & 1) * WIDTH)
+    settle(row(phase_rows, (HEIGHT - 2) & 1), row(heat_rows, (HEIGHT - 2) & 1), mut phase, mut heat, HEIGHT - 2)
 }
 
 /// Writes a finished row back and mirrors the walls.
 @inline
 @overflow(wrap)
-priv fn settle(phase: [f32], heat: [f32], mut state: [f32], row: u64, from: u64) {
+priv fn settle(phase_row: [f32], heat_row: [f32], mut phase: [f32], mut heat: [f32], j: u64) {
+    let from = j * WIDTH
     let i: u64 = 4
     while i < WIDTH - 4 {
-        graphics.store(graphics.load(phase, from + i), mut state, row + i)
-        graphics.store(graphics.load(heat, from + i), mut state, TEMPERATURE + row + i)
+        graphics.store(graphics.load(phase_row, i), mut phase, from + i)
+        graphics.store(graphics.load(heat_row, i), mut heat, from + i)
         i += 4
     }
     for k in 0..4u64 {
-        state[TEMPERATURE + row + k] = state[TEMPERATURE + row + 4]
-        state[TEMPERATURE + row + WIDTH - 1 - k] = state[TEMPERATURE + row + WIDTH - 5]
+        heat[from + k] = heat_row[4]
+        heat[from + WIDTH - 1 - k] = heat_row[WIDTH - 5]
     }
-    if row == WIDTH { copy_row(mut state, TEMPERATURE + WIDTH, TEMPERATURE) }
-    if row == (HEIGHT - 2) * WIDTH { copy_row(mut state, TEMPERATURE + row, TEMPERATURE + row + WIDTH) }
+    if j == 1 { copy_row(mut heat, 1, 0) }
+    if j == HEIGHT - 2 { copy_row(mut heat, j, j + 1) }
 }
 
 @overflow(wrap)
-priv fn copy_row(mut state: [f32], from: u64, to: u64) {
+priv fn copy_row(mut plane: [f32], from: u64, to: u64) {
     let i: u64 = 0
     while i < WIDTH {
-        graphics.store(graphics.load(state, from + i), mut state, to + i)
+        graphics.store(graphics.load(plane, from * WIDTH + i), mut plane, to * WIDTH + i)
         i += 4
     }
 }
 
 /// Hands the orientation of each crystal to the melt just ahead of its surface.
 @overflow(wrap)
-priv fn spread(mut state: [f32]) {
+priv fn spread(phase: [f32], mut cosine: [f32], mut sine: [f32], mut grain: [f32]) {
     let zero = graphics.splat(0.0)
     for j in 1..HEIGHT - 1 {
-        let row = j * WIDTH
+        let above = row(phase, j - 1)
+        let here = row(phase, j)
+        let below = row(phase, j + 1)
         let i: u64 = 4
         while i < WIDTH - 4 {
-            let at = row + i
-            let near = graphics.load(state, at - 1) + graphics.load(state, at + 1) + graphics.load(state, at - WIDTH) + graphics.load(state, at + WIDTH)
-            if ((graphics.load(state, GRAIN + at) <= zero) & (near > graphics.splat(0.000_1))).any() {
-                for k in at..at + 4 { adopt(mut state, k) }
+            let near = graphics.load(here, i - 1) + graphics.load(here, i + 1) + graphics.load(above, i) + graphics.load(below, i)
+            let at = j * WIDTH + i
+            if (near > graphics.splat(0.000_1)).any() && (graphics.load(grain, at) <= zero).any() {
+                for k in at..at + 4 { adopt(phase, mut cosine, mut sine, mut grain, k) }
             }
             i += 4
         }
@@ -232,37 +246,40 @@ priv fn spread(mut state: [f32]) {
 }
 
 @overflow(wrap)
-priv fn adopt(mut state: [f32], at: u64) {
-    if state[GRAIN + at] > 0.0 { return }
+priv fn adopt(phase: [f32], mut cosine: [f32], mut sine: [f32], mut grain: [f32], at: u64) {
+    if grain[at] > 0.0 { return }
     let best: f32 = 0.0
     let from = at
     let sides: [u64; 4] = [at - 1, at + 1, at - WIDTH, at + WIDTH]
     for n in 0..4u64 {
         let other = sides[n]
-        if state[GRAIN + other] > 0.0 && state[PHASE + other] > best {
-            best = state[PHASE + other]
+        if grain[other] > 0.0 && phase[other] > best {
+            best = phase[other]
             from = other
         }
     }
     if best > 0.0 {
-        state[GRAIN + at] = state[GRAIN + from]
-        state[COS + at] = state[COS + from]
-        state[SIN + at] = state[SIN + from]
+        grain[at] = grain[from]
+        cosine[at] = cosine[from]
+        sine[at] = sine[from]
     }
 }
 
-/// Writes solid fraction, temperature, freezing time and grain for every cell. Returns the share of
-/// the box that is solid.
+/// Writes solid fraction, temperature, freezing time and grain for every cell as four half floats.
+/// Returns the share of the box that is solid.
 @overflow(wrap)
-pub fn image(state: [f32], mut out: [f32]) -> f32 {
-    let total: f32 = 0.0
-    for i in 0..CELLS {
-        let p = state[PHASE + i]
-        out[4 * i] = p
-        out[4 * i + 1] = state[TEMPERATURE + i]
-        out[4 * i + 2] = state[BORN + i]
-        out[4 * i + 3] = state[GRAIN + i]
-        total += p
+pub fn image(phase: [f32], heat: [f32], born: [f32], grain: [f32], mut out: [u32]) -> f32 {
+    let total = graphics.splat(0.0)
+    let sixteen = std.simd.u32x4.splat(16)
+    let i: u64 = 0
+    while i + 4 <= CELLS {
+        let p = graphics.load(phase, i)
+        total = total + p
+        let first = std.simd.u32x4.to_array(graphics.half_float(p) | (graphics.half_float(graphics.load(heat, i)) << sixteen))
+        let second = std.simd.u32x4.to_array(graphics.half_float(graphics.load(born, i)) | (graphics.half_float(graphics.load(grain, i)) << sixteen))
+        std.simd.u32x4.store_slice(std.simd.u32x4.from_array([first[0], second[0], first[1], second[1]]), mut out, 2 * i)
+        std.simd.u32x4.store_slice(std.simd.u32x4.from_array([first[2], second[2], first[3], second[3]]), mut out, 2 * i + 4)
+        i += 4
     }
-    total / CELLS.to_f32()
+    std.simd.f32x4.reduce_add(total) / CELLS.to_f32()
 }

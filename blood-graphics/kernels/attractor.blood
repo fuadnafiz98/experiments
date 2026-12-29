@@ -64,25 +64,27 @@ priv fn flow(mut xs: [f32], mut ys: [f32], mut zs: [f32], mut packed_xy: [u32], 
         let fx = graphics.pick(kept, nx, y * shrink)
         let fy = graphics.pick(kept, ny, z * shrink)
         let fz = graphics.pick(kept, nz, x * shrink)
+        let square = bx * bx + by * by + bz * bz + graphics.splat(0.000_001)
         graphics.store(fx, mut xs, i)
         graphics.store(fy, mut ys, i)
         graphics.store(fz, mut zs, i)
-        let speed = std.simd.f32x4.min(std.simd.f32x4.sqrt(bx * bx + by * by + bz * bz) * brisk, graphics.splat(1.99))
+        let speed = std.simd.f32x4.min(square * graphics.inverse_root(square) * brisk, graphics.splat(1.99))
         std.simd.u32x4.store_slice(pack(fx, fy), mut packed_xy, i)
         std.simd.u32x4.store_slice(pack(fz, speed), mut packed_zs, i)
         i += 4
     }
 }
 
-/// Two values in `-2..2` as signed 16-bit halves of one word.
+/// Two values in `-2..2` as signed 16-bit halves of one word. Adding `magic` leaves the rounded
+/// value in the low bits of the float.
 @inline(always)
 @overflow(wrap)
 priv fn pack(a: simd<f32, 4>, b: simd<f32, 4>) -> simd<u32, 4> {
     let unit = graphics.splat(16383.0)
-    let bias = graphics.splat(32768.0)
-    let low = std.simd.f32x4.to_u32(a * unit + bias)
-    let high = std.simd.f32x4.to_u32(b * unit + bias)
-    (low | (high << std.simd.u32x4.splat(16))) ^ std.simd.u32x4.splat(0x8000_8000)
+    let magic = graphics.splat(12582912.0)
+    let low = graphics.bits(a * unit + magic) & std.simd.u32x4.splat(0xffff)
+    let high = graphics.bits(b * unit + magic) << std.simd.u32x4.splat(16)
+    low | high
 }
 
 @inline(always)

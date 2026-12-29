@@ -47,3 +47,44 @@ pub fn hash01(key: u32) -> f32 {
     h = h ^ (h >> 16)
     (h >> 8).to_f32() * 0.000_000_059_604_645
 }
+
+/// The bits of each lane. The compiler turns the copy into no instruction at all.
+@inline(always)
+pub fn bits(v: simd<f32, 4>) -> simd<u32, 4> {
+    let room: [u8; 16] = [0; 16]
+    std.simd.f32x4.store(v, mut room, 0)
+    std.simd.u32x4.load(room, 0)
+}
+
+/// The floats with the given bits.
+@inline(always)
+pub fn from_bits(v: simd<u32, 4>) -> simd<f32, 4> {
+    let room: [u8; 16] = [0; 16]
+    std.simd.u32x4.store(v, mut room, 0)
+    std.simd.f32x4.load(room, 0)
+}
+
+/// One over the square root of positive lanes, accurate to about `1e-6`. It stays in vector
+/// registers, unlike `std.simd.f32x4.sqrt`, which works lane by lane.
+@inline(always)
+@overflow(wrap)
+pub fn inverse_root(v: simd<f32, 4>) -> simd<f32, 4> {
+    let guess = from_bits(std.simd.u32x4.splat(0x5f37_5a86) - (bits(v) >> std.simd.u32x4.splat(1)))
+    let half = v * splat(0.5)
+    let once = guess * (splat(1.5) - half * guess * guess)
+    once * (splat(1.5) - half * once * once)
+}
+
+/// Whole numbers in `0..8388608` as floats.
+@inline(always)
+pub fn whole(v: simd<u32, 4>) -> simd<f32, 4> {
+    from_bits(v | std.simd.u32x4.splat(0x4b00_0000)) - splat(8388608.0)
+}
+
+/// Lanes in `0..65504` as half floats in the low 16 bits. Values below `0.0001` become zero.
+@inline(always)
+@overflow(wrap)
+pub fn half_float(v: simd<f32, 4>) -> simd<u32, 4> {
+    let shifted = (bits(v) - std.simd.u32x4.splat(0x3800_0000) + std.simd.u32x4.splat(0x1000)) >> std.simd.u32x4.splat(13)
+    std.simd.u32x4.select(v > splat(0.0001), shifted, std.simd.u32x4.splat(0))
+}

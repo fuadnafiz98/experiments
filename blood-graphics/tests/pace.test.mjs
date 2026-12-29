@@ -1,0 +1,77 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { Pace } from "../src/engine/pace.ts"
+
+function play(device, seconds, start = { scale: 1, detail: 1 }) {
+  const pace = new Pace(start)
+  pace.enter("scene")
+  const gaps = []
+  let changes = 0
+  for (let clock = 0; clock < seconds * 1000;) {
+    const { scale, detail } = pace.level
+    const simulation = device.simulation * detail
+    const work = Math.max(simulation, device.picture * scale * scale * (0.6 + 0.4 * detail))
+    const gap = Math.max(1, Math.ceil(work / device.refresh)) * device.refresh
+    clock += gap
+    gaps.push(gap)
+    pace.simulate(simulation)
+    if (pace.add(gap)) changes++
+  }
+  const late = gaps.slice(-300)
+  return { pace, changes, rate: 1000 / (late.reduce((sum, gap) => sum + gap, 0) / late.length) }
+}
+
+test("a fast computer keeps full quality", () => {
+  const { pace, changes, rate } = play({ refresh: 8.33, simulation: 2, picture: 5 }, 30)
+  assert.equal(pace.level.scale, 1)
+  assert.equal(pace.level.detail, 1)
+  assert.equal(changes, 0)
+  assert.ok(rate > 115)
+})
+
+test("a slow picture lowers the resolution until frames are on time", () => {
+  const { pace, rate } = play({ refresh: 16.7, simulation: 2, picture: 40 }, 30)
+  assert.ok(rate > 57, String(rate))
+  assert.ok(pace.level.scale < 0.7 && pace.level.scale > 0.45, String(pace.level.scale))
+  assert.equal(pace.level.detail, 1)
+})
+
+test("a slow simulation lowers the detail and keeps the resolution", () => {
+  const { pace, rate } = play({ refresh: 16.7, simulation: 26, picture: 8 }, 30)
+  assert.ok(rate > 57, String(rate))
+  assert.equal(pace.level.scale, 1)
+  assert.ok(pace.level.detail < 0.6)
+})
+
+test("a phone that is limited to 30 frames keeps its quality", () => {
+  const { pace } = play({ refresh: 33.4, simulation: 2, picture: 8 }, 30)
+  assert.equal(pace.level.scale, 1)
+  assert.equal(pace.level.detail, 1)
+})
+
+test("a device that is slow for another reason lowers the detail", () => {
+  const pace = new Pace()
+  pace.enter("scene")
+  for (let i = 0; i < 600; i++) {
+    pace.simulate(1)
+    pace.add(70)
+  }
+  assert.ok(pace.level.detail < 0.5)
+})
+
+test("a phone starts low and rises when there is room", () => {
+  const { pace, rate } = play({ refresh: 16.7, simulation: 2, picture: 9 }, 60, { scale: 0.75, detail: 0.6 })
+  assert.equal(pace.level.scale, 1)
+  assert.ok(pace.level.detail > 0.9)
+  assert.ok(rate > 57)
+})
+
+test("each scene keeps its own level", () => {
+  const pace = new Pace()
+  pace.enter("a")
+  pace.level.scale = 0.5
+  pace.enter("b")
+  assert.equal(pace.level.scale, 1)
+  pace.enter("a")
+  assert.equal(pace.level.scale, 0.5)
+})

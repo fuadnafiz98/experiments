@@ -11,7 +11,6 @@ import { Camera } from "./camera"
 import { Device, type Program, type Target } from "./gl"
 import { BACKDROP, SCREEN } from "./glsl"
 import type { Kernel } from "./kernel"
-import { clamp } from "./math"
 import type { Command, Mark, Report } from "./messages"
 import { Pace } from "./pace"
 import { Post } from "./post"
@@ -47,7 +46,7 @@ export class Engine {
   private tint = TINTS[0].slice()
   private palette = 0
   private pointer = { x: 0, y: 0, active: false }
-  private size = { width: 1, height: 1, ratio: 1 }
+  private size = { width: 1, height: 1, ratio: 1, touch: false }
   private playing = true
   private inset = 0
   private visible = true
@@ -87,6 +86,7 @@ export class Engine {
   handle(command: Command) {
     switch (command.type) {
       case "resize":
+        if (command.touch !== this.size.touch) this.pace.begin(command.touch ? { scale: 0.75, detail: 0.6 } : { scale: 1, detail: 1 })
         this.size = command
         this.stale = true
         break
@@ -169,7 +169,7 @@ export class Engine {
   private fit() {
     const { width, height, ratio } = this.size
     const limit = Math.sqrt(Math.min(1, MOST_PIXELS / (width * height * ratio * ratio)))
-    const scale = ratio * limit * this.pace.scale
+    const scale = ratio * limit * this.pace.level.scale
     const w = Math.max(2, Math.round(width * scale))
     const h = Math.max(2, Math.round(height * scale))
     this.stale = false
@@ -188,7 +188,7 @@ export class Engine {
     const { camera, device } = this
     return {
       time: this.time, dt, width: this.output.width, height: this.output.height,
-      ratio: this.output.width / this.size.width,
+      ratio: this.output.width / this.size.width, detail: this.pace.level.detail,
       camera, pointer: this.pointer, tint: this.tint, noise: this.noise, output: this.output, depth: this.depth,
       settings: this.values[this.current],
       backdrop: (glow) => {
@@ -229,7 +229,8 @@ export class Engine {
       for (let i = 0; i < (next.settle ?? 0); i++) next.update(frame)
     }
     this.settled.add(next)
-    this.pace.fresh()
+    this.pace.enter(this.current)
+    this.stale = true
   }
 
   private tick(now: number) {
@@ -269,6 +270,8 @@ export class Engine {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
     this.labels = []
     scene.draw(frame)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.output.frame)
+    gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT])
     if (this.labels.length || this.labelled) this.send({ type: "labels", labels: this.fade > 0.6 ? this.labels : [] })
     this.labelled = this.labels.length > 0
     this.post.run(this.output, this.output.width, this.output.height, this.fade * this.fade, this.time, scene.bloom)
@@ -276,7 +279,7 @@ export class Engine {
     if (!this.reported) this.send({ type: "ready" })
     if (now - this.reported > 500) {
       this.reported = now
-      this.send({ type: "stats", rate: this.pace.rate, simulation: this.pace.simulation, scale: clamp(this.pace.scale, 0, 1) })
+      this.send({ type: "stats", rate: this.pace.rate, simulation: this.pace.simulation, scale: this.pace.level.scale, detail: this.pace.level.detail })
       if (this.fade === 1 && this.queue.length) this.make(this.queue.shift()!)
     }
   }

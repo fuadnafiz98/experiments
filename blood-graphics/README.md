@@ -27,7 +27,10 @@ The compiled `src/engine/kernels.wasm` is checked in, so Blood is needed only to
 npm run wasm
 npm test
 npm run typecheck
+npm run speed
 ```
+
+`npm run speed` times every kernel at a heavy setting. It accepts the path of another build to compare.
 
 The kernels were built with Blood 0.0.26. Run `blood check .` and `blood lint .` from `kernels/`.
 
@@ -35,7 +38,9 @@ The kernels were built with Blood 0.0.26. Run `blood check .` and `blood lint .`
 
 - The first frame needs four files, about 45 kB compressed. The controls and fonts load separately.
 - Simulation and drawing run in a worker. A browser without `OffscreenCanvas` draws on the main thread.
-- Resolution drops when frames take too long and rises again when there is room.
+- The simulations stay in vector registers. Lane-by-lane functions of the standard library, such as `f32x4.sqrt` and `f32x4.to_u32`, are replaced in `kernels/vector.blood`.
+- When frames take too long, the resolution drops. When the simulation takes too long, the number of particles, dots and time steps drops. Both rise again when there is room, and each scene keeps its own level.
+- Touch devices start at 75% resolution and 60% detail.
 - With reduced motion set, scenes start paused in a settled state.
 
 ## Publish on Cloudflare

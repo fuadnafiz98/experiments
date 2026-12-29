@@ -98,7 +98,7 @@ function Interface() {
   const [palette, setPalette] = useState(0)
   const [values, setValues] = useState(defaults)
   const [open, setOpen] = useState(() => matchMedia("(min-width: 768px)").matches)
-  const [stats, setStats] = useState({ rate: 0, simulation: 0, scale: 1 })
+  const [stats, setStats] = useState({ rate: 0, simulation: 0, scale: 1, detail: 1 })
   const [failure, setFailure] = useState("")
   const info = SCENES.find((item) => item.id === scene)!
 
@@ -168,6 +168,7 @@ function Interface() {
               <dt>Frame rate</dt><dd>{stats.rate ? Math.round(stats.rate) + " fps" : "Measuring"}</dd>
               <dt>Blood simulation</dt><dd>{stats.simulation.toFixed(1)} ms</dd>
               <dt>Resolution</dt><dd>{Math.round(stats.scale * 100)}%</dd>
+              <dt>Detail</dt><dd>{Math.round(stats.detail * 100)}%</dd>
             </dl>
           </section>
         )}

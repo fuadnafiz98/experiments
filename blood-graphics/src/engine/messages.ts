@@ -1,5 +1,5 @@
 export type Command =
-  | { type: "resize"; width: number; height: number; ratio: number }
+  | { type: "resize"; width: number; height: number; ratio: number; touch: boolean }
   | { type: "scene"; scene: string }
   | { type: "set"; scene: string; key: string; value: number }
   | { type: "palette"; value: number }
@@ -29,4 +29,4 @@ export type Report =
   | { type: "ready" }
   | { type: "failed"; message: string }
   | { type: "changed"; scene: string; key: string; value: number }
-  | { type: "stats"; rate: number; simulation: number; scale: number }
+  | { type: "stats"; rate: number; simulation: number; scale: number; detail: number }

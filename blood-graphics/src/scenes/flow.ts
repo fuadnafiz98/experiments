@@ -45,6 +45,7 @@ void main() { color = vec4(0.0); }`
 export class Flow implements Scene {
   orbit = { yaw: 0.5, pitch: 0.28, distance: 3.9, nearest: 1.1, farthest: 7, low: -1.4, high: 1.4, drift: 0.14, fov: 0.72 }
   settle = 450
+  private count = 0
   bloom = 0.5
   programs: Program[]
   private points: Program
@@ -93,7 +94,7 @@ export class Flow implements Scene {
       this.rest = 0
       frame.report("shape", (settings.shape + 1) % 5)
     }
-    const count = settings.particles * 1024
+    const count = this.count = Math.round(settings.particles * frame.detail * 256) * 4
     const [x, y, z] = this.position.map((block) => ({ at: block.at, count }))
     const [xy, zs] = this.packed.map((block) => ({ at: block.at, count }))
     kernel.call("attractor_step", settings.shape, x, y, z, xy, zs, (dt * settings.speed) / 100)
@@ -127,10 +128,10 @@ export class Flow implements Scene {
       uAperture: (settings.focus / 100) * 0.03 * frame.height,
       uFocus: camera.distance * 0.92,
       uRatio: frame.ratio,
-      uGain: (1 - keep * 0.88) * 0.3 * Math.sqrt(192 / settings.particles) * (camera.distance / 3.9) ** 0.5,
+      uGain: (1 - keep * 0.88) * 0.3 * Math.sqrt((192 * 1024) / this.count) * (camera.distance / 3.9) ** 0.5 / Math.max(1, 1.25 / camera.aspect) ** 1.2,
     })
     gl.bindVertexArray(this.array)
-    gl.drawArrays(gl.POINTS, 0, settings.particles * 1024)
+    gl.drawArrays(gl.POINTS, 0, this.count)
     gl.disable(gl.BLEND)
     gl.bindFramebuffer(gl.FRAMEBUFFER, output.frame)
     frame.backdrop(0.6)

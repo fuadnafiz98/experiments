@@ -47,7 +47,10 @@ test("a crystal holds, melts and freezes again", () => {
   for (let i = 0; i < count; i++) state.view.set([...atoms.subarray(i * 4, i * 4 + 4), 0, 0, 0, 1], i * 8)
   const run = (melt, frames) => {
     let made = 0
-    for (let i = 0; i < frames; i++) made = call("atoms_step", state, goal, grid, next, bonds, 1 / 60, i / 60, 0.2, melt, 3.02)
+    for (let i = 0; i < frames; i++) {
+      if (i % 2 === 0) made = call("atoms_bonds", state, grid, next, bonds, 3.02)
+      call("atoms_step", state, goal, { at: bonds.at, count: made }, 1 / 60, i / 60, 0.2, melt)
+    }
     let error = 0
     for (let i = 0; i < count; i++) error += Math.hypot(...[0, 1, 2].map((k) => state.view[i * 8 + k] - atoms[i * 4 + k]))
     return { made, error: error / count }
@@ -82,18 +85,25 @@ for (const folds of [4, 6]) {
   test(`a crystal with ${folds} arms grows and stays finite`, () => {
     const { reserve, call } = open()
     const cells = 480 * 288
-    const [state, image] = [reserve(cells * 8), reserve(cells * 4)]
-    call("dendrites_clear", state, 1)
-    call("dendrites_seed", state, 240, 144, 3, 0)
-    const before = call("dendrites_image", state, image)
-    for (let i = 0; i < 900; i++) call("dendrites_step", state, folds, 0.2, 0, i)
-    const after = call("dendrites_image", state, image)
+    const [phase, heat, cosine, sine, born, grain] = Array.from({ length: 6 }, () => reserve(cells))
+    const planes = [phase, heat, cosine, sine, born, grain]
+    const image = reserve(cells * 2, Uint32Array)
+    call("dendrites_clear", ...planes, 1)
+    call("dendrites_seed", phase, cosine, sine, grain, 240, 144, 3, 0)
+    const before = call("dendrites_image", phase, heat, born, grain, image)
+    for (let i = 0; i < 900; i++) call("dendrites_step", ...planes, folds, 0.2, 0, i)
+    const after = call("dendrites_image", phase, heat, born, grain, image)
     assert.ok(after > before * 20 && after < 0.6, String(after))
-    const pixels = image.view
-    assert.ok(pixels.every(Number.isFinite))
+    for (const plane of planes) assert.ok(plane.view.every(Number.isFinite))
+    const halves = new Uint16Array(image.view.buffer, image.at, cells * 4)
+    const read = (half) => (half < 1024 ? half * 2 ** -24 : (1 + (half & 1023) / 1024) * 2 ** ((half >> 10) - 15))
+    for (let i = 0; i < cells; i += 7)
+      for (const [k, plane] of [phase, heat, born, grain].entries())
+        assert.ok(Math.abs(read(halves[i * 4 + k]) - plane.view[i]) < 0.001)
+    const solid = phase.view
     const reach = (angle) => {
       let r = 0
-      while (r < 130 && pixels[(Math.round(144 + Math.sin(angle) * r) * 480 + Math.round(240 + Math.cos(angle) * r)) * 4] > 0.5) r++
+      while (r < 130 && solid[Math.round(144 + Math.sin(angle) * r) * 480 + Math.round(240 + Math.cos(angle) * r)] > 0.5) r++
       return r
     }
     assert.ok(reach(0) > reach(Math.PI / folds) * 1.1)

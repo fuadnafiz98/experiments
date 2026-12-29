@@ -47,7 +47,7 @@ export class Kernel {
     return new Uint8Array(this.exports.memory.buffer, block.at, count)
   }
 
-  shorts(block: Block, count = block.count) {
-    return new Int16Array(this.exports.memory.buffer, block.at, count * 2)
+  halves(block: Block, count = block.count) {
+    return new Uint16Array(this.exports.memory.buffer, block.at, count * 2)
   }
 }

@@ -33,26 +33,35 @@ pub fn attractor_step(shape: u32, mut x: [f32], mut y: [f32], mut z: [f32], mut 
 @export("blood_graphics_atoms_lattice")
 pub fn atoms_lattice(mut out: [f32], structure: u32) -> u32 { graphics.atoms.lattice(mut out, structure) }
 
+@export("blood_graphics_atoms_bonds")
+pub fn atoms_bonds(state: [f32], mut grid: [u32], mut next: [u32], mut pairs: [u32], reach: f32) -> u32 {
+    graphics.atoms.bonds(state, mut grid, mut next, mut pairs, reach)
+}
+
 @export("blood_graphics_atoms_step")
-pub fn atoms_step(mut state: [f32], target: [f32], mut grid: [u32], mut next: [u32], mut bonds: [u32], dt: f32, time: f32, heat: f32, melt: f32, reach: f32) -> u32 {
-    graphics.atoms.step(mut state, target, mut grid, mut next, mut bonds, dt, time, heat, melt, reach)
+pub fn atoms_step(mut state: [f32], target: [f32], pairs: [u32], dt: f32, time: f32, heat: f32, melt: f32) {
+    graphics.atoms.step(mut state, target, pairs, dt, time, heat, melt)
 }
 
 @export("blood_graphics_dendrites_clear")
-pub fn dendrites_clear(mut state: [f32], undercooling: f32) { graphics.dendrites.clear(mut state, undercooling) }
+pub fn dendrites_clear(mut phase: [f32], mut heat: [f32], mut cosine: [f32], mut sine: [f32], mut born: [f32], mut grain: [f32], undercooling: f32) {
+    graphics.dendrites.clear(mut phase, mut heat, mut cosine, mut sine, mut born, mut grain, undercooling)
+}
 
 @export("blood_graphics_dendrites_seed")
-pub fn dendrites_seed(mut state: [f32], x: f32, y: f32, radius: f32, angle: f32) {
-    graphics.dendrites.seed(mut state, x, y, radius, angle)
+pub fn dendrites_seed(mut phase: [f32], mut cosine: [f32], mut sine: [f32], mut grain: [f32], x: f32, y: f32, radius: f32, angle: f32) {
+    graphics.dendrites.seed(mut phase, mut cosine, mut sine, mut grain, x, y, radius, angle)
 }
 
 @export("blood_graphics_dendrites_step")
-pub fn dendrites_step(mut state: [f32], folds: u32, cooling: f32, noise: f32, tick: u32) {
-    graphics.dendrites.step(mut state, folds, cooling, noise, tick)
+pub fn dendrites_step(mut phase: [f32], mut heat: [f32], mut cosine: [f32], mut sine: [f32], mut born: [f32], mut grain: [f32], folds: u32, cooling: f32, noise: f32, tick: u32) {
+    graphics.dendrites.step(mut phase, mut heat, mut cosine, mut sine, mut born, mut grain, folds, cooling, noise, tick)
 }
 
 @export("blood_graphics_dendrites_image")
-pub fn dendrites_image(state: [f32], mut out: [f32]) -> f32 { graphics.dendrites.image(state, mut out) }
+pub fn dendrites_image(phase: [f32], heat: [f32], born: [f32], grain: [f32], mut out: [u32]) -> f32 {
+    graphics.dendrites.image(phase, heat, born, grain, mut out)
+}
 
 @export("blood_graphics_orbital_bake")
 pub fn orbital_bake(mut out: [f32], size: u32, first: u32, last: u32, extent: f32, n: u32, l: u32, m: u32, balance: f32) -> f32 {

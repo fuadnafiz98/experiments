@@ -19,10 +19,11 @@ float relief(vec4 f) {
 
 const VERTEX = `${HEAD}${RELIEF}
 uniform mat4 uMatrix;
+uniform float uStride;
 out vec2 vPlace;
 out vec3 vWorld;
 void main() {
-  vec2 grid = vec2(float(gl_VertexID >> 1), float(gl_InstanceID + (gl_VertexID & 1)));
+  vec2 grid = vec2(float(gl_VertexID >> 1), float(gl_InstanceID + (gl_VertexID & 1))) * uStride;
   vPlace = (grid + 0.5) / vec2(${WIDTH}.0, ${HEIGHT}.0);
   float h = relief(textureLod(uField, vPlace, 0.0));
   vWorld = vec3((vPlace.x - 0.5) * 2.0 * ${SPAN}, h, (vPlace.y - 0.5) * 2.0 * ${SPAN} * ${HEIGHT}.0 / ${WIDTH}.0);
@@ -99,7 +100,12 @@ export class Dendrites implements Scene {
   settle = 300
   programs: Program[]
   private surface: Program
-  private state!: Block
+  private phase!: Block
+  private heat!: Block
+  private cosine!: Block
+  private sine!: Block
+  private born!: Block
+  private grain!: Block
   private image!: Block
   private texture!: WebGLTexture
   private tick = 0
@@ -116,10 +122,18 @@ export class Dendrites implements Scene {
 
   enter() {
     const { kernel, device } = this
-    if (this.state) return
-    this.state = kernel.reserve(WIDTH * HEIGHT * 8)
-    this.image = kernel.reserve(WIDTH * HEIGHT * 4)
+    if (this.image) return
+    ;[this.phase, this.heat, this.cosine, this.sine, this.born, this.grain] = Array.from({ length: 6 }, () => kernel.reserve(WIDTH * HEIGHT))
+    this.image = kernel.reserve(WIDTH * HEIGHT * 2)
     this.texture = device.texture(WIDTH, HEIGHT, device.gl.RGBA16F, device.gl.LINEAR)
+  }
+
+  private get planes() {
+    return [this.phase, this.heat, this.cosine, this.sine, this.born, this.grain]
+  }
+
+  private seed(x: number, y: number) {
+    this.kernel.call("dendrites_seed", this.phase, this.cosine, this.sine, this.grain, x, y, 3, Math.random() * 6.28)
   }
 
   private restart(count: number) {
@@ -128,12 +142,12 @@ export class Dendrites implements Scene {
     this.waiting = 0
     this.crystals = count
     this.leaving = false
-    kernel.call("dendrites_clear", this.state, 1)
+    kernel.call("dendrites_clear", ...this.planes, 1)
     const turn = Math.random()
     for (let i = 0; i < count; i++) {
       const u = (turn + 0.5 + i * 0.7548776662) % 1
       const v = (turn * 0.7 + 0.5 + i * 0.5698402909) % 1
-      kernel.call("dendrites_seed", this.state, 40 + u * (WIDTH - 80), 34 + v * (HEIGHT - 68), 3, Math.random() * 6.28)
+      this.seed(40 + u * (WIDTH - 80), 34 + v * (HEIGHT - 68))
     }
   }
 
@@ -155,7 +169,7 @@ export class Dendrites implements Scene {
     const x = ((camera.eye[0] + ray[0] * t) / (2 * SPAN) + 0.5) * WIDTH
     const y = ((camera.eye[2] + ray[2] * t) / ((2 * SPAN * HEIGHT) / WIDTH) + 0.5) * HEIGHT
     if (x < 8 || y < 8 || x > WIDTH - 8 || y > HEIGHT - 8) return
-    this.kernel.call("dendrites_seed", this.state, x, y, 3, Math.random() * 6.28)
+    this.seed(x, y)
   }
 
   update(frame: Frame) {
@@ -164,17 +178,17 @@ export class Dendrites implements Scene {
     if (!this.crystals) this.restart(settings.crystals)
     if (this.crystals !== settings.crystals) this.leave(frame)
     if (dt > 0) {
-      const steps = Math.max(1, Math.min(Math.round(settings.speed * dt * 60), Math.floor(8 / this.cost)))
+      const steps = Math.max(1, Math.min(Math.round(settings.speed * dt * 60), Math.floor((3 + 4 * frame.detail) / this.cost)))
       const start = performance.now()
       const folds = settings.metal ? 6 : 4
       for (let i = 0; i < steps; i++)
-        kernel.call("dendrites_step", this.state, folds, (settings.cooling / 100) * 1.2, 0.1, this.tick++)
+        kernel.call("dendrites_step", ...this.planes, folds, (settings.cooling / 100) * 1.2, 0.1, this.tick++)
       this.cost += ((performance.now() - start) / steps - this.cost) * 0.1
       if (this.solid > 0.82 || this.tick > 9000) this.waiting += dt
       if (this.waiting > 5) this.leave(frame)
     }
-    this.solid = kernel.call("dendrites_image", this.state, this.image)
-    device.upload(this.texture, WIDTH, HEIGHT, device.gl.RGBA, device.gl.FLOAT, kernel.floats(this.image))
+    this.solid = kernel.call("dendrites_image", this.phase, this.heat, this.born, this.grain, this.image)
+    device.upload(this.texture, WIDTH, HEIGHT, device.gl.RGBA, device.gl.HALF_FLOAT, kernel.halves(this.image))
   }
 
   draw(frame: Frame) {
@@ -183,12 +197,14 @@ export class Dendrites implements Scene {
     const { camera } = frame
     frame.backdrop(0.35)
     gl.enable(gl.DEPTH_TEST)
+    const stride = frame.detail < 0.8 ? 2 : 1
     this.surface.use({
+      uStride: stride,
       uMatrix: camera.matrix, uEye: camera.eye, uTint: frame.tint, uTime: frame.time,
       uClock: this.tick * 0.001, uMode: frame.settings.view,
     })
     this.surface.texture("uField", 0, this.texture).texture("uNoise", 1, frame.noise)
     device.bare()
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, WIDTH * 2, HEIGHT - 1)
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (WIDTH / stride) * 2, HEIGHT / stride - 1)
   }
 }

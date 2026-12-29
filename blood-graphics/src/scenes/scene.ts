@@ -11,6 +11,7 @@ export type Frame = {
   width: number
   height: number
   ratio: number
+  detail: number
   camera: Camera
   pointer: Pointer
   tint: Float32Array

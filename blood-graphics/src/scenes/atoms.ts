@@ -8,6 +8,7 @@ const CAPACITY = 4800
 const COLUMNS = 160
 const ROWS = 60
 const DOTS = 110
+const FEWEST = 44
 const MELTING = [660, 650, 455]
 const REACH = [3.02, 3.32, 3.2]
 
@@ -84,13 +85,13 @@ void main() {
 }`
 
 const DOT_VERTEX = `${HEAD}${PALETTE}${RANDOM}${FETCH}
-uniform float uAperture, uFocus, uRatio;
+uniform float uAperture, uFocus, uRatio, uDots;
 out vec3 vColor;
 void main() {
   vec4 place, motion;
   atom(gl_InstanceID, place, motion);
   float k = float(gl_VertexID) + 0.5;
-  float y = 1.0 - 2.0 * k / ${DOTS}.0;
+  float y = 1.0 - 2.0 * k / uDots;
   float ring = sqrt(1.0 - y * y);
   float turn = k * 2.39996323 + uTime * 0.35 + float(gl_InstanceID);
   vec3 n = vec3(cos(turn) * ring, y, sin(turn) * ring);
@@ -102,7 +103,7 @@ void main() {
   vec4 view = uView * vec4(p, 1.0);
   float depth = -view.z;
   float blur = abs(depth - uFocus) / depth * uAperture;
-  float size = clamp(0.085 * uPixels / depth, 0.9 * uRatio, 5.0 * uRatio);
+  float size = clamp(0.085 * sqrt(${DOTS}.0 / uDots) * uPixels / depth, 0.9 * uRatio, 5.0 * uRatio);
   float wide = size + blur;
   gl_Position = facing < 0.02 || motion.w < 0.05 ? vec4(2.0, 2.0, 2.0, 1.0) : uMatrix * vec4(p, 1.0);
   gl_PointSize = wide;
@@ -183,6 +184,7 @@ export class Atoms implements Scene {
   private buffer!: WebGLBuffer
   private array!: WebGLVertexArrayObject
   private made = 0
+  private wait = 0
   private shown = -1
   private melt = 0
   private heat = 0
@@ -271,14 +273,15 @@ export class Atoms implements Scene {
     this.orbit.distance += (114 * Math.max(1, this.extent[1] / 21.5) - this.orbit.distance) * Math.min(1, dt * 2)
     this.heat += (clamp(settings.temperature / melting, 0, 1.4) - this.heat) * Math.min(1, dt * 4)
     if (dt > 0 || !this.made) {
-      const reach = this.melt > 0.5 ? 3 : REACH[this.shown]
-      this.made = kernel.call(
-        "atoms_step", this.state, this.goal, this.grid, this.next, this.pairs,
-        dt, time, this.heat, this.melt, reach,
-      )
+      if (--this.wait <= 0 || !this.made) {
+        this.wait = this.melt > 0.02 ? 3 : 12
+        const reach = this.melt > 0.5 ? 3 : REACH[this.shown]
+        this.made = kernel.call("atoms_bonds", this.state, this.grid, this.next, this.pairs, reach)
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer)
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, kernel.words(this.pairs, this.made))
+      }
+      kernel.call("atoms_step", this.state, this.goal, { at: this.pairs.at, count: this.made }, dt, time, this.heat, this.melt)
       device.upload(this.texture, COLUMNS, ROWS, gl.RGBA, gl.FLOAT, kernel.floats(this.state))
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer)
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, kernel.words(this.pairs, this.made))
     }
   }
 
@@ -306,13 +309,15 @@ export class Atoms implements Scene {
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.made)
       device.bare()
     }
+    const dots = Math.max(FEWEST, Math.round(DOTS * frame.detail))
     this.dots.use({
       ...shared,
       uAperture: (settings.focus / 100) * 0.05 * frame.height,
       uFocus: camera.distance * 0.76,
       uRatio: frame.ratio,
+      uDots: dots,
     }).texture("uState", 0, this.texture)
-    gl.drawArraysInstanced(gl.POINTS, 0, DOTS, CAPACITY)
+    gl.drawArraysInstanced(gl.POINTS, 0, dots, CAPACITY)
     if (settings.measure && this.phase === 0 && this.melt < 0.25) this.measure(frame)
     gl.disable(gl.BLEND)
     gl.depthMask(true)
