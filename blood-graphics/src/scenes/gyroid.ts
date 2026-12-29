@@ -80,6 +80,15 @@ void main() {
   float facing = max(dot(n, -d), 0.0);
   vec3 r = reflect(d, n);
   float shade = clamp(solid(p + n * 0.05) / 0.05, 0.0, 1.0) * 0.55 + clamp(solid(p + n * 0.14) / 0.14, 0.0, 1.0) * 0.45;
+  vec3 sun = normalize(uRight * -0.6 + vec3(0.0, 1.0, 0.0) + uBack * 0.35);
+  float lit = 1.0;
+  float far = 0.03;
+  for (int i = 0; i < 12; i++) {
+    float gap = solid(p + n * 0.012 + sun * far);
+    lit = min(lit, clamp(0.5 + 9.0 * gap / far, 0.0, 1.0));
+    far += clamp(gap, 0.02, 0.2);
+    if (lit < 0.02 || far > 1.6) break;
+  }
   float open = clamp(solid(p + r * 0.12) / 0.12, 0.0, 1.0);
   float depth = clamp(-hull(p) * 1.5, 0.0, 1.0);
   float grain = textureLod(uNoise, p.xy * 1.7 + p.z * 0.9, 0.0).g;
@@ -87,7 +96,10 @@ void main() {
   float rim = pow(1.0 - facing, 4.0);
   float wave = distance(p, uHit.xyz) - uHit.w * 1.3;
   vec3 c = tint(0.3) * 1.1 * exp(-wave * wave * 30.0) * exp(-uHit.w * 0.9) + room(r) * mix(film * 1.2, vec3(1.1), rim) * (0.15 + 0.85 * shade) * (0.3 + 0.7 * open);
-  c += film * 0.07 * shade;
+  c *= 0.45 + 0.55 * lit;
+  float shine = max(dot(n, normalize(sun - d)), 0.0);
+  c += film * vec3(1.0, 0.94, 0.86) * (0.7 * max(dot(n, sun), 0.0) + 2.2 * pow(shine, 60.0)) * lit * shade;
+  c += film * 0.05 * shade;
   c += inner * depth * depth * (0.28 + 0.8 * (1.0 - shade)) * 0.75;
   color = vec4(min(c, vec3(7.0)) + inner * glow * 0.5, 1.0);
 }`

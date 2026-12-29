@@ -132,6 +132,7 @@ function attach(target: HTMLCanvasElement) {
 }
 
 attach(canvas)
+addEventListener("contextmenu", (event) => event.preventDefault())
 addEventListener("resize", () => command(measure()))
 document.addEventListener("visibilitychange", () => command({ type: "visible", visible: !document.hidden }))
 void import("./interface")

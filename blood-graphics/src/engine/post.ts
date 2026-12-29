@@ -43,9 +43,17 @@ in vec2 vUv;
 out vec4 color;
 uniform sampler2D uImage, uBloom;
 uniform float uFade, uTime, uStrength;
-vec3 film(vec3 x) {
-  x *= 0.82;
-  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+/* https://iolite-engine.com/blog_posts/minimal_agx_implementation */
+const mat3 INTO = mat3(0.842479062, 0.042328242, 0.042375655, 0.0784336, 0.878468636, 0.0784336, 0.079223745, 0.079166127, 0.879142974);
+const mat3 BACK = mat3(1.196879005, -0.052896852, -0.052971636, -0.098020881, 1.15190313, -0.09804345, -0.099029744, -0.098961177, 1.151073673);
+vec3 film(vec3 c) {
+  vec3 x = clamp((log2(max(INTO * c, vec3(1e-10))) + 12.47393) / 16.5, 0.0, 1.0);
+  vec3 x2 = x * x;
+  vec3 x4 = x2 * x2;
+  c = 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
+  c = pow(max(c, 0.0), vec3(1.25));
+  c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.55);
+  return clamp(BACK * c, 0.0, 1.0);
 }
 void main() {
   vec2 p = vUv - 0.5;
@@ -53,10 +61,7 @@ void main() {
   vec3 c = vec3(texture(uImage, vUv + shift).r, texture(uImage, vUv).g, texture(uImage, vUv - shift).b);
   c += texture(uBloom, vUv).rgb * uStrength;
   c *= 1.0 - dot(p, p) * 0.75;
-  c = film(c * uFade);
-  float g = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  c = clamp(mix(vec3(g), c, 1.18), 0.0, 1.0);
-  c = pow(c, vec3(1.0 / 2.2));
+  c = film(c * uFade * 1.25);
   float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)) + uTime * 0.61));
   color = vec4(c + (grain - 0.5) / 255.0, 1.0);
 }`

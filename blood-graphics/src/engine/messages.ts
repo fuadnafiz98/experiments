@@ -9,7 +9,7 @@ export type Command =
   | { type: "zoom"; amount: number }
   | { type: "point"; x: number; y: number; active: boolean }
   | { type: "click" }
-  | { type: "inset"; left: number; right: number; bottom: number }
+  | { type: "inset"; top: number; bottom: number }
   | { type: "play"; playing: boolean }
   | { type: "visible"; visible: boolean }
 

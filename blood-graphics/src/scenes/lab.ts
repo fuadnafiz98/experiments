@@ -1,22 +1,25 @@
 import type { Device, Program } from "../engine/gl"
 import { HEAD, PALETTE } from "../engine/glsl"
 import type { Kernel } from "../engine/kernel"
-import type { Vec3 } from "../engine/math"
-import { BALL, HEATED } from "../engine/metal"
+import { multiply, type Vec3 } from "../engine/math"
+import { LIGHT, type Look } from "../engine/light"
+import { BALL, BALL_SHADOW, BALL_SIZE, HEATED } from "../engine/metal"
 import { METALS } from "./alloys"
-import { AXES, FATIGUE, IMPACT, PULL, Rig, TWIST } from "./rig"
+import { AXES, BEND, CRUSH, DENT, FATIGUE, IMPACT, PULL, Rig, TWIST } from "./rig"
 import { pitch } from "./elements"
 import type { Frame, Scene } from "./scene"
 
 const COLUMNS = 100
 const ROWS = 100
 const SIDES = 48
+/** Height of the floor under the crush, bend, dent and impact tests. */
+const STANDS: Record<number, number> = { [CRUSH]: -10.6, [BEND]: -14, [DENT]: -6.85, [IMPACT]: -14 }
 const VIEWS = [[90, 0.45], [46, 1.1], [70, 1.3], [90, 0.45], [56, 1.3], [62, 1.3], [90, 0.45]]
 
-const POINT_VERTEX = `${HEAD}${PALETTE}${HEATED}
+const POINT_VERTEX = `${HEAD}${PALETTE}${HEATED}${BALL_SIZE}
 uniform sampler2D uState;
-uniform mat4 uMatrix, uView, uProjection;
-uniform float uPixels, uLimit, uShow, uCelsius, uGlass;
+uniform mat4 uView, uProjection;
+uniform float uLimit, uShow, uCelsius, uGlass;
 out vec3 vColor;
 out vec3 vCentre;
 out vec3 vGlow;
@@ -39,7 +42,7 @@ void main() {
   vCentre = view.xyz;
   vRadius = 0.56;
   gl_Position = uProjection * view;
-  gl_PointSize = 2.0 * vRadius * uPixels / max(-view.z, 0.1) + 1.0;
+  gl_PointSize = ballSize(vRadius, -view.z);
 }`
 
 const TOOL_VERTEX = `${HEAD}
@@ -63,7 +66,7 @@ void main() {
   }
   vec3 at = vec3(cos(angle) * p.x * uSize.x, p.y * uSize.y, sin(angle) * p.x * uSize.x);
   vec3 normal = vec3(cos(angle) * n.x, n.y, sin(angle) * n.x);
-  vLocal = vec3(angle, p);
+  vLocal = vec3(angle, uSize.z > 0.5 ? 0.0 : p.x, p.y);
   if (uSize.z > 0.5) { at = at.xzy; normal = normal.xzy; }
   float c = cos(uTurn), s = sin(uTurn);
   at.xz = mat2(c, -s, s, c) * at.xz;
@@ -73,22 +76,20 @@ void main() {
   gl_Position = uMatrix * vec4(vWorld, 1.0);
 }`
 
-const TOOL_FRAGMENT = `${HEAD}${PALETTE}
+const TOOL_FRAGMENT = `${HEAD}${PALETTE}${LIGHT}
 in vec3 vNormal, vWorld, vLocal;
 out vec4 color;
 uniform vec3 uEye;
 uniform float uBall;
 void main() {
   vec3 n = normalize(vNormal);
-  vec3 v = normalize(uEye - vWorld);
-  vec3 r = reflect(-v, n);
-  float edge = pow(1.0 - abs(dot(n, v)), 3.0);
-  float lines = uBall > 0.5 ? 0.0 : smoothstep(0.93, 0.99, sin(vLocal.x * 12.0)) * step(0.97, vLocal.y);
-  vec3 c = vec3(0.022, 0.026, 0.04) + tint(0.55 + r.y * 0.3) * (0.05 * smoothstep(-0.2, 0.9, r.y) + 0.35 * edge);
-  c += vec3(0.9) * smoothstep(0.92, 0.99, dot(r, normalize(vec3(-0.5, 0.7, 0.5))));
-  c += tint(0.2) * lines * 0.35;
+  float grip = uBall > 0.5 ? 0.0 : smoothstep(0.55, 0.9, sin(vLocal.x * 24.0)) * step(0.97, vLocal.y) * step(abs(vLocal.z), 0.7);
+  vec3 c = surface(mix(vec3(0.3, 0.32, 0.36), vec3(0.08), grip), 0.34, vWorld, n, normalize(uEye - vWorld));
   color = vec4(c, 1.0);
 }`
+
+const TOOL_SHADOW = `${HEAD}
+void main() {}`
 
 export class Lab implements Scene {
   orbit = { yaw: 0.5, pitch: 0.16, distance: 90, nearest: 24, farthest: 170, low: -0.6, high: 1.3, drift: 0.05, fov: 0.55, spread: 0.45 }
@@ -97,6 +98,7 @@ export class Lab implements Scene {
   programs: Program[]
   private points: Program
   private tool: Program
+  private shadows: Program[]
   private rig?: Rig
   private texture!: WebGLTexture
   private curve: number[] = []
@@ -111,9 +113,10 @@ export class Lab implements Scene {
   private struck = false
 
   constructor(private device: Device, private kernel: Kernel) {
-    this.points = device.program(POINT_VERTEX, HEAD + BALL)
+    this.points = device.program(POINT_VERTEX, BALL)
     this.tool = device.program(TOOL_VERTEX, TOOL_FRAGMENT)
-    this.programs = [this.points, this.tool]
+    this.shadows = [device.program(POINT_VERTEX, BALL_SHADOW), device.program(TOOL_VERTEX, TOOL_SHADOW)]
+    this.programs = [this.points, this.tool, ...this.shadows]
   }
 
   enter() {
@@ -243,36 +246,51 @@ export class Lab implements Scene {
   }
 
   draw(frame: Frame) {
-    const { device } = this
-    const { gl } = device
-    const { camera, settings } = frame
+    const { gl } = this.device
+    const { camera, settings, light, tint } = frame
     const rig = this.rig!
-    frame.backdrop(0.9)
-    gl.enable(gl.DEPTH_TEST)
-    device.bare()
-    this.points.use({
-      uMatrix: camera.matrix, uView: camera.view, uProjection: camera.projection, uTint: frame.tint,
-      uPixels: (0.5 * frame.height) / camera.tangent, uLimit: rig.limit, uShow: settings.view, uCelsius: settings.temperature,
-      uGlass: METALS[rig.metal].snap === 0,
-    }).texture("uState", 0, this.texture)
-    gl.drawArrays(gl.POINTS, 0, rig.count)
-    this.tool.use({ uMatrix: camera.matrix, uEye: camera.eye, uTint: frame.tint, uTurn: 0, uBall: 0 })
+    const tall = rig.test === PULL || rig.test === TWIST || rig.test === FATIGUE
+    const level = tall ? -25.7 : STANDS[rig.test]
+    const [points, tool] = this.shadows
+    const state = { uTint: tint, uLimit: rig.limit, uShow: settings.view, uCelsius: settings.temperature, uGlass: METALS[rig.metal].snap === 0, uRough: 0.42 }
+    frame.backdrop(0.55)
+    light.shine(tall ? 32 : 20, level, 0.14, (view, projection, pixels) => {
+      points.use({ ...state, uView: view, uProjection: projection, uPixels: pixels, uFlat: 1 }).texture("uState", 0, this.texture)
+      gl.drawArrays(gl.POINTS, 0, rig.count)
+      this.tools(tool.use({ uMatrix: multiply(projection, view) }), tall, level)
+    })
+    const show = (look: Look) => {
+      light.bind(this.points.use({ ...state, ...look.space, uView: look.view, uProjection: camera.projection, uPixels: (0.5 * frame.height) / camera.tangent, uFlat: 0 }))
+        .texture("uState", 0, this.texture)
+      gl.drawArrays(gl.POINTS, 0, rig.count)
+      this.tools(light.bind(this.tool.use({ ...look.world, uMatrix: look.matrix, uEye: look.eye, uTint: tint })), tall, level)
+    }
+    light.floor(show)
+    this.device.bare()
+    show(light.look())
+  }
+
+  private tools(program: Program, tall: boolean, level: number) {
+    const { gl } = this.device
+    const rig = this.rig!
     const put = (place: Vec3, size: Vec3, turn = 0, ball = false) => {
-      this.tool.use({ uPlace: place, uSize: size, uTurn: turn, uBall: ball })
+      program.use({ uPlace: place, uSize: size, uTurn: turn, uBall: ball })
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (SIDES + 1) * 2, ball ? 16 : 5)
     }
-    if (rig.test === PULL || rig.test === TWIST || rig.test === FATIGUE) {
+    if (tall) {
       put([0, -23.4, 0], [6.6, 2.2, 0])
       put([0, 23.4 + rig.grip, 0], [6.6, 2.2, 0], rig.angle)
-    } else {
-      const tools = rig.tools
-      for (let i = 0; i < 4; i++) {
-        const [kind, x, y, z, radius] = tools.subarray(i * 8, i * 8 + 5)
-        if (kind === 1) put([x, y, z], [radius, 6.5, 1])
-        if (kind === 2) put([x, y, z], [radius, radius, 0], 0, true)
-        if (kind === 3) put([x, y + 1, z], [radius, 1, 0])
-        if (kind === 4) put([x, y - 1, z], [radius, 1, 0])
+      return
+    }
+    for (let i = 0; i < 4; i++) {
+      const [kind, x, y, z, radius] = rig.tools.subarray(i * 8, i * 8 + 5)
+      if (kind === 1) {
+        put([x, y, z], [radius, 6.5, 1])
+        if (i > 0) for (const side of [-4.6, 4.6]) put([x, (y + level) / 2, z + side], [radius * 0.62, (y - level) / 2, 0])
       }
+      if (kind === 2) put([x, y, z], [radius, radius, 0], 0, true)
+      if (kind === 3) put([x, y + 1, z], [radius, 1, 0])
+      if (kind === 4) put([x, y - 1, z], [radius, 1, 0])
     }
   }
 }

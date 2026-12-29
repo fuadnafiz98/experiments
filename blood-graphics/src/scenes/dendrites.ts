@@ -47,7 +47,7 @@ vec3 heat(float t) {
 vec3 room(vec3 d) {
   float band = 0.5 + 0.5 * sin(d.x * 3.4 + d.z * 2.1);
   vec3 c = tint(0.1 + d.y * 0.45 + band * 0.3) * (0.25 + 0.75 * band);
-  c += vec3(1.5) * smoothstep(0.9, 0.99, dot(d, normalize(vec3(-0.45, 0.8, -0.35))));
+  c += vec3(1.5) * smoothstep(0.9, 0.99, dot(d, normalize(vec3(-0.6, 0.75, -0.5))));
   c += tint(0.7) * 2.2 * smoothstep(0.86, 0.98, dot(d, normalize(vec3(0.7, 0.55, 0.2))));
   return c;
 }
@@ -69,6 +69,13 @@ void main() {
   vec3 n = normalize(vec3(-hx / (2.0 * cell) - wave.x, 1.0, -hz / (2.0 * cell) - wave.y));
   vec3 v = normalize(uEye - vWorld);
   vec3 r = reflect(-v, n);
+  vec3 sun = normalize(vec3(-0.6, 0.42, -0.5));
+  float lit = 1.0;
+  for (int i = 1; i <= 9; i++) {
+    float reach = 0.012 * float(i);
+    vec2 at = vPlace + sun.xz * reach / vec2(2.0 * ${SPAN}, 2.0 * ${SPAN} * ${HEIGHT}.0 / ${WIDTH}.0);
+    lit = min(lit, 1.0 - clamp((relief(textureLod(uField, at, 0.0)) - vWorld.y - sun.y * reach) * 90.0 / float(i), 0.0, 1.0));
+  }
   float facing = max(dot(n, v), 0.0);
   float fresnel = 0.35 + 0.65 * pow(1.0 - facing, 4.0);
   vec3 c;
@@ -79,7 +86,10 @@ void main() {
     float vein = pow(1.0 - abs(n1 * 2.0 - 1.0), 5.0);
     vec3 molten = tint(0.72 + n2 * 0.16 + vPlace.x * 0.22) * (0.05 + 0.24 * vein + 0.45 * f.y * f.y);
     molten += room(r) * 0.03;
-    c = mix(molten, crystal, solid) + tint(f.w * 1.9 + 0.5) * front * (0.3 + 2.2 * f.y * f.y);
+    c = mix(molten, crystal, solid) * 1.0;
+    c *= 0.35 + 0.65 * lit;
+    c += metal * vec3(1.0, 0.94, 0.86) * 0.55 * max(dot(n, sun), 0.0) * lit * solid;
+    c += tint(f.w * 1.9 + 0.5) * front * (0.3 + 2.2 * f.y * f.y);
   } else if (uMode < 1.5) {
     float level = abs(fract(f.y * 14.0) - 0.5) * 2.0;
     float shade = mix(1.0, pow(n.y, 3.0) * 0.8, solid);

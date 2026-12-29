@@ -1,7 +1,8 @@
 import type { Device, Program } from "../engine/gl"
 import { HEAD, PALETTE, RANDOM } from "../engine/glsl"
 import type { Block, Kernel } from "../engine/kernel"
-import { BALL } from "../engine/metal"
+import type { Look } from "../engine/light"
+import { BALL, BALL_SHADOW, BALL_SIZE } from "../engine/metal"
 import { age, RECIPES } from "./alloys"
 import type { Frame, Scene } from "./scene"
 
@@ -19,10 +20,9 @@ const BALLS = 26
 const HOLD = 1.8
 const UNIT = 150
 
-const SHARED = `
+const SHARED = `${BALL_SIZE}
 uniform sampler2D uLines;
 uniform mat4 uView, uProjection;
-uniform float uPixels;
 out vec3 vColor;
 out vec3 vCentre;
 out vec3 vGlow;
@@ -32,7 +32,7 @@ void ball(vec3 p, float radius) {
   vCentre = view.xyz;
   vRadius = radius;
   gl_Position = uProjection * view;
-  gl_PointSize = 2.0 * radius * uPixels / max(-view.z, 0.1) + 1.0;
+  gl_PointSize = ballSize(radius, -view.z);
 }`
 
 const ATOM_VERTEX = `${HEAD}${PALETTE}${RANDOM}${SHARED}
@@ -67,7 +67,9 @@ void main() {
   vGlow = tint(0.42) * light * 0.55 + (mg + si) * c * 0.35;
   p.xz += 0.008 * vec2(sin(uTime * (5.0 + 7.0 * fract(pick * 7.3)) + pick * 60.0) + sin(uTime * (6.0 + 9.0 * fract(pick * 13.7)) + pick * 210.0), cos(uTime * (5.0 + 8.0 * fract(pick * 19.1)) + pick * 90.0) + cos(uTime * (7.0 + 6.0 * fract(pick * 29.3)) + pick * 330.0));
   float fade = smoothstep(0.0, 0.5, min(${WIDE.toFixed(2)} - abs(p.x), ${DEEP.toFixed(2)} - abs(p.z)) + 0.2);
+  bool buried = layer > 0 && abs(p.x) < ${(WIDE - 1).toFixed(2)} && abs(p.z) < ${(DEEP - 1).toFixed(2)};
   ball(p, 0.178 * fade);
+  if (buried) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`
 
 const NEEDLE_VERTEX = `${HEAD}${PALETTE}${SHARED}
@@ -119,6 +121,7 @@ export class Slip implements Scene {
   private atoms: Program
   private needle: Program
   private line: Program
+  private shadows: Program[]
   private lines!: Block
   private spare!: Block
   private needles!: Block
@@ -134,10 +137,11 @@ export class Slip implements Scene {
   private stuck = 0
 
   constructor(private device: Device, private kernel: Kernel) {
-    this.atoms = device.program(ATOM_VERTEX, HEAD + BALL)
-    this.needle = device.program(NEEDLE_VERTEX, HEAD + BALL)
+    this.atoms = device.program(ATOM_VERTEX, BALL)
+    this.needle = device.program(NEEDLE_VERTEX, BALL)
     this.line = device.program(LINE_VERTEX, LINE_FRAGMENT)
-    this.programs = [this.atoms, this.needle, this.line]
+    this.shadows = [device.program(ATOM_VERTEX, BALL_SHADOW), device.program(NEEDLE_VERTEX, BALL_SHADOW)]
+    this.programs = [this.atoms, this.needle, this.line, ...this.shadows]
   }
 
   enter() {
@@ -246,23 +250,27 @@ export class Slip implements Scene {
   draw(frame: Frame) {
     const { device } = this
     const { gl } = device
-    const { camera, settings } = frame
-    frame.backdrop(0.9)
-    gl.enable(gl.DEPTH_TEST)
-    device.bare()
-    const shared = {
-      uMatrix: camera.matrix, uView: camera.view, uProjection: camera.projection, uEye: camera.eye, uTint: frame.tint,
-      uTime: frame.time, uPixels: (0.5 * frame.height) / camera.tangent,
-    }
+    const { camera, settings, light, tint } = frame
+    frame.backdrop(0.55)
     const loose = 1 - Math.min(1, age(settings.mg, settings.si, settings.celsius, settings.hours).needles) * 0.8
-    this.atoms.use({ ...shared, uMg: settings.mg * 0.011 * loose, uSi: settings.si * 0.0096 * loose }).texture("uLines", 0, this.texture)
-    gl.drawArrays(gl.POINTS, 0, ACROSS * ALONG * LAYERS)
-    this.needle.use({ ...shared, uNeedles: this.uniform })
-    gl.drawArraysInstanced(gl.POINTS, 0, BALLS, this.grown.length + this.placed.length)
+    const state = { uTint: tint, uTime: frame.time, uMg: settings.mg * 0.011 * loose, uSi: settings.si * 0.0096 * loose, uRough: 0.4, uNeedles: this.uniform }
+    const balls = (programs: Program[], shared: Parameters<Program["use"]>[0], bind: (program: Program) => Program) => {
+      bind(programs[0].use({ ...state, ...shared })).texture("uLines", 0, this.texture)
+      gl.drawArrays(gl.POINTS, 0, ACROSS * ALONG * LAYERS)
+      bind(programs[1].use({ ...state, ...shared }))
+      gl.drawArraysInstanced(gl.POINTS, 0, BALLS, this.grown.length + this.placed.length)
+    }
+    light.shine(7.6, -1.35, 0.07, (view, projection, pixels) =>
+      balls(this.shadows, { uView: view, uProjection: projection, uPixels: pixels, uFlat: 1 }, (program) => program))
+    const show = (look: Look) =>
+      balls([this.atoms, this.needle], { ...look.space, uView: look.view, uProjection: camera.projection, uPixels: (0.5 * frame.height) / camera.tangent, uFlat: 0 }, (program) => light.bind(program))
+    light.floor(show)
+    device.bare()
+    show(light.look())
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE)
     gl.depthMask(false)
-    this.line.use(shared).texture("uLines", 0, this.texture)
+    this.line.use({ uMatrix: camera.matrix, uEye: camera.eye, uTint: tint }).texture("uLines", 0, this.texture)
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, SAMPLES * 2, LINES)
     gl.depthMask(true)
     gl.disable(gl.BLEND)

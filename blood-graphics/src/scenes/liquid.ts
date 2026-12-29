@@ -8,14 +8,17 @@ const ROWS = 97
 const COLUMNS = 192
 const PAIRS = 63
 
-/** Values near the melting point: surface tension in N/m, density in kg/m3 and viscosity in mPa s. */
+/**
+ * Values near the melting point: surface tension in N/m, density in kg/m3 and viscosity in mPa s.
+ * `color` is what the metal reflects and `glow` is the light it gives off at that heat.
+ */
 export const MELTS = [
-  { name: "Aluminium", tension: 0.87, density: 2375, viscosity: 1.3 },
-  { name: "Magnesium", tension: 0.56, density: 1590, viscosity: 1.25 },
-  { name: "Copper", tension: 1.3, density: 7990, viscosity: 4 },
-  { name: "Iron", tension: 1.87, density: 7030, viscosity: 5.5 },
-  { name: "Gallium", tension: 0.71, density: 6080, viscosity: 2 },
-  { name: "Mercury", tension: 0.485, density: 13530, viscosity: 1.53 },
+  { name: "Aluminium", tension: 0.87, density: 2375, viscosity: 1.3, color: [0.91, 0.92, 0.92], glow: [0.05, 0.004, 0] },
+  { name: "Magnesium", tension: 0.56, density: 1590, viscosity: 1.25, color: [0.88, 0.88, 0.87], glow: [0.05, 0.004, 0] },
+  { name: "Copper", tension: 1.3, density: 7990, viscosity: 4, color: [0.95, 0.6, 0.46], glow: [0.75, 0.13, 0.02] },
+  { name: "Iron", tension: 1.87, density: 7030, viscosity: 5.5, color: [0.56, 0.57, 0.58], glow: [2.4, 0.85, 0.2] },
+  { name: "Gallium", tension: 0.71, density: 6080, viscosity: 2, color: [0.78, 0.82, 0.88], glow: [0, 0, 0] },
+  { name: "Mercury", tension: 0.485, density: 13530, viscosity: 1.53, color: [0.75, 0.75, 0.76], glow: [0, 0, 0] },
 ]
 
 /** The slowest swing of a free drop: Rayleigh's angular rate and Lamb's damping rate. `size` is the radius in mm. */
@@ -44,14 +47,15 @@ out vec4 color;
 uniform sampler2D uNoise;
 uniform vec3 uEye;
 uniform float uFilm;
+uniform vec3 uMetal, uHeat;
 vec3 room(vec3 d) {
   float a = atan(d.z, d.x);
   float haze = textureLod(uNoise, vec2(a / 6.2831853, d.y * 0.4), 0.0).r;
-  vec3 c = tint(0.05 + d.y * 0.4 + haze * 0.5) * (0.12 + 0.5 * haze * haze);
+  vec3 c = tint(0.05 + d.y * 0.4 + haze * 0.5) * (0.04 + 0.3 * smoothstep(-0.3, 0.8, d.y) + 0.25 * haze * haze);
   float strip = smoothstep(0.88, 0.97, sin(a * 3.0 + d.y * 1.5)) * smoothstep(0.95, 0.35, abs(d.y));
   c += tint(0.3 + a * 0.16) * strip * 3.2;
   c += vec3(4.0, 3.8, 3.6) * smoothstep(0.8, 0.93, d.y);
-  c += tint(0.85) * 2.0 * smoothstep(-0.55, -0.95, d.y);
+  c += tint(0.85) * 0.6 * smoothstep(-0.55, -0.95, d.y);
   return c;
 }
 void main() {
@@ -60,10 +64,11 @@ void main() {
   float facing = clamp(dot(n, v), 0.0, 1.0);
   vec3 r = reflect(-v, n);
   vec3 film = tint(facing * 1.35 + n.y * 0.3);
-  vec3 body = mix(vec3(0.95, 0.96, 1.0), film * 1.5, uFilm);
+  vec3 body = mix(uMetal, film * 1.5, uFilm);
   float rim = pow(1.0 - facing, 4.0);
   vec3 c = room(r) * mix(body, vec3(1.2), rim);
   c += film * (0.05 + 0.35 * rim) * uFilm;
+  c += uHeat * (0.7 + 0.3 * facing);
   color = vec4(min(c, vec3(6.0)), 1.0);
 }`
 
@@ -238,9 +243,9 @@ export class Liquid implements Scene {
     const target = this.smooth(output.width, output.height)
     gl.bindFramebuffer(gl.FRAMEBUFFER, target.buffer)
     gl.clear(gl.DEPTH_BUFFER_BIT)
-    frame.backdrop(1.3)
+    frame.backdrop(0.7)
     gl.enable(gl.DEPTH_TEST)
-    const shared = { uMatrix: camera.matrix, uEye: camera.eye, uTint: frame.tint, uMove: this.place, uFilm: settings.film / 100 }
+    const shared = { uMatrix: camera.matrix, uEye: camera.eye, uTint: frame.tint, uMove: this.place, uFilm: settings.film / 100, uMetal: MELTS[settings.metal].color, uHeat: MELTS[settings.metal].glow }
     this.surface.use(shared).texture("uNoise", 0, frame.noise)
     gl.bindVertexArray(this.array)
     gl.drawElements(gl.TRIANGLES, this.indices, gl.UNSIGNED_SHORT, 0)

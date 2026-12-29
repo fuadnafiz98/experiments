@@ -1,6 +1,8 @@
 import type { Vec3 } from "../engine/math"
 import type { Device, Program } from "../engine/gl"
 import { HEAD, PALETTE } from "../engine/glsl"
+import type { Look } from "../engine/light"
+import { BALL, BALL_SHADOW, BALL_SIZE } from "../engine/metal"
 import type { Block, Kernel } from "../engine/kernel"
 import { pitch } from "./elements"
 import type { Frame, Scene } from "./scene"
@@ -92,6 +94,23 @@ void main() {
   color = vec4(vColor * (0.02 + key * 0.05 + rim * 0.42) + shine * 0.25, 1.0);
 }`
 
+const BALL_VERTEX = `${HEAD}${PALETTE}${FETCH.replace("uniform float uPixels;\n", "")}${BALL_SIZE}
+out vec3 vColor, vCentre, vGlow;
+out float vRadius;
+uniform mat4 uProjection;
+void main() {
+  vec4 place, motion;
+  atom(gl_VertexID, place, motion);
+  float speed = length(motion.xyz);
+  vec4 view = uView * vec4(place.xyz, 1.0);
+  vCentre = view.xyz;
+  vRadius = mix(1.28, 1.44, place.w) * motion.w;
+  vColor = element(place.w, place.xyz * 0.22, speed) * 0.85 + 0.04;
+  vGlow = tint(0.86) * smoothstep(14.0, 44.0, speed) * 0.7;
+  gl_Position = motion.w < 0.02 ? vec4(2.0, 2.0, 2.0, 1.0) : uProjection * view;
+  gl_PointSize = ballSize(vRadius, -view.z);
+}`
+
 const DOT_VERTEX = `${HEAD}${PALETTE}${FETCH}
 uniform float uAperture, uFocus, uRatio, uDots;
 out vec3 vColor;
@@ -169,6 +188,8 @@ export class Atoms implements Scene {
   private body: Program
   private dots: Program
   private bonds: Program
+  private balls: Program
+  private shadow: Program
   private lines: Program
   private lineBuffer!: WebGLBuffer
   private lineArray!: WebGLVertexArrayObject
@@ -205,7 +226,9 @@ export class Atoms implements Scene {
     this.dots = device.program(DOT_VERTEX, DOT_FRAGMENT)
     this.bonds = device.program(BOND_VERTEX, BOND_FRAGMENT)
     this.lines = device.program(LINE_VERTEX, LINE_FRAGMENT)
-    this.programs = [this.body, this.dots, this.bonds, this.lines]
+    this.balls = device.program(BALL_VERTEX, BALL)
+    this.shadow = device.program(BALL_VERTEX, BALL_SHADOW)
+    this.programs = [this.body, this.dots, this.bonds, this.lines, this.balls, this.shadow]
   }
 
   enter() {
@@ -359,7 +382,7 @@ export class Atoms implements Scene {
     const { device } = this
     const { gl } = device
     const { camera, settings } = frame
-    frame.backdrop(1)
+    frame.backdrop(settings.look === 0 ? 0.55 : 1)
     const pixels = (0.5 * frame.height) / camera.tangent
     const shared = {
       uMatrix: camera.matrix, uView: camera.view, uProjection: camera.projection, uEye: camera.eye,
@@ -368,29 +391,50 @@ export class Atoms implements Scene {
     gl.enable(gl.DEPTH_TEST)
     gl.depthMask(true)
     device.bare()
-    this.body.use(shared).texture("uState", 0, this.texture)
-    gl.drawArrays(gl.POINTS, 0, this.count)
+    if (settings.look === 0) this.metal(frame, pixels)
+    else {
+      this.body.use(shared).texture("uState", 0, this.texture)
+      gl.drawArrays(gl.POINTS, 0, this.count)
+    }
     gl.depthMask(false)
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE)
-    if (settings.bonds) {
+    if (settings.bonds && settings.look === 1) {
       this.bonds.use(shared).texture("uState", 0, this.texture)
       gl.bindVertexArray(this.array)
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.made)
       device.bare()
     }
     const dots = Math.max(FEWEST, Math.round(DOTS * frame.detail))
-    this.dots.use({
+    if (settings.look === 1) this.dots.use({
       ...shared,
       uAperture: (settings.focus / 100) * 0.05 * frame.height,
       uFocus: camera.distance * 0.76,
       uRatio: frame.ratio,
       uDots: dots,
     }).texture("uState", 0, this.texture)
-    gl.drawArraysInstanced(gl.POINTS, 0, dots, this.count)
+    if (settings.look === 1) gl.drawArraysInstanced(gl.POINTS, 0, dots, this.count)
     if (settings.measure && !this.touched && settings.temperature <= MELTING[this.shown]) this.measure(frame)
     gl.disable(gl.BLEND)
     gl.depthMask(true)
+  }
+
+  private metal(frame: Frame, pixels: number) {
+    const { gl } = this.device
+    const { light, camera, tint } = frame
+    const state = { uTint: tint, uRough: 0.36 }
+    const [w, h, d] = this.extent
+    light.shine(Math.hypot(w, h, d) * 1.12 + 5, -h - 5, 0.14, (view, projection, size) => {
+      this.shadow.use({ ...state, uView: view, uProjection: projection, uPixels: size, uFlat: 1 }).texture("uState", 0, this.texture)
+      gl.drawArrays(gl.POINTS, 0, this.count)
+    })
+    const show = (look: Look) => {
+      light.bind(this.balls.use({ ...state, ...look.space, uView: look.view, uProjection: camera.projection, uPixels: pixels, uFlat: 0 })).texture("uState", 0, this.texture)
+      gl.drawArrays(gl.POINTS, 0, this.count)
+    }
+    light.floor(show)
+    this.device.bare()
+    show(light.look())
   }
 
   private measure(frame: Frame) {

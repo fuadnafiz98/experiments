@@ -1,5 +1,7 @@
 import type { Device, Program } from "../engine/gl"
 import { HEAD, PALETTE } from "../engine/glsl"
+import { LIGHT, type Look } from "../engine/light"
+import { multiply } from "../engine/math"
 import type { Kernel } from "../engine/kernel"
 import { ELEMENTS, pitch, speed } from "./elements"
 import { bending, MODES } from "./modes"
@@ -43,7 +45,10 @@ void main() {
   gl_Position = uMatrix * vec4(p, 1.0);
 }`
 
-const FRAGMENT = `${HEAD}${PALETTE}
+const SHADOW = `${HEAD}
+void main() {}`
+
+const FRAGMENT = `${HEAD}${PALETTE}${LIGHT}
 in vec3 vNormal, vWorld;
 in float vAlong;
 flat in int vBar;
@@ -58,11 +63,8 @@ void main() {
   float grain = texture(uNoise, vec2(vWorld.x * 6.0, vWorld.z * 0.25 + float(vBar) * 0.31)).r - 0.5;
   n = normalize(n + vec3(grain * 0.12, 0.0, 0.0));
   vec3 v = normalize(uEye - vWorld);
-  vec3 r = reflect(-v, n);
   vec3 metal = uColors[vBar].rgb;
-  float edge = pow(1.0 - max(dot(n, v), 0.0), 4.0);
-  float strip = smoothstep(0.75, 0.98, sin(r.x * 5.0 + r.z * 3.0 + 1.0)) * smoothstep(0.0, 0.6, r.y);
-  vec3 c = metal * (0.06 + 0.35 * max(n.y, 0.0) * (0.6 + 0.4 * r.y)) + mix(metal, vec3(1.0), edge) * (tint(0.3 + r.x * 0.4) * 0.35 * smoothstep(-0.2, 1.0, r.y) + strip * 0.9);
+  vec3 c = surface(metal, 0.3 + grain * 0.16, vWorld, n, v);
   float energy = uBars[vBar].y;
   float nodes = abs(vAlong - 0.5) - 0.276;
   c += tint(0.1 + float(vBar) * 0.09) * energy * (0.35 + 0.9 * smoothstep(0.0, 0.25, abs(nodes)));
@@ -78,6 +80,7 @@ export class Chimes implements Scene {
   bloom = 0.35
   programs: Program[]
   private bars: Program
+  private shadow: Program
   private struck = ELEMENTS.map(() => ({ age: 99, place: 0.5, life: 1, tone: 0 }))
   private latest = 8
   private wait = 0
@@ -87,7 +90,8 @@ export class Chimes implements Scene {
 
   constructor(private device: Device, _kernel: Kernel) {
     this.bars = device.program(VERTEX, FRAGMENT)
-    this.programs = [this.bars]
+    this.shadow = device.program(VERTEX, SHADOW)
+    this.programs = [this.bars, this.shadow]
   }
 
   enter() {
@@ -143,8 +147,8 @@ export class Chimes implements Scene {
   draw(frame: Frame) {
     const { device } = this
     const { gl } = device
-    const { camera, settings } = frame
-    frame.backdrop(1)
+    const { settings, light, tint } = frame
+    frame.backdrop(0.55)
     gl.enable(gl.DEPTH_TEST)
     device.bare()
     const bars = new Float32Array(COUNT * 4)
@@ -161,9 +165,19 @@ export class Chimes implements Scene {
     })
     const long = this.long(frame)
     const thick = settings.thick * 0.0095
-    this.bars.use({ uMatrix: camera.matrix, uEye: camera.eye, uTint: frame.tint, uTime: frame.time, uLong: long, uThick: thick, uBars: bars, uWaves: waves, uColors: this.colors })
-      .texture("uNoise", 0, frame.noise)
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (PARTS + 1) * 2, COUNT * 4)
+    const state = { uTint: tint, uLong: long, uThick: thick, uBars: bars, uWaves: waves, uColors: this.colors }
+    const draw = () => gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (PARTS + 1) * 2, COUNT * 4)
+    light.shine(4.4, -0.62, 0.07, (view, projection) => {
+      this.shadow.use({ ...state, uMatrix: multiply(projection, view) })
+      draw()
+    })
+    const show = (look: Look) => {
+      light.bind(this.bars.use({ ...state, ...look.world, uMatrix: look.matrix, uEye: look.eye })).texture("uNoise", 0, frame.noise)
+      draw()
+    }
+    light.floor(show)
+    device.bare()
+    show(light.look())
     ELEMENTS.forEach((element, i) => frame.label(element.symbol, [(i - (COUNT - 1) / 2) * GAP, thick, long / 2 + 0.3]))
   }
 }

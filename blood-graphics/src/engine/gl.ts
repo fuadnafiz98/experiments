@@ -79,7 +79,7 @@ export class Program {
   }
 }
 
-export type Target = { texture: WebGLTexture; frame: WebGLFramebuffer; width: number; height: number; dispose: () => void }
+export type Target = { texture: WebGLTexture; frame: WebGLFramebuffer; open: WebGLFramebuffer; width: number; height: number; dispose: () => void }
 
 export class Device {
   parallel: KHR_parallel_shader_compile | null
@@ -117,31 +117,29 @@ export class Device {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, format, type, data)
   }
 
-  target(width: number, height: number, alpha: boolean, depth?: WebGLRenderbuffer): Target {
+  target(width: number, height: number, alpha: boolean, depth?: WebGLTexture): Target {
     const { gl } = this
     const format = this.hdr ? (alpha ? gl.RGBA16F : gl.R11F_G11F_B10F) : gl.RGBA8
     const texture = this.texture(width, height, format, gl.LINEAR)
-    const frame = gl.createFramebuffer()
-    gl.bindFramebuffer(gl.FRAMEBUFFER, frame)
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0)
-    if (depth) gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth)
+    const attach = () => {
+      const frame = gl.createFramebuffer()
+      gl.bindFramebuffer(gl.FRAMEBUFFER, frame)
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0)
+      return frame
+    }
+    const open = attach()
+    const frame = depth ? attach() : open
+    if (depth) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0)
     gl.clearColor(0, 0, 0, 0)
     gl.clear(gl.COLOR_BUFFER_BIT)
     return {
-      texture, frame, width, height,
+      texture, frame, open, width, height,
       dispose: () => {
         gl.deleteTexture(texture)
         gl.deleteFramebuffer(frame)
+        gl.deleteFramebuffer(open)
       },
     }
-  }
-
-  depth(width: number, height: number) {
-    const { gl } = this
-    const buffer = gl.createRenderbuffer()
-    gl.bindRenderbuffer(gl.RENDERBUFFER, buffer)
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height)
-    return buffer
   }
 
   fill() {

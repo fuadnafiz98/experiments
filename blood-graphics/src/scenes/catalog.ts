@@ -2,14 +2,14 @@ import { METALS, RECIPES } from "./alloys"
 import { TESTS } from "./rig"
 
 export type Setting =
-  | { kind: "range"; key: string; label: string; min: number; max: number; step: number; value: number; unit?: string }
-  | { kind: "choice"; key: string; label: string; options: string[]; value: number }
-  | { kind: "toggle"; key: string; label: string; value: number }
+  | { kind: "range"; key: string; label: string; min: number; max: number; step: number; value: number; unit?: string; extra?: boolean }
+  | { kind: "choice"; key: string; label: string; options: string[]; value: number; extra?: boolean }
+  | { kind: "toggle"; key: string; label: string; value: number; extra?: boolean }
   | { kind: "action"; key: string; label: string }
 
 export type SceneInfo = { id: string; name: string; about: string; tap: string; settings: Setting[] }
 
-export const PALETTES = ["Prism", "Neon", "Ember", "Aurora", "Acid"]
+export const PALETTES = ["Natural", "Prism", "Neon", "Ember", "Aurora", "Acid"]
 
 export const SCENES: SceneInfo[] = [
   {
@@ -21,10 +21,11 @@ export const SCENES: SceneInfo[] = [
       { kind: "choice", key: "structure", label: "Structure", options: ["Al", "Mg", "Mg17Al12"], value: 0 },
       { kind: "range", key: "temperature", label: "Temperature", min: 20, max: 900, step: 10, value: 240, unit: " °C" },
       { kind: "range", key: "speed", label: "Speed", min: 10, max: 200, step: 10, value: 100, unit: "%" },
-      { kind: "range", key: "focus", label: "Depth blur", min: 0, max: 100, step: 1, value: 40, unit: "%" },
-      { kind: "toggle", key: "bonds", label: "Bonds", value: 1 },
-      { kind: "toggle", key: "measure", label: "Measurements", value: 1 },
-      { kind: "toggle", key: "cycle", label: "Cycle structures", value: 1 },
+      { kind: "range", key: "focus", label: "Blur of far dots", min: 0, max: 100, step: 1, value: 40, unit: "%", extra: true },
+      { kind: "choice", key: "look", label: "Look", options: ["Metal", "Dots"], value: 0 },
+      { kind: "toggle", key: "bonds", label: "Bonds between dots", value: 1, extra: true },
+      { kind: "toggle", key: "measure", label: "Measurements", value: 1, extra: true },
+      { kind: "toggle", key: "cycle", label: "Cycle structures", value: 1, extra: true },
       { kind: "action", key: "again", label: "New crystal" },
     ],
   },
@@ -40,7 +41,7 @@ export const SCENES: SceneInfo[] = [
       { kind: "range", key: "temperature", label: "Temperature", min: 20, max: 600, step: 10, value: 20, unit: " °C" },
       { kind: "choice", key: "view", label: "Show", options: ["Stress", "Damage", "Metal"], value: 0 },
       { kind: "action", key: "again", label: "New specimen" },
-      { kind: "toggle", key: "repeat", label: "Repeat", value: 1 },
+      { kind: "toggle", key: "repeat", label: "Repeat", value: 1, extra: true },
     ],
   },
   {
@@ -105,7 +106,7 @@ export const SCENES: SceneInfo[] = [
       { kind: "choice", key: "state", label: "Orbital", options: ["2p", "3d", "4d", "4f", "5f", "6g"], value: 3 },
       { kind: "range", key: "density", label: "Density", min: 5, max: 100, step: 1, value: 50, unit: "%" },
       { kind: "toggle", key: "cut", label: "Cut open", value: 0 },
-      { kind: "toggle", key: "cycle", label: "Cycle orbitals", value: 1 },
+      { kind: "toggle", key: "cycle", label: "Cycle orbitals", value: 1, extra: true },
     ],
   },
   {
@@ -118,8 +119,8 @@ export const SCENES: SceneInfo[] = [
       { kind: "range", key: "particles", label: "Particles", min: 32, max: 512, step: 16, value: 192, unit: "k" },
       { kind: "range", key: "speed", label: "Speed", min: 0, max: 200, step: 5, value: 80, unit: "%" },
       { kind: "range", key: "trails", label: "Trails", min: 0, max: 100, step: 1, value: 70, unit: "%" },
-      { kind: "range", key: "focus", label: "Depth blur", min: 0, max: 100, step: 1, value: 45, unit: "%" },
-      { kind: "toggle", key: "cycle", label: "Cycle shapes", value: 1 },
+      { kind: "range", key: "focus", label: "Depth blur", min: 0, max: 100, step: 1, value: 45, unit: "%", extra: true },
+      { kind: "toggle", key: "cycle", label: "Cycle shapes", value: 1, extra: true },
     ],
   },
   {
@@ -131,9 +132,9 @@ export const SCENES: SceneInfo[] = [
       { kind: "choice", key: "metal", label: "Metal", options: ["Al", "Mg", "Cu", "Fe", "Ga", "Hg"], value: 0 },
       { kind: "range", key: "size", label: "Drop radius", min: 2, max: 15, step: 0.5, value: 5, unit: " mm" },
       { kind: "range", key: "slow", label: "Slow motion", min: 5, max: 100, step: 5, value: 25, unit: "×" },
-      { kind: "toggle", key: "poke", label: "Poke by itself", value: 1 },
-      { kind: "range", key: "film", label: "Oxide film", min: 0, max: 100, step: 1, value: 60, unit: "%" },
-      { kind: "toggle", key: "points", label: "Show mesh points", value: 0 },
+      { kind: "toggle", key: "poke", label: "Poke by itself", value: 1, extra: true },
+      { kind: "range", key: "film", label: "Oxide film", min: 0, max: 100, step: 1, value: 6, unit: "%" },
+      { kind: "toggle", key: "points", label: "Show mesh points", value: 0, extra: true },
     ],
   },
   {
@@ -144,7 +145,7 @@ export const SCENES: SceneInfo[] = [
     settings: [
       { kind: "range", key: "swirl", label: "Swirl", min: 0, max: 100, step: 1, value: 45, unit: "%" },
       { kind: "range", key: "last", label: "Ink lasts", min: 0, max: 100, step: 1, value: 60, unit: "%" },
-      { kind: "toggle", key: "drift", label: "Stir by itself", value: 1 },
+      { kind: "toggle", key: "drift", label: "Stir by itself", value: 1, extra: true },
       { kind: "action", key: "clear", label: "Clear" },
     ],
   },

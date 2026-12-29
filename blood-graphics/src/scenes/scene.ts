@@ -1,5 +1,6 @@
 import type { Camera, Orbit } from "../engine/camera"
 import type { Device, Program, Target } from "../engine/gl"
+import type { Light } from "../engine/light"
 import type { Sounds } from "../engine/sounds"
 import type { Kernel } from "../engine/kernel"
 import type { Curve } from "../engine/messages"
@@ -19,7 +20,7 @@ export type Frame = {
   tint: Float32Array
   noise: WebGLTexture
   output: Target
-  depth: WebGLRenderbuffer
+  light: Light
   settings: Record<string, number>
   backdrop: (glow: number) => void
   fadeThen: (action: () => void) => void

@@ -19,20 +19,14 @@ import type { Kernel } from "./kernel"
 import type { Command, Mark, Report } from "./messages"
 import { Pace } from "./pace"
 import { Sounds } from "./sounds"
+import { tintOf } from "./tints"
+import { Light } from "./light"
 import { Post } from "./post"
 
 const CLASSES: Record<string, SceneClass> = {
   atoms: Atoms, dendrites: Dendrites, gyroid: Gyroid, orbitals: Orbitals, flow: Flow, liquid: Liquid, hole: Hole,
   chimes: Chimes, lab: Lab, slip: Slip, ink: Ink, galaxy: Galaxy,
 }
-
-const TINTS = [
-  [[0.5, 0.45, 0.55], [0.5, 0.5, 0.45], [1, 1, 1], [0.0, 0.36, 0.68]],
-  [[0.55, 0.3, 0.7], [0.5, 0.45, 0.35], [1, 1, 1], [0.0, 0.52, 0.12]],
-  [[0.65, 0.35, 0.22], [0.42, 0.38, 0.3], [1, 1, 1], [0.0, 0.12, 0.42]],
-  [[0.32, 0.55, 0.55], [0.4, 0.45, 0.45], [1, 1, 1], [0.62, 0.05, 0.36]],
-  [[0.55, 0.6, 0.35], [0.5, 0.42, 0.5], [1, 1, 1], [0.25, 0.0, 0.6]],
-].map((rows) => new Float32Array(rows.flatMap((row) => [...row, 0])))
 
 const MOST_PIXELS = 2560 * 1600
 
@@ -49,14 +43,15 @@ export class Engine {
   private pending: (() => void) | null = null
   private fade = 0
   private output!: Target
-  private depth!: WebGLRenderbuffer
-  private tint = TINTS[0].slice()
+  private depth!: WebGLTexture
+  private tint = tintOf("atoms", 0).slice()
   private palette = 0
   private pointer = { x: 0, y: 0, active: false }
   private size = { width: 1, height: 1, ratio: 1, touch: false }
   private playing = true
   private sounds: Sounds
-  private inset = { left: 0, right: 0, bottom: 0 }
+  private inset = { top: 0, bottom: 0 }
+  private light: Light
   private visible = true
   private time = 0
   private last = 0
@@ -77,6 +72,7 @@ export class Engine {
     this.device = new Device(gl)
     this.sounds = new Sounds(kernel, send)
     this.post = new Post(this.device)
+    this.light = new Light(this.device)
     this.backdrop = this.device.program(SCREEN, BACKDROP)
     for (const scene of SCENES) {
       this.values[scene.id] = {}
@@ -187,10 +183,11 @@ export class Engine {
     this.canvas.width = w
     this.canvas.height = h
     this.output?.dispose()
-    gl.deleteRenderbuffer(this.depth ?? null)
-    this.depth = this.device.depth(w, h)
+    gl.deleteTexture(this.depth ?? null)
+    this.depth = this.device.texture(w, h, gl.DEPTH_COMPONENT24, gl.NEAREST)
     this.output = this.device.target(w, h, true, this.depth)
     this.post.resize(w, h)
+    this.light.resize(w, h)
   }
 
   private frame(dt: number): Frame {
@@ -198,7 +195,7 @@ export class Engine {
     return {
       time: this.time, dt, width: this.output.width, height: this.output.height,
       ratio: this.output.width / this.size.width, detail: this.pace.level.detail,
-      camera, pointer: this.pointer, tint: this.tint, noise: this.noise, output: this.output, depth: this.depth,
+      camera, pointer: this.pointer, tint: this.tint, noise: this.noise, output: this.output, light: this.light,
       settings: this.values[this.current],
       backdrop: (glow) => {
         device.gl.disable(device.gl.DEPTH_TEST)
@@ -230,8 +227,9 @@ export class Engine {
 
   private swap() {
     const next = this.make(this.wanted)
-    if (![...next.programs, ...this.post.programs, this.backdrop].every((program) => program.ready)) return
+    if (![...next.programs, ...this.post.programs, ...this.light.programs, this.backdrop].every((program) => program.ready)) return
     this.current = this.wanted
+    this.tint.set(tintOf(this.current, this.palette))
     this.send({ type: "curve", curve: null })
     next.enter()
     this.camera.reset(next.orbit)
@@ -264,11 +262,11 @@ export class Engine {
       }
     } else this.fade = Math.min(1, this.fade + step * 2.2)
     if (!this.current) return
-    const goal = TINTS[this.palette]
+    const goal = tintOf(this.current, this.palette)
     for (let i = 0; i < 16; i++) this.tint[i] += (goal[i] - this.tint[i]) * Math.min(1, step * 5)
     const dt = this.playing ? step : 0
     this.time += dt
-    this.camera.inset = [(this.inset.right - this.inset.left) / this.size.width, -this.inset.bottom / this.size.height]
+    this.camera.inset = [this.inset.top / this.size.height, this.inset.bottom / this.size.height]
     this.camera.update(step, this.output.width / this.output.height, this.playing)
     const scene = this.scenes.get(this.current)!
     const frame = this.frame(dt)
@@ -281,7 +279,9 @@ export class Engine {
     gl.depthMask(true)
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
     this.labels = []
+    this.light.start(this.camera, this.tint, this.output, Math.max(0, Math.min(1, (this.pace.level.scale - 0.45) / 0.4)))
     scene.draw(frame)
+    this.light.finish(this.depth)
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.output.frame)
     gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT])
     if (this.labels.length || this.labelled) this.send({ type: "labels", labels: this.fade > 0.6 ? this.labels : [] })
