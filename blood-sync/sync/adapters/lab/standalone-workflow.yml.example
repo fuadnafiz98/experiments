@@ -1,0 +1,38 @@
+name: Blood reliability
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '43 2 * * *'
+permissions:
+  contents: read
+jobs:
+  reliability:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      RUNS: ${{ github.event_name == 'schedule' && '64' || '8' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check native worker and install locked dependencies
+        run: |
+          (cd sync/adapters && sha256sum -c lab/native.sha256 && chmod +x build/worker && npm ci)
+          (cd pixelroom && npm ci && npm run build)
+          echo "CHROMIUM=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - name: Run seeded suites twice and reduce failures
+        working-directory: sync/adapters
+        run: npm run test:ci
+      - name: Preserve seed and test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: blood-reliability-${{ github.run_id }}
+          path: |
+            sync/adapters/lab/run/
+            sync/adapters/failure-*.json
+            sync/adapters/minimal-*.json
+            sync/adapters/browser-failure-*.json

@@ -1,0 +1,3 @@
+{"adapter":"blood.mjs","mode":"socket","users":10000,"workers":1,
+ "roomSize":100,"connectPerSecond":450,"parallel":256,
+ "phases":[{"name":"chat","rounds":1,"roundMs":60000}]}

@@ -1,0 +1,2 @@
+{"adapter":"http.mjs","mode":"http","users":1000,"workers":2,
+ "phases":[{"name":"update","rounds":2,"roundMs":1000}]}

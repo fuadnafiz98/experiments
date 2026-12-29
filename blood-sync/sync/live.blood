@@ -1,0 +1,82 @@
+namespace sync
+@derive(Copy)
+pub struct BadCapacity {}
+
+priv struct Slot {
+    priv tick: u64,
+    priv data: Vec<u8>,
+}
+
+/// Per subscriber and session. Slots are stable entity IDs. Ticks start at 1.
+pub struct Live {
+    priv slots: Vec<Slot>,
+    priv start: u64,
+}
+
+pub fn Live.new(count: u64) -> Live fails { BadCapacity } {
+    if count == 0 || count > 4096 {
+        fail BadCapacity {}
+    }
+    let slots: Vec<Slot> = []
+    for _ in 0..count {
+        slots.push(Slot { tick: 0, data: [] })
+    }
+    Live { slots: move slots, start: 0 }
+}
+
+/// Each sample must be independently usable, even if the previous packet was lost.
+pub fn Live.offer(mut q: Live, id: u64, tick: u64, data: [u8]) -> bool {
+    if id >= q.slots.len() || data.len() == 0 || data.len() > 1024 {
+        return false
+    }
+    if tick <= q.slots[id].tick {
+        return false
+    }
+    q.slots[id].tick = tick
+    q.slots[id].data.clear()
+    for b in data {
+        q.slots[id].data.push(b)
+    }
+    true
+}
+
+/// Drains complete records in rotating order. LE u16 id, u64 tick, u16 size, bytes.
+pub fn Live.drain(mut q: Live, budget: u64) -> Vec<u8> {
+    let packet = std.bytes.Bytes.new()
+    let count = q.slots.len()
+    let start = q.start
+    for offset in 0..count {
+        let id = (start + offset) % count
+        let size = q.slots[id].data.len()
+        if size == 0 {
+            continue
+        }
+        if size + 12 > budget - packet.len() {
+            q.start = id
+            break
+        }
+        packet.push_u16_le(id.to_u16())
+        packet.push_u64_le(q.slots[id].tick)
+        packet.push_u16_le(size.to_u16())
+        packet.push_bytes(q.slots[id].data.view_of())
+        q.slots[id].data.clear()
+        q.start = (id + 1) % count
+    }
+    std.bytes.Bytes.into_vec(move packet)
+}
+
+test "coalesce, rotate, and reject reordered samples even after delivery" {
+    let q = Live.new(2)?
+    assert q.offer(0, 1, "a")
+    assert q.offer(0, 3, "b")
+    assert !q.offer(0, 2, "c")
+    assert q.offer(1, 1, "z")
+    assert q.drain(12).is_empty()
+    let first = q.drain(13)
+    assert first.len() == 13 && first[12] == 98
+    assert !q.offer(0, 3, "d")
+    assert q.offer(0, 4, "e")
+    assert q.drain(13)[12] == 122
+    assert q.drain(13)[12] == 101
+    assert q.drain(13).is_empty()
+}

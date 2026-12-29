@@ -1,0 +1,342 @@
+namespace sync
+
+
+@derive(Copy)
+pub enum Error {
+    InvalidRoom
+    InvalidRequest
+    InvalidPath
+    UnsafeSQLite(i32)
+    InvalidDurability
+    WrongGeneration
+    InvalidBatch
+    InvalidBudget
+    Conflict
+    StaleHead(u64)
+    CursorAhead(u64)
+    BudgetTooSmall(u64)
+    SequenceExhausted
+    InvalidPage
+    Storage(i32)
+}
+
+pub const MAX_DELTA_BYTES: u64 = 65536
+pub const MAX_BATCH_BYTES: u64 = 1048576
+pub const MAX_BATCH_DELTAS: u64 = 256
+pub const PAGE_RECORD_LIMIT: u64 = 4096
+pub const MAX_PAGE_BYTES: u64 = 1048576
+
+priv const SQLITE_CORRUPT: i32 = 11
+
+/// An owned connection. Use a distinct connection for each concurrent worker.
+pub linear struct Store {
+    priv db: std.ffi.MutPtr<()>
+}
+
+@derive(Copy)
+pub struct Receipt {
+    pub first: u64
+    pub last: u64
+    pub replayed: bool
+}
+
+pub struct Page {
+    pub head: u64
+    pub next: u64
+    pub more: bool
+    pub wire: Vec<u8>
+}
+
+/// Bootstrap a new store or migrate an existing v1 log, explicitly.
+pub fn Store.open(path: str) -> Store needs { Sql } fails { Error } {
+    connect(path, .None)?
+}
+
+/// A serving process must never silently create an empty replacement store.
+pub fn Store.open_bound(path: str, expected: [u8]) -> Store needs { Sql } fails { Error } {
+    if path == ":memory:" || expected.len != 16 { fail Error.WrongGeneration }
+    let generation = std.bytes.Bytes.with_capacity(16)
+    generation.push_bytes(expected)
+    connect(path, .Some(std.bytes.Bytes.into_vec(move generation)))?
+}
+
+priv fn wal_fixed(v: i32) -> bool {
+    v >= 3051003 || (v >= 3050007 && v < 3051000) || (v >= 3044006 && v < 3045000)
+}
+
+priv fn verify_settings(db: std.ffi.MutPtr<()>, memory: bool) needs { Sql } fails { Error } {
+    let q = statement(db, 5, c"SELECT journal_mode = 'wal', journal_mode = 'memory', synchronous FROM pragma_journal_mode, pragma_synchronous")?
+    defer Sql.reset(q)
+    let column: i32 = if memory { 1 } else { 0 }
+    if !has_row(q)? || Sql.read_int(q, column) != 1 || Sql.read_int(q, 2) != 2 {
+        fail Error.InvalidDurability
+    }
+}
+
+priv fn read_generation(db: std.ffi.MutPtr<()>) -> Vec<u8> needs { Sql } fails { Error } {
+    let q = statement(db, 6, c"SELECT generation FROM sync_meta WHERE id=1 AND schema_version=1 AND typeof(generation)='blob' AND (SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('sync_request','sync_delta'))=2")?
+    defer Sql.reset(q)
+    if !has_row(q)? || Sql.blob_len(q, 0) != 16 { fail Error.WrongGeneration }
+    let bytes = Vec.filled(16, 0u8)
+    let data = bytes.items.slice_mut(0, 16)
+    checked(Sql.copy_blob(q, 0, mut data))?
+    bytes
+}
+
+pub fn Store.generation(store: Store) -> Vec<u8> needs { Sql } fails { Error } {
+    read_generation(store.db)?
+}
+
+priv fn connect(path: str, expected: Option<Vec<u8>>) -> Store needs { Sql } fails { Error } {
+    if path.is_empty() { fail Error.InvalidPath }
+    let memory = path == ":memory:"
+    let version = Sql.version()
+    if !memory && !wal_fixed(version) { fail Error.UnsafeSQLite(version) }
+    provide { std.mem.Arena } {
+        let cpath = std.ffi.CStr.from_str(path) catch { std.Malformed { .. } => fail Error.InvalidPath }
+        let code: i32 = 0
+        let create: i32 = if expected.is_none() { 1 } else { 0 }
+        let result = Sql.open(cpath, create, mut code)
+        checked(code)?
+        let .Some(db) = result else { fail Error.Storage(21) }
+        errdefer Sql.close(db)
+        if expected is .Some(wanted) {
+            if read_generation(db)? != wanted { fail Error.WrongGeneration }
+        }
+        checked(Sql.exec(db, c"PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;"))?
+        verify_settings(db, memory)?
+        if expected.is_some() { return Store { db } }
+        checked(Sql.exec(db, c"BEGIN IMMEDIATE;
+CREATE TABLE IF NOT EXISTS sync_meta (
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    schema_version INTEGER NOT NULL CHECK(schema_version=1),
+    generation BLOB NOT NULL CHECK(length(generation)=16)
+);
+INSERT OR IGNORE INTO sync_meta VALUES(1,1,randomblob(16));
+CREATE TABLE IF NOT EXISTS sync_delta (
+    room BLOB NOT NULL,
+    seq INTEGER NOT NULL CHECK (seq > 0),
+    delta BLOB NOT NULL,
+    PRIMARY KEY (room, seq)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS sync_request (
+    room BLOB NOT NULL,
+    request BLOB NOT NULL,
+    first INTEGER NOT NULL CHECK (first > 0),
+    last INTEGER NOT NULL CHECK (last >= first),
+    PRIMARY KEY (room, request)
+) WITHOUT ROWID;
+COMMIT;"))?
+        let _ = read_generation(db)?
+        Store { db }
+    }
+}
+
+pub fn Store.close(move store: Store) needs { Sql } {
+    let Store { db } = move store
+    Sql.close(db)
+}
+
+priv fn check_room(room: [u8]) fails { Error } {
+    if room.len == 0 || room.len > 128 { fail Error.InvalidRoom }
+}
+
+priv fn check_batch(deltas: [Vec<u8>]) fails { Error } {
+    if deltas.len == 0 || deltas.len > MAX_BATCH_DELTAS { fail Error.InvalidBatch }
+    let bytes: u64 = 0
+    for delta in deltas {
+        if delta.len() > MAX_DELTA_BYTES { fail Error.InvalidBatch }
+        bytes += delta.len()
+    }
+    if bytes > MAX_BATCH_BYTES { fail Error.InvalidBatch }
+}
+
+priv fn current_head(db: std.ffi.MutPtr<()>, room: [u8]) -> u64 needs { Sql } fails { Error } {
+    let query = statement(db, 0, c"SELECT seq FROM sync_delta WHERE room = ?1 ORDER BY seq DESC LIMIT 1")?
+    defer Sql.reset(query)
+    checked(Sql.bind_bytes(query, 1, room))?
+    if has_row(query)? { Sql.read_int(query, 0).to_u64() } else { 0 }
+}
+
+priv fn prior_receipt(db: std.ffi.MutPtr<()>, room: [u8], request: [u8]) -> Option<Receipt> needs { Sql } fails { Error } {
+    let query = statement(db, 1, c"SELECT first, last FROM sync_request WHERE room = ?1 AND request = ?2")?
+    defer Sql.reset(query)
+    checked(Sql.bind_bytes(query, 1, room))?
+    checked(Sql.bind_bytes(query, 2, request))?
+    if has_row(query)? {
+        .Some(Receipt {
+            first: Sql.read_int(query, 0).to_u64(),
+            last: Sql.read_int(query, 1).to_u64(),
+            replayed: true,
+        })
+    } else {
+        .None
+    }
+}
+
+priv fn delta_range(db: std.ffi.MutPtr<()>, room: [u8], after: u64, head: u64) -> std.ffi.MutPtr<()> needs { Sql } fails { Error } {
+    let query = statement(db, 2, c"SELECT seq, delta FROM sync_delta WHERE room = ?1 AND seq > ?2 AND seq <= ?3 ORDER BY seq")?
+    errdefer Sql.reset(query)
+    checked(Sql.bind_bytes(query, 1, room))?
+    checked(Sql.bind_int(query, 2, after.to_i64()))?
+    checked(Sql.bind_int(query, 3, head.to_i64()))?
+    query
+}
+
+priv fn verify_replay(db: std.ffi.MutPtr<()>, room: [u8], receipt: Receipt, deltas: [Vec<u8>]) needs { Sql } fails { Error } {
+    if receipt.first == 0 || receipt.last < receipt.first { fail Error.Storage(SQLITE_CORRUPT) }
+    if receipt.last - receipt.first + 1 != deltas.len { fail Error.Conflict }
+    let query = delta_range(db, room, receipt.first - 1, receipt.last)?
+    defer Sql.reset(query)
+    for delta in deltas {
+        if !has_row(query)? { fail Error.Storage(SQLITE_CORRUPT) }
+        let equal = Sql.blob_equals(query, 1, delta)
+        if equal < 0 { fail Error.Storage(-equal) }
+        if equal == 0 { fail Error.Conflict }
+    }
+}
+
+priv fn append_deltas(db: std.ffi.MutPtr<()>, room: [u8], head: u64, deltas: [Vec<u8>]) needs { Sql } fails { Error } {
+    let insert = statement(db, 3, c"INSERT INTO sync_delta (room, seq, delta) VALUES (?1, ?2, ?3)")?
+    defer Sql.reset(insert)
+    let seq = head
+    for delta in deltas {
+        seq += 1
+        checked(Sql.bind_bytes(insert, 1, room))?
+        checked(Sql.bind_int(insert, 2, seq.to_i64()))?
+        checked(Sql.bind_bytes(insert, 3, delta))?
+        write_row(insert)?
+        Sql.reset(insert)
+    }
+}
+
+priv fn save_receipt(db: std.ffi.MutPtr<()>, room: [u8], request: [u8], receipt: Receipt) needs { Sql } fails { Error } {
+    let insert = statement(db, 4, c"INSERT INTO sync_request (room, request, first, last) VALUES (?1, ?2, ?3, ?4)")?
+    defer Sql.reset(insert)
+    checked(Sql.bind_bytes(insert, 1, room))?
+    checked(Sql.bind_bytes(insert, 2, request))?
+    checked(Sql.bind_int(insert, 3, receipt.first.to_i64()))?
+    checked(Sql.bind_int(insert, 4, receipt.last.to_i64()))?
+    write_row(insert)?
+}
+
+/// Appends a batch atomically. An exact replay returns its original sequence range.
+pub fn Store.push(mut store: Store, room: [u8], request_id: [u8], expected_head: Option<u64>, deltas: [Vec<u8>]) -> Receipt needs { Sql } fails { Error } {
+    check_room(room)?
+    if request_id.len == 0 || request_id.len > 128 { fail Error.InvalidRequest }
+    check_batch(deltas)?
+    let db = store.db
+    checked(Sql.exec(db, c"BEGIN IMMEDIATE"))?
+    errdefer { let _ = Sql.exec(db, c"ROLLBACK") }
+    let receipt = append_request(db, room, request_id, expected_head, deltas)?
+    checked(Sql.exec(db, c"COMMIT"))?
+    receipt
+}
+
+/// Commit independent single-delta requests together. Every key keeps its
+/// own receipt. A conflict aborts the whole group, including earlier entries.
+pub fn Store.push_group(mut store: Store, room: [u8], keys: [Vec<u8>], deltas: [Vec<u8>]) -> Vec<Receipt> needs { Sql } fails { Error } {
+    check_room(room)?
+    check_batch(deltas)?
+    if keys.len != deltas.len { fail Error.InvalidBatch }
+    for key in keys {
+        if key.is_empty() || key.len() > 128 { fail Error.InvalidRequest }
+    }
+    let db = store.db
+    let receipts: Vec<Receipt> = []
+    checked(Sql.exec(db, c"BEGIN IMMEDIATE"))?
+    errdefer { let _ = Sql.exec(db, c"ROLLBACK") }
+    for i in 0..keys.len {
+        receipts.push(append_request(db, room, keys[i], .None, deltas[i..i+1])?)
+    }
+    checked(Sql.exec(db, c"COMMIT"))?
+    receipts
+}
+
+/// Share one durable commit across rooms owned by the same SQLite shard.
+/// Every entry keeps its room-local sequence and independent replay key.
+pub fn Store.push_rooms(mut store: Store, rooms: [Vec<u8>], keys: [Vec<u8>], deltas: [Vec<u8>]) -> Vec<Receipt> needs { Sql } fails { Error } {
+    check_batch(deltas)?
+    if keys.len != deltas.len || rooms.len != keys.len { fail Error.InvalidBatch }
+    for i in 0..keys.len {
+        check_room(rooms[i])?
+        if keys[i].is_empty() || keys[i].len() > 128 { fail Error.InvalidRequest }
+    }
+    let db = store.db
+    let receipts: Vec<Receipt> = []
+    checked(Sql.exec(db, c"BEGIN IMMEDIATE"))?
+    errdefer { let _ = Sql.exec(db, c"ROLLBACK") }
+    for i in 0..keys.len {
+        receipts.push(append_request(db, rooms[i], keys[i], .None, deltas[i..i+1])?)
+    }
+    checked(Sql.exec(db, c"COMMIT"))?
+    receipts
+}
+
+priv fn append_request(db: std.ffi.MutPtr<()>, room: [u8], request_id: [u8], expected_head: Option<u64>, deltas: [Vec<u8>]) -> Receipt needs { Sql } fails { Error } {
+    if prior_receipt(db, room, request_id)? is .Some(prior) {
+        verify_replay(db, room, prior, deltas)?
+        prior
+    } else {
+        let head = current_head(db, room)?
+        if expected_head is .Some(expected) {
+            if head != expected { fail Error.StaleHead(head) }
+        }
+        if deltas.len > std.i64.MAX.to_u64() - head { fail Error.SequenceExhausted }
+        let saved = Receipt { first: head + 1, last: head + deltas.len, replayed: false }
+        append_deltas(db, room, head, deltas)?
+        save_receipt(db, room, request_id, saved)?
+        saved
+    }
+}
+
+priv fn pack_page(db: std.ffi.MutPtr<()>, room: [u8], after: u64, head: u64, budget: u64) -> Page needs { Sql } fails { Error } {
+    let header = 1 + varint_size(head)
+    if after == head && header > budget { fail Error.BudgetTooSmall(header) }
+    let bytes = std.bytes.Bytes.with_capacity(std.num.min(budget, 4096u64))
+    let next = after
+    bytes.push_byte(1)
+    put_varint(mut bytes, head)
+    if after < head {
+        let query = delta_range(db, room, after, head)?
+        defer Sql.reset(query)
+        let scratch: Vec<u8> = []
+        while has_row(query)? {
+            if next - after == PAGE_RECORD_LIMIT {
+                return Page { head, next, more: true, wire: std.bytes.Bytes.into_vec(move bytes) }
+            }
+            let seq = Sql.read_int(query, 0).to_u64()
+            let size = Sql.blob_len(query, 1).to_u64()
+            if seq != next + 1 || size > MAX_DELTA_BYTES { fail Error.Storage(SQLITE_CORRUPT) }
+            let required = bytes.len() + varint_size(size) + size
+            if required > budget {
+                if next == after { fail Error.BudgetTooSmall(required) }
+                return Page { head, next, more: true, wire: std.bytes.Bytes.into_vec(move bytes) }
+            }
+            put_varint(mut bytes, size)
+            if size > 0 {
+                if scratch.len() < size { scratch = Vec.filled(size, 0u8) }
+                let data = scratch.items.slice_mut(0, size)
+                checked(Sql.copy_blob(query, 1, mut data))?
+                bytes.push_bytes(data)
+            }
+            next = seq
+        }
+        if next != head { fail Error.Storage(SQLITE_CORRUPT) }
+    }
+    Page { head, next, more: false, wire: std.bytes.Bytes.into_vec(move bytes) }
+}
+
+/// Reads a bounded page starting just after the caller's last applied sequence.
+pub fn Store.pull(mut store: Store, room: [u8], after: u64, budget: u64) -> Page needs { Sql } fails { Error } {
+    check_room(room)?
+    if budget > MAX_PAGE_BYTES { fail Error.InvalidBudget }
+    let db = store.db
+    checked(Sql.exec(db, c"BEGIN"))?
+    errdefer { let _ = Sql.exec(db, c"ROLLBACK") }
+    let head = current_head(db, room)?
+    if after > head { fail Error.CursorAhead(head) }
+    let page = pack_page(db, room, after, head, budget)?
+    checked(Sql.exec(db, c"COMMIT"))?
+    page
+}

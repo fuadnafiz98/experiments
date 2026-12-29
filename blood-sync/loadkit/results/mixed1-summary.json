@@ -1,0 +1,124 @@
+{
+  "passed": true,
+  "run": "mixed1",
+  "start": 1798336302413,
+  "hash": "acf0a6ba905a391c52cf0b266f44e4ae8f85f164a9bec7b0d669bbd245885600",
+  "workers": 4,
+  "users": 1000000,
+  "verifiedUsers": 1000000,
+  "openedWebSockets": 64,
+  "unexpectedCloses": 0,
+  "unexpectedReplies": 0,
+  "elapsedMs": 30002,
+  "workerCpuMs": 16639,
+  "sumWorkerPeakMiB": 334.39,
+  "bytesSent": 63362308,
+  "bytesReceived": 60563036,
+  "errors": 0,
+  "phases": [
+    {
+      "name": "chat",
+      "planned": 1000000,
+      "attempted": 1000000,
+      "verified": 1000000,
+      "invalid": 0,
+      "timeouts": 0,
+      "transportErrors": 0,
+      "skipped": 0,
+      "requests": 10000,
+      "latencyMs": [
+        1,
+        8,
+        29
+      ],
+      "scheduledMs": [
+        1,
+        9,
+        40
+      ],
+      "lagMs": [
+        0,
+        1,
+        6
+      ]
+    },
+    {
+      "name": "document",
+      "planned": 2000000,
+      "attempted": 2000000,
+      "verified": 2000000,
+      "invalid": 0,
+      "timeouts": 0,
+      "transportErrors": 0,
+      "skipped": 0,
+      "requests": 20000,
+      "latencyMs": [
+        1,
+        4,
+        58
+      ],
+      "scheduledMs": [
+        1,
+        5,
+        58
+      ],
+      "lagMs": [
+        0,
+        1,
+        3
+      ]
+    },
+    {
+      "name": "game",
+      "planned": 2000000,
+      "attempted": 2000000,
+      "verified": 2000000,
+      "invalid": 0,
+      "timeouts": 0,
+      "transportErrors": 0,
+      "skipped": 0,
+      "requests": 20000,
+      "latencyMs": [
+        1,
+        2,
+        6
+      ],
+      "scheduledMs": [
+        1,
+        2,
+        7
+      ],
+      "lagMs": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "name": "cursor",
+      "planned": 1000000,
+      "attempted": 1000000,
+      "verified": 1000000,
+      "invalid": 0,
+      "timeouts": 0,
+      "transportErrors": 0,
+      "skipped": 0,
+      "requests": 10000,
+      "latencyMs": [
+        1,
+        2,
+        3
+      ],
+      "scheduledMs": [
+        1,
+        2,
+        3
+      ],
+      "lagMs": [
+        0,
+        1,
+        1
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+[Unit]
+Description=Protected Blood SQLite backup and restore drill for %i
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=blood-sync
+UMask=0077
+ExecStart=/opt/blood-sync/venv/bin/python /opt/blood-sync/sync/tools/vault.py /etc/blood-sync/vault-%i.json
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/blood-sync
+TimeoutStartSec=1800

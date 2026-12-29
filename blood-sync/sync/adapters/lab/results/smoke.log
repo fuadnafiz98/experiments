@@ -1,0 +1,9 @@
+
+> test:reliability
+> bash lab/check.sh
+
+{"seed":79,"rounds":1000,"counts":{"invalidReceipts":6,"invalidRejected":4024,"spatialQueries":1000,"codecs":1000,"bitflip_applied":595,"motion":1000,"bitflip_resync":239,"bitflip_rejected":158,"bitflip_stale":8,"validPagesAfterRejection":1000}}
+{"first":1,"runs":8,"edits":768,"partials":369,"duplicates":1131,"restores":48,"merges":8,"digest":"48e1025050096667728155d6e27059eacee39f93709373522c85c98f54fb97f2"}
+{"rounds":3,"seed":175,"groups":96,"acknowledgedBeforeCrash":76,"indeterminate":468,"alreadyDurable":10,"insertedOnRetry":458,"finalEntries":544}
+Verified the same trace and log digests on independent runs
+{"first":1,"runs":4,"totals":{"actors6":2,"enqueued":220,"commits":220,"busy":19,"clientRestarts":82,"prefixAndOutboxChecks":437,"badReceipt":13,"replayed":59,"timeout":23,"partitions":22,"lostReceipt":23,"storeReopens":4,"conflictRollbacks":14,"seeds":4,"events":1644,"actors5":2,"lostPage":3,"diskAborts":1},"digests":["f063d332f061849919daa0a64c813b7df14418e0576560c6b0ccae497e2ce74f","a8f5bacb757cfc567f9d3b8196ab80166ab376322c9745af69d471dc10b7d996","c0034de6323ea2021980bb10644d2f549b5e9efc4936ba1d2b2fbbb21944e074","9e7dafe2b81427e93bde50841920f0f258636faa166caad26a5a555e3c9eeb85"]}

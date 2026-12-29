@@ -1,0 +1,1 @@
+{"pairs":true,"committed":1000,"connections":100,"readerConnections":9900,"deliveries":100000,"scheduledMs":[115.31,205.29,225.92],"writerMs":[24.68,47.88,54.65],"maxLateMs":5.886968,"edgePeakKiB":280704,"nodePeakKiB":92296}

@@ -1,0 +1,72 @@
+{
+  "passed": true,
+  "run": "socket1",
+  "start": 1798336900829,
+  "hash": "ccc88130ad7afa8f6f5cd084bebc789fe3cf7c9c991a5287ea6c5e2e4cc84c11",
+  "workers": 2,
+  "users": 1000,
+  "verifiedUsers": 1000,
+  "openedWebSockets": 1000,
+  "unexpectedCloses": 0,
+  "unexpectedReplies": 0,
+  "elapsedMs": 4500,
+  "workerCpuMs": 2196,
+  "sumWorkerPeakMiB": 130.86,
+  "bytesSent": 847372,
+  "bytesReceived": 465152,
+  "errors": 0,
+  "phases": [
+    {
+      "name": "game",
+      "planned": 5000,
+      "attempted": 5000,
+      "verified": 5000,
+      "invalid": 0,
+      "timeouts": 0,
+      "transportErrors": 0,
+      "skipped": 0,
+      "requests": 5000,
+      "latencyMs": [
+        1,
+        2,
+        4
+      ],
+      "scheduledMs": [
+        1,
+        2,
+        5
+      ],
+      "lagMs": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "name": "cursor",
+      "planned": 4000,
+      "attempted": 4000,
+      "verified": 4000,
+      "invalid": 0,
+      "timeouts": 0,
+      "transportErrors": 0,
+      "skipped": 0,
+      "requests": 4000,
+      "latencyMs": [
+        1,
+        2,
+        4
+      ],
+      "scheduledMs": [
+        1,
+        2,
+        4
+      ],
+      "lagMs": [
+        0,
+        1,
+        2
+      ]
+    }
+  ]
+}

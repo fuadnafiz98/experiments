@@ -1,0 +1,10 @@
+[Unit]
+Description=Hourly verified Blood SQLite backup for %i
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

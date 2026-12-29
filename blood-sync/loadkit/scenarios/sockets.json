@@ -1,0 +1,2 @@
+{"adapter":"mixed.mjs","mode":"socket","users":1000,"workers":2,"parallel":100,"connectPerSecond":250,
+"phases":[{"name":"game","rounds":5,"roundMs":500},{"name":"cursor","rounds":4,"roundMs":500}]}

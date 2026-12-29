@@ -1,0 +1,1 @@
+{"reuse":true,"readerP95":[211.03,204.48,186.63,168.13,192.44,200.88,163.78,158.64,189.98,106.61],"pairs":true,"committed":1000,"connections":100,"readerConnections":9900,"deliveries":100000,"scheduledMs":[95.48,191.31,210.28],"writerMs":[22.87,40.37,42.43],"maxLateMs":5.882029,"edgePeakKiB":278912,"nodePeakKiB":90912}

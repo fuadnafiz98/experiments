@@ -1,0 +1,21 @@
+
+> test
+> node test.mjs
+
+✔ visibility across cell boundaries, motion and departure (17.345358ms)
+✔ bandwidth cap, backpressure, gradual recovery and clock (0.625064ms)
+✔ 10k viewers share encoded bytes, drop a delta, replace membership and recover (3.582277ms)
+✔ predict then replay only unacknowledged movement (0.575972ms)
+✔ compression framing, bounded decompression and malformed data (2.50843ms)
+blood failure: sync.Error
+✔ parallel shards, stable routing, replay, conflict rollback, pages and stale generations (71.287204ms)
+✔ concurrent Yjs edits to the same selection converge across two SQLite shards (50.54529ms)
+✔ shared SQLite commit keeps independent room heads and rolls back all keys on conflict (31.652148ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 185.962216
