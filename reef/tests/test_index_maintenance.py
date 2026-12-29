@@ -12,7 +12,7 @@ import subprocess
 import sys
 import threading
 import time
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -131,7 +131,10 @@ def test_startup_backfill_resumes_an_interrupted_drain(tmp_path, monkeypatch, sm
 
 
 def peak_wal_size_under_overlapping_readers(path, writes):
-    """Write while three reader threads keep overlapping snapshots open; return the peak WAL size."""
+    """Write while three reader threads keep overlapping snapshots open; return the peak WAL size.
+
+    SQLite removes the file when the last connection closes, as can happen when no reader gets a turn.
+    """
     store = Store(path)
     stop = threading.Event()
 
@@ -150,7 +153,8 @@ def peak_wal_size_under_overlapping_readers(path, writes):
         for batch in range(writes):
             rows = [{"id": batch * 20 + i, "text": "x" * 500} for i in range(20)]
             write(store, "main", {"upsert_rows": rows})
-            peak = max(peak, os.path.getsize(f"{path}-wal"))
+            with suppress(FileNotFoundError):
+                peak = max(peak, os.path.getsize(f"{path}-wal"))
     finally:
         stop.set()
         for reader in readers:
