@@ -113,3 +113,15 @@ pub fn pack(a: simd<f32, 4>, b: simd<f32, 4>) -> simd<u32, 4> {
 pub fn held(v: simd<f32, 4>, low: f32, high: f32) -> simd<f32, 4> {
     std.simd.f32x4.min(std.simd.f32x4.max(v, splat(low)), splat(high))
 }
+
+/// `e` to the power of every lane, for `-80..80`, within about 4 parts in 100,000.
+@inline(always)
+@overflow(wrap)
+pub fn exp4(v: simd<f32, 4>) -> simd<f32, 4> {
+    let magic = splat(12582912.0)
+    let k = v * splat(1.442_695)
+    let t = k + magic
+    let f = k - (t - magic)
+    let p = splat(1.0) + f * (splat(0.693_147_2) + f * (splat(0.240_226_5) + f * (splat(0.055_504_1) + f * splat(0.009_618_1))))
+    from_bits(bits(p) + (bits(t) << std.simd.u32x4.splat(23)))
+}

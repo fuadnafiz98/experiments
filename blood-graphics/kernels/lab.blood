@@ -1,10 +1,13 @@
 /// Mechanical tests on a metal specimen made of points joined by bonds. Bonds stretch like springs,
-/// keep a new length once they yield, and break when they have stretched too far. One unit is the
-/// distance between neighbouring points, and speeds are in units per step.
+/// keep a new length once they yield, and break when they have stretched too far. Yielding keeps the
+/// volume, as it does in metal: when the bonds of a point grow on average, all of them give that
+/// average back, so a pulled bar gets thinner and a crushed one wider. One unit is the distance
+/// between neighbouring points, and speeds are in units per step.
 ///
-/// `state` holds eight values per point: position, stress, spare, wear, flash, and grip (0 free,
-/// 1 lower grip, 2 upper grip). `bonds` holds the rest length, the wear and the relative
-/// strength of every bond, which joins nearest or second-nearest neighbours.
+/// `state` holds eight values per point: position, stress, sum of yielding, wear, flash, and grip (0 free,
+/// 1 lower grip, 2 upper grip). `bonds` holds the rest length, the wear, the relative
+/// strength and the first length of every bond, which joins nearest or second-nearest neighbours.
+/// A bond stands for a rod of constant volume, so it carries more force as it gets shorter.
 namespace graphics.lab
 
 const STRIDE: u64 = 8
@@ -40,7 +43,8 @@ priv fn shape(kind: u32, x: f32, y: f32, z: f32) -> f32 {
     0.0
 }
 
-/// Fills the arrays with a face-centred cubic specimen. Writes the number of points and bonds.
+/// Fills the arrays with a face-centred cubic specimen. The middle of a bar for the pull test is a
+/// little weaker, as in a test piece that is turned slightly thinner there. Writes the number of points and bonds.
 @overflow(wrap)
 pub fn build(kind: u32, mut state: [f32], mut speed: [f32], mut pairs: [u32], mut bonds: [f32], mut counts: [u32]) {
     let count: u64 = 0
@@ -81,9 +85,11 @@ pub fn build(kind: u32, mut state: [f32], mut speed: [f32], mut pairs: [u32], mu
             let square = dx * dx + dy * dy + dz * dz
             if square < 2.1 && made < pairs.len() {
                 pairs[made] = a.to_u32() | (b.to_u32() << 16)
-                bonds[made * 3] = square.sqrt()
-                bonds[made * 3 + 1] = 0.0
-                bonds[made * 3 + 2] = 0.92 + 0.16 * graphics.hash01(made.to_u32())
+                bonds[made * 4] = square.sqrt()
+                bonds[made * 4 + 1] = 0.0
+                let middle = if kind == 0 { 0.94 + 0.06 * std.f32.min((state[a * STRIDE + 1] / 7.0).abs(), 1.0) } else { 1.0 }
+                bonds[made * 4 + 2] = (0.92 + 0.16 * graphics.hash01(made.to_u32())) * middle
+                bonds[made * 4 + 3] = square.sqrt()
                 made += 1
             }
             b += 1
@@ -122,8 +128,8 @@ pub fn step(mut state: [f32], mut speed: [f32], mut force: [f32], pairs: [u32], 
             let dy = state[b + 1] - state[a + 1]
             let dz = state[b + 2] - state[a + 2]
             let size = (dx * dx + dy * dy + dz * dz + 0.000_001).sqrt()
-            let rest = bonds[n * 3]
-            let wear = bonds[n * 3 + 1]
+            let rest = bonds[n * 4]
+            let wear = bonds[n * 4 + 1]
             if wear >= BROKEN {
                 broken += 1
                 if size < 0.94 {
@@ -137,17 +143,22 @@ pub fn step(mut state: [f32], mut speed: [f32], mut force: [f32], pairs: [u32], 
                 }
             } else {
                 let stretch = size - rest
-                let part = bonds[n * 3 + 2]
-                let hold = limit * part * (1.0 + harden * wear / (wear + 0.12))
+                let part = bonds[n * 4 + 2]
+                let wide = std.f32.min(bonds[n * 4 + 3] / rest, 1.7)
+                let hold = limit * part * (1.0 + harden * wear / (wear + 0.12)) / wide
                 let pulled = stretch
+                rest *= 1.0 - (speed[i * 4 + 3] + speed[j * 4 + 3]) * 0.5
                 if stretch.abs() > hold {
                     pulled = if stretch > 0.0 { hold } else { 0.0 - hold }
                     let flow = stretch - pulled
-                    bonds[n * 3] = std.f32.min(std.f32.max(rest + flow, 0.55), 2.2)
-                    bonds[n * 3 + 1] = wear + flow.abs()
+                    rest += flow
+                    state[a + 4] += flow / rest
+                    state[b + 4] += flow / rest
+                    bonds[n * 4 + 1] = wear + flow.abs()
                 }
+                bonds[n * 4] = std.f32.min(std.f32.max(rest, 0.4), 3.0)
                 if stretch > 0.0 && (wear > most * part || stretch > snap * part) {
-                    bonds[n * 3 + 1] = BROKEN
+                    bonds[n * 4 + 1] = BROKEN
                     state[a + 6] = 1.0
                     state[b + 6] = 1.0
                 }
@@ -155,14 +166,14 @@ pub fn step(mut state: [f32], mut speed: [f32], mut force: [f32], pairs: [u32], 
                 let vy = speed[j * 4 + 1] - speed[i * 4 + 1]
                 let vz = speed[j * 4 + 2] - speed[i * 4 + 2]
                 let along = (vx * dx + vy * dy + vz * dz) / size
-                let pull = (stiff * pulled + damp * along) / size
+                let pull = (stiff * pulled * wide * wide + damp * along) / size
                 force[i * 4] += dx * pull
                 force[i * 4 + 1] += dy * pull
                 force[i * 4 + 2] += dz * pull
                 force[j * 4] -= dx * pull
                 force[j * 4 + 1] -= dy * pull
                 force[j * 4 + 2] -= dz * pull
-                let strain = pulled.abs()
+                let strain = pulled.abs() * wide
                 force[i * 4 + 3] += strain
                 force[j * 4 + 3] += strain
             }
@@ -196,6 +207,8 @@ pub fn step(mut state: [f32], mut speed: [f32], mut force: [f32], pairs: [u32], 
             }
             state[a + 3] += (force[i * 4 + 3] - state[a + 3]) * 0.03
             state[a + 6] *= 0.994
+            speed[i * 4 + 3] = std.f32.min(std.f32.max(state[a + 4] / 18.0, 0.0 - 0.02), 0.02)
+            state[a + 4] = 0.0
         }
     }
     out[2] = broken.to_f32()
@@ -254,7 +267,7 @@ priv fn wearing(mut state: [f32], mut force: [f32], pairs: [u32], bonds: [f32]) 
     let count = state.len() / STRIDE
     for i in 0..count { force[i * 4] = 0.0 }
     for n in 0..pairs.len() {
-        let wear = std.f32.min(bonds[n * 3 + 1], 1.0)
+        let wear = std.f32.min(bonds[n * 4 + 1], 1.0)
         force[(pairs[n] & 0xffff).to_u64() * 4] += wear
         force[(pairs[n] >> 16).to_u64() * 4] += wear
     }

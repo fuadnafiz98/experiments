@@ -27,6 +27,6 @@ void main() {
 
 export const HEATED = `
 vec3 heated(float celsius) {
-  float t = clamp((celsius - 220.0) / 380.0, 0.0, 1.0);
+  float t = clamp((celsius - 480.0) / 220.0, 0.0, 1.0);
   return vec3(1.5, 0.28 * t, 0.05 * t) * t * t;
 }`

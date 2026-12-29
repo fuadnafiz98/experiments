@@ -2,8 +2,9 @@ import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import { test } from "node:test"
 import { age, METALS, softening } from "../src/scenes/alloys.ts"
+import { bending } from "../src/scenes/modes.ts"
 import { ELEMENTS, pitch, speed } from "../src/scenes/elements.ts"
-import { BEND, FATIGUE, IMPACT, PULL, Rig, TESTS } from "../src/scenes/rig.ts"
+import { BEND, CRUSH, FATIGUE, IMPACT, PULL, Rig, TESTS } from "../src/scenes/rig.ts"
 
 const module = await WebAssembly.compile(await readFile(new URL("../src/engine/kernels.wasm", import.meta.url)))
 
@@ -38,6 +39,42 @@ for (const [i, metal] of METALS.slice(0, 6).entries())
     assert.ok(Math.abs(rig.peak / metal.peak - 1) < 0.15, `peak ${rig.peak.toFixed(0)} for ${metal.peak} MPa`)
     assert.ok(Math.abs(rig.reach / metal.stretch - 1) < 0.35, `stretch ${rig.reach.toFixed(1)} for ${metal.stretch}%`)
   })
+
+test("a pulled bar gets thinner as it gets longer and necks before it breaks", () => {
+  const rig = new Rig(machine())
+  rig.begin(PULL, 0)
+  const width = (low, high) => {
+    let [sum, count] = [0, 0]
+    for (let i = 0; i < rig.count; i++) {
+      const [x, y, z] = rig.points.subarray(i * 8, i * 8 + 3)
+      if (y > low && y < high) [sum, count] = [sum + x * x + z * z, count + 1]
+    }
+    return Math.sqrt((2 * sum) / count)
+  }
+  const first = width(-6, 6)
+  while (rig.reach < 12) rig.step(8, 20, null)
+  const share = (width(-6, 6) / first) ** 2
+  assert.ok(Math.abs(share - 1 / 1.12) < 0.05, `area ${share}`)
+  let thinnest = 9
+  while (!rig.failed) {
+    rig.step(8, 20, null)
+    if (!rig.failed) for (let y = -9; y <= 9; y += 3) thinnest = Math.min(thinnest, width(y - 1.5 + rig.travel / 2, y + 1.5 + rig.travel / 2))
+  }
+  assert.ok(thinnest < first * 0.85, `${thinnest} of ${first}`)
+})
+
+test("a crushed cylinder gets wider", () => {
+  const rig = new Rig(machine())
+  rig.begin(CRUSH, 0)
+  const width = () => {
+    let sum = 0
+    for (let i = 0; i < rig.count; i++) sum += rig.points[i * 8] ** 2 + rig.points[i * 8 + 2] ** 2
+    return sum / rig.count
+  }
+  const first = width()
+  while (rig.reach < 18) rig.step(8, 20, null)
+  assert.ok(width() / first > 1.1 && width() / first < 1.35, String(width() / first))
+})
 
 test("glass shatters almost without stretching", () => {
   const rig = run(PULL, 6)
@@ -81,7 +118,7 @@ test("needles hold a line until the push is high enough", () => {
     const [lines, spare, needles, passed] = [256, 256, 16, 4].map((count) => reserve(count))
     floats(lines).fill(-2)
     for (let i = 0; i < 4; i++) floats(needles).set([0, 32 + i * 64, 4, 0], i * 4)
-    for (let i = 0; i < 900; i++) call("slip_step", lines, spare, needles, passed, 256, stress, 2.4, 8.8, 1 / 60)
+    for (let i = 0; i < 900; i++) call("slip_step", lines, spare, needles, passed, 256, stress, 1.8, 8.8, 1 / 60)
     return Math.min(...floats(lines))
   }
   assert.ok(cross(0.6) < 0.1)
@@ -140,4 +177,25 @@ test("galaxies spin without flying apart", () => {
   for (let i = 0; i < 600; i++) call("galaxy_step", x, y, z, u, v, w, core, xy, zs, 1 / 60)
   const far = floats(x).reduce((most, value, i) => Math.max(most, Math.hypot(value, floats(z)[i])), 0)
   assert.ok(far > 0.7 && far < 1.4, String(far))
+})
+
+test("colliding galaxies keep their centre and merge", () => {
+  const { reserve, call, floats } = machine()
+  const core = reserve(32)
+  floats(core).set([-1.25, 0.12, -0.55, 1, 0.36, 0, 0.2, 0, 1.5, -0.12, 0.65, 0.82, -0.44, 0, -0.24, 0])
+  const middle = () => [0, 1, 2].map((k) => (floats(core)[k] + 0.82 * floats(core)[8 + k]) / 1.82)
+  const first = middle()
+  for (let i = 0; i < 1800; i++) call("galaxy_cores", core, 1 / 60)
+  assert.ok(Math.hypot(...middle().map((value, k) => value - first[k])) < 0.15, String(middle()))
+  assert.ok(Math.hypot(...[0, 1, 2].map((k) => floats(core)[k] - floats(core)[8 + k])) < 0.2)
+})
+
+test("a bar bends in shapes that suit its ends", () => {
+  for (const mode of [0, 1, 2]) {
+    assert.ok(Math.abs(Math.abs(bending(1, mode)) - bending(0, mode)) < 0.01, `mode ${mode}`)
+    let area = 0
+    for (let i = 0; i <= 200; i++) area += bending(i / 200, mode) / 200
+    assert.ok(Math.abs(area) < 0.01, `mode ${mode} moves the bar by ${area}`)
+  }
+  assert.ok(Math.abs(bending(0.2242, 0)) < 0.01)
 })

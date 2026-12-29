@@ -138,11 +138,11 @@ export class Galaxy implements Scene {
     const { settings, dt } = frame
     const { kernel, device } = this
     const { gl } = device
-    const step = (dt * settings.speed) / 100
+    const step = (dt * settings.speed * 0.6) / 100
     this.age += step
     this.left = Math.max(0, this.left - dt)
     kernel.floats(this.core)[27] = 1.6 * Math.min(1, (5 - this.left) * 3, this.left * 2)
-    if (this.age > 45) this.leave(frame)
+    if (this.age > 27) this.leave(frame)
     const count = this.count = Math.round(settings.stars * Math.max(0.35, frame.detail) * 256) * 4
     if (step > 0) kernel.call("galaxy_cores", this.core, step)
     const body = this.body.map((block) => ({ at: block.at, count }))
@@ -161,7 +161,7 @@ export class Galaxy implements Scene {
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE)
     const shared = { uMatrix: camera.matrix, uView: camera.view, uTint: frame.tint, uPixels: (0.5 * frame.height) / camera.tangent }
-    this.stars.use({ ...shared, uRatio: frame.ratio, uGain: 0.045 * Math.sqrt((128 * 1024) / this.count) })
+    this.stars.use({ ...shared, uRatio: frame.ratio, uGain: (0.045 - 0.03 * Math.min(1, Math.max(0, (this.age - 2) / 5))) * Math.sqrt((128 * 1024) / this.count) })
     gl.bindVertexArray(this.array)
     gl.drawArrays(gl.POINTS, 0, this.count)
     if (this.left > 0) {

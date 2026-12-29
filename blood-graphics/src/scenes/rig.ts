@@ -19,7 +19,7 @@ const CRUSH_AREA = Math.PI * 6.3 ** 2
 const GAUGE = 24
 
 /** Furthest movement in units (or radians for the twist) and movement in each step. One unit is one millimetre. */
-const TRAVEL = [11, 6.5, 13, 3.4, 3, 16, 1]
+const TRAVEL = [11, 3.8, 13, 3.4, 3, 16, 1]
 const PACE = [0.0016, 0.0016, 0.0028, 0.0008, 0.0014, 0.11, 0.0022]
 export const AXES = [
   ["Stress, MPa", "Stretch, %"], ["Stress, MPa", "Squeeze, %"], ["Load, kN", "Travel, mm"], ["Torque, N·m", "Angle, °"],
@@ -63,7 +63,7 @@ export class Rig {
     this.speed = machine.reserve(POINTS * 4)
     this.force = machine.reserve(POINTS * 4)
     this.pairs = machine.reserve(BONDS)
-    this.bonds = machine.reserve(BONDS * 3)
+    this.bonds = machine.reserve(BONDS * 4)
     this.counts = machine.reserve(2)
     this.toolbox = machine.reserve(TOOLS * 8)
     this.out = machine.reserve(8)
@@ -114,16 +114,17 @@ export class Rig {
     if (test === IMPACT) tools.set([1, 0, 9 - travel, 0, 2.2, 0, -speed, 0, 1, -13, -5.75, 0, 1.7, 0, 0, 0, 1, 13, -5.75, 0, 1.7, 0, 0, 0])
   }
 
+  /** Crushing gets extra hardening, because a regular crystal of points weakens as it flattens. */
   private obey(celsius: number) {
     const metal = METALS[this.metal]
     const glass = metal.snap === 0
     const soft = glass ? 1 : softening(celsius)
     const stiff = (FIRM * metal.stiffness) / 69
     const hold = ((YIELD * metal.yield) / 276) * soft * (69 / metal.stiffness)
-    const crushed = this.test === CRUSH || this.test === DENT ? 3 : this.test === BEND ? 1.8 : 1
+    const crushed = this.test === CRUSH || this.test === DENT ? 12 : this.test === BEND ? 1.8 : 1
     const long = glass ? 1 : 1 + 0.9 * (1 - soft)
     this.machine.floats(this.law).set([
-      stiff, glass ? hold * 4 : hold, metal.harden, metal.wear * long * crushed, glass ? hold * 2.2 : metal.snap * long * crushed, 0.06,
+      stiff, glass ? hold * 4 : hold, metal.harden + (this.test === CRUSH && !glass ? 1.2 : 0), metal.wear * long * crushed, glass ? hold * 2.2 : metal.snap * long * crushed, 0.06,
     ])
   }
 
@@ -154,7 +155,7 @@ export class Rig {
     const turn = test === TWIST ? move : 0
     const state = { at: this.state.at, count: this.count * 8 }
     machine.call(
-      "lab_step", state, this.speed, this.force, { at: this.pairs.at, count: this.made }, { at: this.bonds.at, count: this.made * 3 },
+      "lab_step", state, this.speed, this.force, { at: this.pairs.at, count: this.made }, { at: this.bonds.at, count: this.made * 4 },
       this.toolbox, this.out, this.law, lift, turn, test === IMPACT ? 0.00004 : 0, steps,
     )
     const out = machine.floats(this.out)
@@ -166,9 +167,9 @@ export class Rig {
     this.load += (raw - this.load) * (test === IMPACT ? 0.4 : test === CRUSH ? 0.05 : 0.14)
     this.peak = Math.max(this.peak, Math.abs(this.load))
     if (test === IMPACT) {
-      this.drop = Math.max(0.02, this.drop - (out[4] * steps) / 1500)
+      this.drop = Math.max(0, this.drop - (out[4] * steps) / 1500)
       this.energy = 1 - (this.drop / PACE[IMPACT]) ** 2
-      this.finished = this.travel >= TRAVEL[IMPACT]
+      this.finished = this.travel >= TRAVEL[IMPACT] || this.drop < 0.002
       this.failed = this.broken > 400
       return
     }

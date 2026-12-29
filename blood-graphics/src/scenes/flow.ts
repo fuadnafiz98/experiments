@@ -10,7 +10,7 @@ const VERTEX = `${HEAD}${PALETTE}
 layout(location = 0) in vec2 aPlace;
 layout(location = 1) in vec2 aRest;
 uniform mat4 uMatrix, uView;
-uniform float uPixels, uAperture, uFocus, uRatio, uGain, uTime;
+uniform float uPixels, uAperture, uFocus, uRatio, uGain;
 out vec3 vColor;
 void main() {
   vec3 p = vec3(aPlace, aRest.x) * 2.0;
@@ -20,7 +20,7 @@ void main() {
   float size = clamp(0.0042 * uPixels / depth, 0.85 * uRatio, 3.5 * uRatio);
   float wide = size + abs(depth - uFocus) / depth * uAperture;
   gl_PointSize = wide;
-  vec3 c = tint(speed * 0.62 + length(p) * 0.28 + uTime * 0.015) + tint(speed + 0.4) * speed * 0.5;
+  vec3 c = tint(speed * 0.62 + length(p) * 0.28) + tint(speed + 0.4) * speed * 0.5;
   vColor = c * uGain * (0.35 + speed) * (uRatio * uRatio) * min(size * size / (wide * wide), 1.0) / (size * size) * 2.0;
 }`
 
@@ -138,7 +138,7 @@ export class Flow implements Scene {
     device.fill()
     gl.blendFunc(gl.ONE, gl.ONE)
     this.points.use({
-      uMatrix: camera.matrix, uView: camera.view, uTint: frame.tint, uTime: frame.time,
+      uMatrix: camera.matrix, uView: camera.view, uTint: frame.tint,
       uPixels: (0.5 * frame.height) / camera.tangent,
       uAperture: (settings.focus / 100) * 0.03 * frame.height,
       uFocus: camera.distance * 0.92,

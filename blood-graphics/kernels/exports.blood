@@ -12,16 +12,6 @@ pub fn hole_table(mut out: [f32], width: u32, height: u32, distance: f32, sweep:
 @export("blood_graphics_hole_shadow")
 pub fn hole_shadow(distance: f32) -> f32 { graphics.hole.shadow_angle(distance) }
 
-@export("blood_graphics_liquid_step")
-pub fn liquid_step(mut drops: [f32], dt: f32, time: f32, px: f32, py: f32, pz: f32, pull: f32) {
-    graphics.liquid.step(mut drops, dt, time, px, py, pz, pull)
-}
-
-@export("blood_graphics_liquid_mesh")
-pub fn liquid_mesh(drops: [f32], mut field: [f32], mut cells: [u32], mut vertices: [f32], mut indices: [u32], mut counts: [u32]) {
-    graphics.liquid.mesh(drops, mut field, mut cells, mut vertices, mut indices, mut counts)
-}
-
 @export("blood_graphics_attractor_scatter")
 pub fn attractor_scatter(mut x: [f32], mut y: [f32], mut z: [f32]) { graphics.attractor.scatter(mut x, mut y, mut z) }
 
@@ -36,11 +26,6 @@ pub fn atoms_lattice(mut out: [f32], structure: u32) -> u32 { graphics.atoms.lat
 @export("blood_graphics_atoms_bonds")
 pub fn atoms_bonds(state: [f32], mut grid: [u32], mut next: [u32], mut pairs: [u32], reach: f32) -> u32 {
     graphics.atoms.bonds(state, mut grid, mut next, mut pairs, reach)
-}
-
-@export("blood_graphics_atoms_step")
-pub fn atoms_step(mut state: [f32], target: [f32], pairs: [u32], dt: f32, time: f32, heat: f32, melt: f32) {
-    graphics.atoms.step(mut state, target, pairs, dt, time, heat, melt)
 }
 
 @export("blood_graphics_dendrites_clear")
@@ -66,11 +51,6 @@ pub fn dendrites_image(phase: [f32], heat: [f32], born: [f32], grain: [f32], mut
 @export("blood_graphics_orbital_bake")
 pub fn orbital_bake(mut out: [f32], size: u32, first: u32, last: u32, extent: f32, n: u32, l: u32, m: u32, balance: f32) -> f32 {
     graphics.orbitals.bake(mut out, size, first, last, extent, n, l, m, balance)
-}
-
-@export("blood_graphics_atoms_kick")
-pub fn atoms_kick(mut state: [f32], ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32, strength: f32, reach: f32) {
-    graphics.atoms.kick(mut state, ox, oy, oz, dx, dy, dz, strength, reach)
 }
 
 @export("blood_graphics_attractor_push")
@@ -133,3 +113,35 @@ pub fn sound_ring(mut out: [f32], rate: f32, pitch: f32, loss: f32, place: f32, 
 pub fn sound_crack(mut out: [f32], rate: f32, tone: f32, length: f32, seed: u32) {
     graphics.sound.crack(mut out, rate, tone, length, seed)
 }
+
+@export("blood_graphics_atoms_warm")
+pub fn atoms_warm(mut state: [f32], kelvin: f32, seed: u32) { graphics.atoms.warm(mut state, kelvin, seed) }
+
+@export("blood_graphics_atoms_forces")
+pub fn atoms_forces(state: [f32], mut force: [f32], pairs: [u32], mut work: [f32], rest: [f32]) -> f32 {
+    graphics.atoms.forces(state, mut force, pairs, mut work, rest)
+}
+
+@export("blood_graphics_atoms_step")
+pub fn atoms_step(mut state: [f32], mut force: [f32], pairs: [u32], mut work: [f32], rest: [f32], mut out: [f32], dt: f32, kelvin: f32, rate: f32) {
+    graphics.atoms.step(mut state, mut force, pairs, mut work, rest, mut out, dt, kelvin, rate)
+}
+
+@export("blood_graphics_atoms_kick")
+pub fn atoms_kick(mut state: [f32], ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32, speed: f32, reach: f32) -> u32 {
+    graphics.atoms.kick(mut state, ox, oy, oz, dx, dy, dz, speed, reach)
+}
+
+@export("blood_graphics_liquid_table")
+pub fn liquid_table(mut out: [f32]) { graphics.liquid.table(mut out) }
+
+@export("blood_graphics_liquid_push")
+pub fn liquid_push(mut swing: [f32], x: f32, y: f32, z: f32, strength: f32, width: f32) {
+    graphics.liquid.push(mut swing, x, y, z, strength, width)
+}
+
+@export("blood_graphics_liquid_step")
+pub fn liquid_step(mut swing: [f32], dt: f32, rate: f32, fade: f32) -> f32 { graphics.liquid.step(mut swing, dt, rate, fade) }
+
+@export("blood_graphics_liquid_surface")
+pub fn liquid_surface(table: [f32], swing: [f32], mut out: [f32]) { graphics.liquid.surface(table, swing, mut out) }

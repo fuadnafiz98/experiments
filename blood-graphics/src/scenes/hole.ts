@@ -56,11 +56,11 @@ vec4 disk(vec3 p, vec3 heading, float r) {
   float inner = smoothstep(2.9, 3.5, r);
   float outer = smoothstep(uDisk, uDisk * 0.62, r);
   float turns = atan(p.z, p.x) / 6.2831853;
-  float rate = 0.55 / pow(r, 1.5);
+  float rate = 0.8 / pow(r, 1.5);
   float cloud = 0.0;
   for (int k = 0; k < 2; k++) {
-    float phase = fract(uTime * 0.05 + float(k) * 0.5);
-    float spin = turns + rate * (phase - 0.5) * 20.0 / 2.0;
+    float phase = fract(uTime * 0.15 + float(k) * 0.5);
+    float spin = turns + rate * (phase - 0.5) / 0.15;
     float weight = 1.0 - abs(phase * 2.0 - 1.0);
     vec2 q = vec2(r * 0.085 + float(k) * 0.37, spin);
     float n = textureLod(uNoise, q * vec2(1.0, 1.0), 0.0).r * 0.55;
@@ -74,8 +74,16 @@ vec4 disk(vec3 p, vec3 heading, float r) {
   float shift = sqrt((1.0 - 1.0 / r) * (1.0 - beta * beta)) / (1.0 - beta * dot(orbit, -heading));
   float warmth = pow(3.0 / r, 0.75) * shift;
   vec3 c = tint(1.12 - warmth * 0.95 + cloud * 0.22) + vec3(1.0, 0.85, 0.7) * smoothstep(0.75, 1.5, warmth) * 0.9;
-  float burst = r - 3.2 - uFlare * 5.0;
-  c += tint(0.2 + uFlare * 0.3) * 6.0 * exp(-burst * burst * 5.0) * exp(-uFlare * 0.9);
+  float left = 1.0 - uFlare / 14.0;
+  if (left > 0.0) {
+    float home = 6.5 * pow(left, 0.6667);
+    float along = fract(turns - 0.8 / pow(6.5, 1.5) * 14.0 * log(left) + 0.5) - 0.5;
+    float wide = 0.035 + 0.02 * uFlare;
+    float far = (r - home) * 2.6;
+    float hot = exp(-far * far - along * along / (wide * wide)) * smoothstep(0.0, 0.8, uFlare);
+    c += (tint(1.0 - warmth * 0.6) + vec3(1.0, 0.8, 0.6)) * hot * 5.0 * 0.05 / (wide + 0.02);
+    dust = max(dust, hot);
+  }
   float power = pow(shift, 3.0) * pow(3.2 / r, 1.5) * (0.12 + 2.6 * dust * dust);
   float cover = inner * outer * (0.2 + 0.8 * dust);
   return vec4(c * power * 3.4 * uGlow * inner * outer, cover * 0.92);
@@ -131,7 +139,7 @@ export class Hole implements Scene {
   private distance = 0
   private shadow = 0
   private clock = 0
-  private flare = 9
+  private flare = 14
 
   constructor(private device: Device, private kernel: Kernel) {
     this.sky = device.program(SCREEN, FRAGMENT)
@@ -150,7 +158,7 @@ export class Hole implements Scene {
   }
 
   update(frame: Frame) {
-    this.flare = Math.min(9, this.flare + frame.dt)
+    this.flare = Math.min(14, this.flare + (frame.dt * frame.settings.speed) / 100)
     const { gl } = this.device
     this.clock += (frame.dt * frame.settings.speed) / 100
     const { distance } = frame.camera

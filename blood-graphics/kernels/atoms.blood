@@ -7,7 +7,6 @@ pub const CAPACITY: u64 = 4800
 /// Values per atom in the state: position, element, velocity and size.
 pub const STRIDE: u64 = 8
 pub const GRID: u64 = 24
-const CELL: f32 = 3.6
 const MAGNESIUM: f32 = 1.0
 const ALUMINIUM: f32 = 0.0
 
@@ -41,11 +40,11 @@ priv fn put(mut out: [f32], n: u32, x: f32, y: f32, z: f32, element: f32) -> u32
 priv fn aluminium(mut out: [f32]) -> u32 {
     let half = 4.04958 / 2.0
     let n: u32 = 0
-    for i in 0..21i32 {
-        for j in 0..21i32 {
-            for k in 0..21i32 {
+    for i in 0..17i32 {
+        for j in 0..17i32 {
+            for k in 0..17i32 {
                 if (i + j + k) & 1 == 0 {
-                    n = put(mut out, n, (i - 10).to_f32() * half, (j - 10).to_f32() * half, (k - 10).to_f32() * half, ALUMINIUM)
+                    n = put(mut out, n, (i - 8).to_f32() * half, (j - 8).to_f32() * half, (k - 8).to_f32() * half, ALUMINIUM)
                 }
             }
         }
@@ -59,17 +58,17 @@ priv fn magnesium(mut out: [f32]) -> u32 {
     let a: f32 = 3.20927
     let c: f32 = 5.21033
     let rise: f32 = 0.866_025_4
-    let limit: f32 = 27.0
+    let limit: f32 = 21.0
     let n: u32 = 0
     for i in 0..31i32 {
-        for layer in 0..15i32 {
+        for layer in 0..13i32 {
             for j in 0..31i32 {
                 let shift: f32 = if layer & 1 == 0 { 0.0 } else { 0.333_333_34 }
                 let u = (i - 15).to_f32() + shift
                 let v = (j - 15).to_f32() + shift
                 let x = a * (u + v * 0.5)
                 let z = a * rise * v
-                let y = c * 0.5 * (layer - 7).to_f32()
+                let y = c * 0.5 * (layer - 6).to_f32()
                 let p = size_of(z)
                 let q = size_of(x * rise + z * 0.5)
                 let r = size_of(x * rise - z * 0.5)
@@ -125,28 +124,28 @@ priv fn cut(mut out: [f32], n: u32, x: f32, y: f32, z: f32, element: f32) -> u32
     let p = size_of(x)
     let q = size_of(y)
     let r = size_of(z)
-    if std.f32.max(p + q, std.f32.max(q + r, r + p)) > 3.27 { return n }
+    if std.f32.max(p + q, std.f32.max(q + r, r + p)) > 2.7 { return n }
     put(mut out, n, x * 10.544, y * 10.544, z * 10.544, element)
 }
 
 @inline
 @overflow(wrap)
-priv fn slot(x: f32) -> u64 {
-    let c = x / CELL + (GRID / 2).to_f32()
+priv fn slot(x: f32, cell: f32) -> u64 {
+    let c = x / cell + (GRID / 2).to_f32()
     std.f32.min(std.f32.max(c, 0.0), (GRID - 1).to_f32()).to_u64()
 }
 
-/// Lists the pairs closer than `reach` as two 16-bit indices, the lower one first. `reach` must stay
-/// below the cell size of the grid. Each pair of cells is visited once.
+/// Lists the pairs closer than `reach` as two 16-bit indices, the lower one first. Each pair of cells is visited once.
 @overflow(wrap)
 pub fn bonds(state: [f32], mut grid: [u32], mut next: [u32], mut pairs: [u32], reach: f32) -> u32 {
     let count = next.len()
     let empty = std.u32.MAX
+    let cell = reach * 1.001
     for i in 0..grid.len() { grid[i] = empty }
     for i in 0..count {
         let a = i * STRIDE
         if state[a + 7] > 0.3 {
-            let here = (slot(state[a + 2]) * GRID + slot(state[a + 1])) * GRID + slot(state[a])
+            let here = (slot(state[a + 2], cell) * GRID + slot(state[a + 1], cell)) * GRID + slot(state[a], cell)
             next[i] = grid[here]
             grid[here] = i.to_u32()
         }
@@ -213,100 +212,234 @@ priv fn chain(state: [f32], next: [u32], mut pairs: [u32], start: u64, spread: f
     made
 }
 
-/// Moves every atom. `target` holds a lattice from `lattice`, padded with atoms of element `-1`.
-/// `pairs` comes from `bonds` and may be a few frames old. `heat` sets the vibration and `melt` runs
-/// from `0` for a crystal to `1` for a liquid.
+/// Boltzmann's constant in eV per kelvin, and the acceleration in angstroms per square picosecond
+/// that one eV per angstrom gives to one atomic mass unit.
+const BOLTZMANN: f32 = 0.000_086_173
+const PUSH: f32 = 9648.533
+
+@inline
+priv fn mass_of(element: f32) -> f32 { if element > 0.5 { 24.305 } else { 26.982 } }
+
+/// Gives every atom a random velocity for the temperature `kelvin`.
 @overflow(wrap)
-pub fn step(mut state: [f32], target: [f32], pairs: [u32], dt: f32, time: f32, heat: f32, melt: f32) {
-    if melt > 0.02 { repel(mut state, pairs, melt * 34.0 * dt) }
-    let solid = (1.0 - melt) * (1.0 - melt)
-    let stiff = 46.0 * solid
-    let drag = graphics.splat(std.f32.max(1.0 - (2.2 + 7.0 * solid) * dt, 0.0))
-    let shake = graphics.splat(heat * 26.0)
-    let step = graphics.splat(dt)
-    let ease = std.f32.min(dt * 3.0, 1.0)
-    let turn: f32 = 0.159_154_94
-    let beat = std.simd.f32x4.from_array([(time * 9.0 * turn).fract(), (time * 10.0 * turn).fract(), (time * 11.0 * turn).fract(), 0.0])
-    let drift = std.simd.f32x4.from_array([(time * 0.8 * turn).fract(), (time * 0.7 * turn).fract(), (time * 0.9 * turn).fract(), 0.0])
-    let spread = std.simd.f32x4.from_array([3.0, 5.0, 7.0, 0.0])
-    let swirl = graphics.splat(melt * 5.0)
-    let fast = graphics.splat(60.0)
-    let slow = graphics.splat(-60.0)
-    let i: u64 = 0
-    while i * STRIDE + 8 <= state.len() && i * 4 + 4 <= target.len() {
+pub fn warm(mut state: [f32], kelvin: f32, seed: u32) {
+    for i in 0..state.len() / STRIDE {
         let a = i * STRIDE
-        let place = graphics.load(state, a)
-        let motion = graphics.load(state, a + 4)
-        let goal = graphics.load(target, i * 4)
-        let element = state[a + 3]
-        let size = state[a + 7]
-        let wanted = target[i * 4 + 3]
-        let alive = wanted >= 0.0
-        if alive || size > 0.001 {
-            let phase = graphics.hash01(i.to_u32() + 1)
-            let (wobble, _) = graphics.sincos_turns(beat + spread * graphics.splat(phase))
-            let force = shake * wobble
-            if melt > 0.0 {
-                let x = state[a]
-                let y = state[a + 1]
-                let z = state[a + 2]
-                let radius = (x * x + y * y + z * z).sqrt()
-                let hold = melt * (0.5 + std.f32.max(radius - 21.0, 0.0) * 2.6) / (radius + 0.5)
-                let (flow, _) = graphics.sincos_turns(std.simd.f32x4.from_array([y, z, x, 0.0]) * graphics.splat(0.16 * turn) + drift)
-                force = force + swirl * flow - place * graphics.splat(hold)
+        let wide = (BOLTZMANN * kelvin / mass_of(state[a + 3]) * PUSH).sqrt()
+        for k in 0..3u64 {
+            let key = seed + (i * 6 + k * 2).to_u32()
+            let far = (-2.0 * std.f32.max(graphics.hash01(key), 0.000_001).ln()).sqrt()
+            state[a + 4 + k] = wide * far * (graphics.hash01(key + 1) * std.f32.TAU).cos()
+        }
+    }
+    settle(mut state)
+}
+
+/// Removes the drift and the spin of the crystal as a whole and keeps it in the middle.
+@overflow(wrap)
+priv fn settle(mut state: [f32]) {
+    let count = state.len() / STRIDE
+    let share = 1.0 / count.to_f32()
+    let spin: [f32; 3] = [0.0, 0.0, 0.0]
+    let round: f32 = 0.001
+    for k in 0..3u64 {
+        let drift: f32 = 0.0
+        let place: f32 = 0.0
+        for i in 0..count {
+            drift += state[i * STRIDE + 4 + k]
+            place += state[i * STRIDE + k]
+        }
+        for i in 0..count {
+            state[i * STRIDE + 4 + k] -= drift * share
+            state[i * STRIDE + k] -= place * share * 0.01
+        }
+    }
+    for i in 0..count {
+        let a = i * STRIDE
+        let x = state[a]
+        let y = state[a + 1]
+        let z = state[a + 2]
+        spin[0] += y * state[a + 6] - z * state[a + 5]
+        spin[1] += z * state[a + 4] - x * state[a + 6]
+        spin[2] += x * state[a + 5] - y * state[a + 4]
+        round += (x * x + y * y + z * z) * 0.666_666_7
+    }
+    for k in 0..3u64 { spin[k] /= round }
+    for i in 0..count {
+        let a = i * STRIDE
+        let x = state[a]
+        let y = state[a + 1]
+        let z = state[a + 2]
+        state[a + 4] -= spin[1] * z - spin[2] * y
+        state[a + 5] -= spin[2] * x - spin[0] * z
+        state[a + 6] -= spin[0] * y - spin[1] * x
+    }
+}
+
+/// Fits a parabola through the values for an Al-Al, an Al-Mg and an Mg-Mg pair, and reads it for
+/// every lane. `kind` counts the magnesium atoms of the pair.
+@inline(always)
+priv fn law(kind: simd<f32, 4>, both: f32, mixed: f32, neither: f32) -> simd<f32, 4> {
+    let bend = (neither - 2.0 * mixed + both) * 0.5
+    graphics.splat(both) + kind * (graphics.splat(mixed - both - bend) + kind * graphics.splat(bend))
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn four(plane: [f32], at: [u64; 4], shift: u64) -> simd<f32, 4> {
+    std.simd.f32x4.from_array([plane[at[0] + shift], plane[at[1] + shift], plane[at[2] + shift], plane[at[3] + shift]])
+}
+
+/// Forces of the second-moment tight-binding potential of Cleri and Rosato (1993), cut off after
+/// the second neighbours. Returns the potential energy in eV. `force` has four values per atom,
+/// the last one for the electron density. `work` has five values per pair. The number of pairs is
+/// a multiple of four, filled up with pairs of an atom and itself.
+@overflow(wrap)
+pub fn forces(state: [f32], mut force: [f32], pairs: [u32], mut work: [f32], rest: [f32]) -> f32 {
+    for i in 0..force.len() { force[i] = 0.0 }
+    let count = pairs.len() / 4
+    let one = graphics.splat(1.0)
+    let two = graphics.splat(2.0)
+    let zero = graphics.splat(0.0)
+    let energy = zero
+    for n in 0..count {
+        let i: [u64; 4] = [0, 0, 0, 0]
+        let j: [u64; 4] = [0, 0, 0, 0]
+        for k in 0..4u64 {
+            i[k] = (pairs[n * 4 + k] & 0xffff).to_u64() * STRIDE
+            j[k] = (pairs[n * 4 + k] >> 16).to_u64() * STRIDE
+        }
+        let dx = four(state, i, 0) - four(state, j, 0)
+        let dy = four(state, i, 1) - four(state, j, 1)
+        let dz = four(state, i, 2) - four(state, j, 2)
+        let square = dx * dx + dy * dy + dz * dz + graphics.splat(0.000_1)
+        let inverse = graphics.inverse_root(square)
+        let r = square * inverse
+        let kind = four(state, i, 3) + four(state, j, 3)
+        let size = one / law(kind, rest[0], rest[1], rest[2])
+        let over = r * size - one
+        let p = law(kind, 8.612, 10.716, 12.82)
+        let q = law(kind, 2.516, 2.386_5, 2.257)
+        let a = law(kind, 0.1221, 0.0595, 0.029)
+        let xi = law(kind, 1.731_856, 0.656_947, 0.249_201)
+        let edge = law(kind, rest[3], rest[4], rest[5])
+        let u = graphics.pick(square > graphics.splat(0.01), std.simd.f32x4.min(std.simd.f32x4.max((edge - r) * graphics.splat(2.0), zero), one), zero)
+        let cut = u * u * (graphics.splat(3.0) - two * u)
+        let slope = graphics.splat(-12.0) * u * (one - u)
+        let pair = a * graphics.exp4(zero - p * over)
+        let bond = xi * graphics.exp4(zero - two * q * over)
+        energy = energy + two * pair * cut
+        let push = two * pair * (slope - p * size * cut)
+        let glue = bond * (slope - two * q * size * cut)
+        let at = n * 20
+        graphics.store(dx * inverse, mut work, at)
+        graphics.store(dy * inverse, mut work, at + 4)
+        graphics.store(dz * inverse, mut work, at + 8)
+        graphics.store(push, mut work, at + 12)
+        graphics.store(glue, mut work, at + 16)
+        let dense = std.simd.f32x4.to_array(bond * cut)
+        for k in 0..4u64 {
+            force[i[k] / 2 + 3] += dense[k]
+            force[j[k] / 2 + 3] += dense[k]
+        }
+    }
+    let total = std.simd.f32x4.reduce_add(energy)
+    for i in 0..force.len() / 4 {
+        let root = (force[i * 4 + 3] + 0.000_001).sqrt()
+        total -= root
+        force[i * 4 + 3] = 0.5 / root
+    }
+    for n in 0..count {
+        let i: [u64; 4] = [0, 0, 0, 0]
+        let j: [u64; 4] = [0, 0, 0, 0]
+        for k in 0..4u64 {
+            i[k] = (pairs[n * 4 + k] & 0xffff).to_u64() * 4
+            j[k] = (pairs[n * 4 + k] >> 16).to_u64() * 4
+        }
+        let at = n * 20
+        let size = graphics.load(work, at + 16) * (four(force, i, 3) + four(force, j, 3)) - graphics.load(work, at + 12)
+        let fx = std.simd.f32x4.to_array(size * graphics.load(work, at))
+        let fy = std.simd.f32x4.to_array(size * graphics.load(work, at + 4))
+        let fz = std.simd.f32x4.to_array(size * graphics.load(work, at + 8))
+        for k in 0..4u64 {
+            force[i[k]] += fx[k]
+            force[i[k] + 1] += fy[k]
+            force[i[k] + 2] += fz[k]
+            force[j[k]] -= fx[k]
+            force[j[k] + 1] -= fy[k]
+            force[j[k] + 2] -= fz[k]
+        }
+    }
+    total
+}
+
+/// Advances the atoms by `dt` picoseconds with the velocity Verlet method. `out` receives the
+/// temperature in kelvin, the energy per atom in eV and the highest speed. `rate` is the share of
+/// the way to the temperature `kelvin` that the heat bath covers in this step.
+@overflow(wrap)
+pub fn step(mut state: [f32], mut force: [f32], pairs: [u32], mut work: [f32], rest: [f32], mut out: [f32], dt: f32, kelvin: f32, rate: f32) {
+    let count = state.len() / STRIDE
+    for i in 0..count {
+        let a = i * STRIDE
+        let gain = 0.5 * dt * PUSH / mass_of(state[a + 3])
+        for k in 0..3u64 {
+            state[a + 4 + k] += force[i * 4 + k] * gain
+            state[a + k] += state[a + 4 + k] * dt
+        }
+    }
+    let potential = forces(state, mut force, pairs, mut work, rest)
+    let motion: f32 = 0.0
+    let fastest: f32 = 0.0
+    for i in 0..count {
+        let a = i * STRIDE
+        let mass = mass_of(state[a + 3])
+        let gain = 0.5 * dt * PUSH / mass
+        let square: f32 = 0.0
+        let far = state[a] * state[a] + state[a + 1] * state[a + 1] + state[a + 2] * state[a + 2]
+        let outward = state[a] * state[a + 4] + state[a + 1] * state[a + 5] + state[a + 2] * state[a + 6]
+        for k in 0..3u64 {
+            let v = state[a + 4 + k] + force[i * 4 + k] * gain
+            if far > 3000.0 && outward > 0.0 { v = 0.0 - v }
+            state[a + 4 + k] = v
+            square += v * v
+        }
+        motion += 0.5 * mass * square / PUSH
+        fastest = std.f32.max(fastest, square)
+    }
+    let warmth = motion * 2.0 / (3.0 * count.to_f32() * BOLTZMANN)
+    let scale = std.f32.min(std.f32.max(1.0 + rate * (kelvin / std.f32.max(warmth, 1.0) - 1.0), 0.8), 1.25).sqrt()
+    for i in 0..count { for k in 4..7u64 { state[i * STRIDE + k] *= scale } }
+    settle(mut state)
+    out[0] = warmth
+    out[1] = (potential + motion) / count.to_f32()
+    out[2] = fastest.sqrt()
+}
+
+/// Shoots at the crystal along the line through `o` with the unit direction `d`. The first atoms
+/// within `reach` of the line get `speed` along it, in angstroms per picosecond. Returns how many.
+@overflow(wrap)
+pub fn kick(mut state: [f32], ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32, speed: f32, reach: f32) -> u32 {
+    let first: f32 = 10000.0
+    let struck: u32 = 0
+    for turn in 0..2u32 {
+        for i in 0..state.len() / STRIDE {
+            let a = i * STRIDE
+            let rx = state[a] - ox
+            let ry = state[a + 1] - oy
+            let rz = state[a + 2] - oz
+            let along = rx * dx + ry * dy + rz * dz
+            let ax = rx - along * dx
+            let ay = ry - along * dy
+            let az = rz - along * dz
+            if ax * ax + ay * ay + az * az < reach * reach {
+                if turn == 0 { first = std.f32.min(first, along) } else if along < first + reach {
+                    state[a + 4] += dx * speed
+                    state[a + 5] += dy * speed
+                    state[a + 6] += dz * speed
+                    struck += 1
+                }
             }
-            if alive { force = force + (goal - place) * graphics.splat(stiff) }
-            let speed = std.simd.f32x4.min(std.simd.f32x4.max((motion + force * step) * drag, slow), fast)
-            graphics.store(place + speed * step, mut state, a)
-            graphics.store(speed, mut state, a + 4)
-            state[a + 3] = if alive { element + (wanted - element) * ease } else { element }
-            state[a + 7] = size + ((if alive { 1.0 } else { 0.0 }) - size) * ease
-        }
-        i += 1
-    }
-}
-
-/// Pushes close atoms apart.
-@overflow(wrap)
-priv fn repel(mut state: [f32], pairs: [u32], strength: f32) {
-    for k in 0..pairs.len() {
-        let a = (pairs[k] & 0xffff).to_u64() * STRIDE
-        let b = (pairs[k] >> 16).to_u64() * STRIDE
-        let dx = state[a] - state[b]
-        let dy = state[a + 1] - state[b + 1]
-        let dz = state[a + 2] - state[b + 2]
-        let d2 = dx * dx + dy * dy + dz * dz
-        if d2 < 7.8 && d2 > 0.01 {
-            let push = strength * (2.8 / d2.sqrt() - 1.0)
-            state[a + 4] += dx * push
-            state[a + 5] += dy * push
-            state[a + 6] += dz * push
-            state[b + 4] -= dx * push
-            state[b + 5] -= dy * push
-            state[b + 6] -= dz * push
         }
     }
-}
-
-/// Hits the crystal along the line through `o` with the unit direction `d`. Atoms within about
-/// `reach` of the line fly outwards and along the line.
-@overflow(wrap)
-pub fn kick(mut state: [f32], ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32, strength: f32, reach: f32) {
-    let i: u64 = 0
-    while i + STRIDE <= state.len() {
-        let rx = state[i] - ox
-        let ry = state[i + 1] - oy
-        let rz = state[i + 2] - oz
-        let along = rx * dx + ry * dy + rz * dz
-        let ax = rx - along * dx
-        let ay = ry - along * dy
-        let az = rz - along * dz
-        let near = ax * ax + ay * ay + az * az
-        let force = strength * (0.0 - near / (reach * reach)).exp()
-        let out = force / (near + 1.0).sqrt()
-        state[i + 4] += ax * out + dx * force * 0.35
-        state[i + 5] += ay * out + dy * force * 0.35
-        state[i + 6] += az * out + dz * force * 0.35
-        i += STRIDE
-    }
+    struck
 }

@@ -15,15 +15,17 @@ export const SCENES: SceneInfo[] = [
   {
     id: "atoms",
     name: "Atoms",
-    about: "Real aluminium, magnesium and Mg17Al12 lattices. Heat a crystal past its melting point to break it.",
-    tap: "Tap the crystal to hit it.",
+    about: "Aluminium, magnesium and Mg17Al12 atoms that move by the forces between them, about two trillion times slower than in real metal.",
+    tap: "Tap to shoot at the crystal. Heat it past its melting point to melt it.",
     settings: [
       { kind: "choice", key: "structure", label: "Structure", options: ["Al", "Mg", "Mg17Al12"], value: 0 },
       { kind: "range", key: "temperature", label: "Temperature", min: 20, max: 900, step: 10, value: 240, unit: " °C" },
+      { kind: "range", key: "speed", label: "Speed", min: 10, max: 200, step: 10, value: 100, unit: "%" },
       { kind: "range", key: "focus", label: "Depth blur", min: 0, max: 100, step: 1, value: 40, unit: "%" },
       { kind: "toggle", key: "bonds", label: "Bonds", value: 1 },
       { kind: "toggle", key: "measure", label: "Measurements", value: 1 },
       { kind: "toggle", key: "cycle", label: "Cycle structures", value: 1 },
+      { kind: "action", key: "again", label: "New crystal" },
     ],
   },
   {
@@ -85,7 +87,7 @@ export const SCENES: SceneInfo[] = [
     id: "gyroid",
     name: "Gyroid",
     about: "A porous metal lattice with walls that grow thicker towards the top.",
-    tap: "Tap the lattice to send a wave through it.",
+    tap: "Tap to send a pressure wave through the metal.",
     settings: [
       { kind: "choice", key: "kind", label: "Lattice", options: ["Gyroid", "Diamond", "Primitive"], value: 0 },
       { kind: "choice", key: "form", label: "Shape", options: ["Cube", "Sphere", "Cylinder"], value: 1 },
@@ -123,10 +125,13 @@ export const SCENES: SceneInfo[] = [
   {
     id: "liquid",
     name: "Liquid metal",
-    about: "Drops of molten metal that merge and split.",
-    tap: "Tap to splash. Hold to pull the drops.",
+    about: "A floating drop of molten metal, held round by its surface tension. Labs time this swing to measure the tension.",
+    tap: "Tap to poke the drop. Hold to pull on it.",
     settings: [
-      { kind: "range", key: "drops", label: "Drops", min: 4, max: 24, step: 1, value: 16 },
+      { kind: "choice", key: "metal", label: "Metal", options: ["Al", "Mg", "Cu", "Fe", "Ga", "Hg"], value: 0 },
+      { kind: "range", key: "size", label: "Drop radius", min: 2, max: 15, step: 0.5, value: 5, unit: " mm" },
+      { kind: "range", key: "slow", label: "Slow motion", min: 5, max: 100, step: 5, value: 25, unit: "×" },
+      { kind: "toggle", key: "poke", label: "Poke by itself", value: 1 },
       { kind: "range", key: "film", label: "Oxide film", min: 0, max: 100, step: 1, value: 60, unit: "%" },
       { kind: "toggle", key: "points", label: "Show mesh points", value: 0 },
     ],
@@ -158,7 +163,7 @@ export const SCENES: SceneInfo[] = [
     id: "hole",
     name: "Black hole",
     about: "Light bent by gravity, from a table of light paths. Scroll to move closer.",
-    tap: "Tap to feed the disk.",
+    tap: "Tap to drop a hot clump into the disk and watch it spiral in.",
     settings: [
       { kind: "range", key: "disk", label: "Disk size", min: 5, max: 16, step: 0.5, value: 11 },
       { kind: "range", key: "glow", label: "Disk brightness", min: 0, max: 200, step: 5, value: 100, unit: "%" },

@@ -36,7 +36,8 @@ pub fn spawn(mut x: [f32], mut y: [f32], mut z: [f32], mut u: [f32], mut v: [f32
     }
 }
 
-/// Moves the cores. Close cores lose speed to each other, so they merge after a few passes.
+/// Moves the cores. Close cores drag on each other with equal and opposite forces, which stands for
+/// the friction of their dark halos, so they merge after a few passes.
 @overflow(wrap)
 pub fn cores(mut core: [f32], dt: f32) {
     let count = core.len() / 8
@@ -50,7 +51,7 @@ pub fn cores(mut core: [f32], dt: f32) {
                 let dz = core[b + 2] - core[a + 2]
                 let d2 = dx * dx + dy * dy + dz * dz + 0.06
                 let pull = core[b + 3] / (d2 * d2.sqrt()) * dt
-                let drag = 0.35 * dt / (0.4 + d2 * 3.0)
+                let drag = 0.09 * dt / (0.3 + d2 * 3.0) * core[b + 3]
                 core[a + 4] += dx * pull + (core[b + 4] - core[a + 4]) * drag
                 core[a + 5] += dy * pull + (core[b + 5] - core[a + 5]) * drag
                 core[a + 6] += dz * pull + (core[b + 6] - core[a + 6]) * drag
@@ -60,7 +61,6 @@ pub fn cores(mut core: [f32], dt: f32) {
     for i in 0..count {
         let a = i * 8
         for k in 0..3u64 {
-            core[a + 4 + k] -= core[a + k] * 0.03 * dt
             core[a + k] += core[a + 4 + k] * dt
         }
     }

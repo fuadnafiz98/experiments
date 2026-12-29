@@ -54,10 +54,9 @@ void main() {
     vec2 wave = turn(one, uPhase.x) * cos(uBlend * 1.5707963) + turn(two, uPhase.y) * sin(uBlend * 1.5707963);
     float power = dot(wave, wave);
     float cloud = power / (power + 0.05) * (0.22 + power * 2.6);
-    float ring = 0.62 + 0.38 * sin(sqrt(power) * 46.0 - uTime * 2.4);
     float phase = atan(wave.y, wave.x) / 6.2831853;
-    vec3 hue = tint(phase + sqrt(power) * 0.35 + uTime * 0.03);
-    float amount = cloud * ring * uDensity * size * 7.0;
+    vec3 hue = tint(phase);
+    float amount = cloud * 0.7 * uDensity * size * 7.0;
     float cover = 1.0 - exp(-amount);
     c += (hue * 1.15 + vec3(1.0, 0.9, 0.95) * 0.8 * smoothstep(0.45, 1.0, power)) * cover * clear;
     clear *= 1.0 - cover * 0.8;
@@ -147,7 +146,7 @@ export class Orbitals implements Scene {
       }
     }
     ;[this.from, this.to].forEach((cloud, i) => {
-      if (cloud.state >= 0) this.phases[i] = (this.phases[i] + (dt * 5) / STATES[cloud.state].n ** 1.5) % (2 * Math.PI)
+      if (cloud.state >= 0) this.phases[i] = (this.phases[i] + (dt * 20) / STATES[cloud.state].n ** 2) % (2 * Math.PI)
     })
   }
 

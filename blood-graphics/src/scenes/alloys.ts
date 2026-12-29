@@ -5,12 +5,12 @@
 export type Metal = { name: string; yield: number; peak: number; stretch: number; stiffness: number; density: number; loss: number; harden: number; wear: number; snap: number }
 
 export const METALS: Metal[] = [
-  { name: "6061 soft", yield: 55, peak: 124, stretch: 25, stiffness: 69, density: 2.7, loss: 0.0006, harden: 1.9, wear: 0.42, snap: 0.6 },
-  { name: "6061 aged", yield: 276, peak: 310, stretch: 12, stiffness: 69, density: 2.7, loss: 0.0003, harden: 0.25, wear: 0.16, snap: 0.4 },
-  { name: "6063 aged", yield: 214, peak: 241, stretch: 12, stiffness: 69, density: 2.7, loss: 0.0003, harden: 0.25, wear: 0.16, snap: 0.4 },
-  { name: "7075 aged", yield: 503, peak: 572, stretch: 11, stiffness: 72, density: 2.81, loss: 0.0003, harden: 0.42, wear: 0.14, snap: 0.4 },
-  { name: "Pure Al", yield: 34, peak: 90, stretch: 35, stiffness: 69, density: 2.71, loss: 0.0008, harden: 2.1, wear: 0.5, snap: 0.7 },
-  { name: "Mg AZ31", yield: 220, peak: 290, stretch: 15, stiffness: 45, density: 1.77, loss: 0.004, harden: 0.62, wear: 0.21, snap: 0.4 },
+  { name: "6061 soft", yield: 55, peak: 124, stretch: 25, stiffness: 69, density: 2.7, loss: 0.0006, harden: 2.15, wear: 0.65, snap: 0.6 },
+  { name: "6061 aged", yield: 276, peak: 310, stretch: 12, stiffness: 69, density: 2.7, loss: 0.0003, harden: 0.4, wear: 0.35, snap: 0.4 },
+  { name: "6063 aged", yield: 214, peak: 241, stretch: 12, stiffness: 69, density: 2.7, loss: 0.0003, harden: 0.4, wear: 0.35, snap: 0.4 },
+  { name: "7075 aged", yield: 503, peak: 572, stretch: 11, stiffness: 72, density: 2.81, loss: 0.0003, harden: 0.35, wear: 0.24, snap: 0.4 },
+  { name: "Pure Al", yield: 34, peak: 90, stretch: 35, stiffness: 69, density: 2.71, loss: 0.0008, harden: 2.7, wear: 0.85, snap: 0.7 },
+  { name: "Mg AZ31", yield: 220, peak: 290, stretch: 15, stiffness: 45, density: 1.77, loss: 0.004, harden: 0.7, wear: 0.4, snap: 0.4 },
   { name: "Glass", yield: 70, peak: 70, stretch: 0.1, stiffness: 70, density: 2.5, loss: 0.0015, harden: 0, wear: 1, snap: 0 },
 ]
 

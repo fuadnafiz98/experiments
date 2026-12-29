@@ -36,7 +36,7 @@ in vec3 vWorld;
 out vec4 color;
 uniform sampler2D uNoise;
 uniform vec3 uEye;
-uniform float uTime, uMode;
+uniform float uMode;
 vec3 heat(float t) {
   t = clamp(t, 0.0, 1.0);
   vec3 c = mix(vec3(0.02, 0.0, 0.16), vec3(0.45, 0.0, 0.75), smoothstep(0.0, 0.25, t));
@@ -57,7 +57,7 @@ void main() {
   float cell = 2.0 * ${SPAN} / ${WIDTH}.0;
   float hx = relief(texture(uField, vPlace + vec2(texel.x, 0.0))) - relief(texture(uField, vPlace - vec2(texel.x, 0.0)));
   float hz = relief(texture(uField, vPlace + vec2(0.0, texel.y))) - relief(texture(uField, vPlace - vec2(0.0, texel.y)));
-  vec2 drift = vec2(uTime * 0.006, -uTime * 0.004);
+  vec2 drift = vec2(0.0);
   float n1 = texture(uNoise, vPlace * vec2(1.7, 1.0) * 1.3 + drift).r;
   float n2 = texture(uNoise, vPlace * vec2(1.7, 1.0) * 1.3 - drift * 1.7 + vec2(n1 * 0.12, 0.3)).g;
   float solid = smoothstep(0.25, 0.75, f.x);
@@ -77,7 +77,7 @@ void main() {
     vec3 metal = tint(film);
     vec3 crystal = metal * room(r) * (0.55 + fresnel) * 1.15 + metal * 0.1;
     float vein = pow(1.0 - abs(n1 * 2.0 - 1.0), 5.0);
-    vec3 molten = tint(0.72 + n2 * 0.16 + vPlace.x * 0.22 + uTime * 0.01) * (0.05 + 0.24 * vein + 0.45 * f.y * f.y);
+    vec3 molten = tint(0.72 + n2 * 0.16 + vPlace.x * 0.22) * (0.05 + 0.24 * vein + 0.45 * f.y * f.y);
     molten += room(r) * 0.03;
     c = mix(molten, crystal, solid) + tint(f.w * 1.9 + 0.5) * front * (0.3 + 2.2 * f.y * f.y);
   } else if (uMode < 1.5) {
@@ -85,7 +85,7 @@ void main() {
     float shade = mix(1.0, pow(n.y, 3.0) * 0.8, solid);
     c = heat(f.y * 0.86) * shade * (0.6 + 0.6 * smoothstep(0.75, 1.0, level) * (1.0 - solid)) + tint(f.w * 1.9) * front * 0.5;
   } else {
-    float ring = 0.5 + 0.5 * cos(f.z * 42.0 - uTime * 2.0);
+    float ring = 0.5 + 0.5 * cos(f.z * 42.0);
     float slope = 1.0 - n.y;
     c = tint(f.w * 1.6 + f.z * 0.35) * (front * 2.6 + pow(slope, 0.7) * 1.3 + solid * 0.16 * pow(ring, 6.0) * 5.0);
     c += tint(0.3 + n2) * 0.015 * (1.0 - solid);

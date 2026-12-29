@@ -1,7 +1,11 @@
 /// Dislocation lines that glide over a slip plane and catch on needles. A line has `samples`
 /// positions `x(z)`; stress pushes it on and line tension keeps it short, so that it bows out
-/// between two needles by about `Gb / L`.
+/// between two needles by about `Gb / L`. Lines push each other apart, so they queue up behind
+/// a needle and the first one feels the push of the rest.
 namespace graphics.slip
+
+/// Push between two lines at the distance 1, in units of the line tension.
+const APART: f32 = 0.45
 
 /// Advances the lines. A needle has `x`, `z` in samples, its radius in samples and a glow. `passed`
 /// has one value per line and needle: 0 before contact, 1 while holding, 2 once passed.
@@ -22,7 +26,14 @@ pub fn step(mut lines: [f32], mut spare: [f32], needles: [f32], mut passed: [f32
                 let slope = (after - before) / (2.0 * gap)
                 let bend = (after - 2.0 * here + before) / (gap * gap)
                 let long = 1.0 + slope * slope
-                spare[i] = stress * long.sqrt() + bend / long
+                let push = stress
+                for other in 0..lines.len() / size {
+                    if other != n {
+                        let apart = here - lines[other * size + i]
+                        push += APART * apart / (apart * apart + 0.05)
+                    }
+                }
+                spare[i] = push * long.sqrt() + bend / long
             }
             for k in 0..count {
                 let at = n * count + k

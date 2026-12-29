@@ -27,7 +27,7 @@ for (const [structure, name, bond] of [[0, "aluminium", 2.863], [1, "magnesium",
     const { reserve, call } = open()
     const out = reserve(4800 * 4)
     const count = call("atoms_lattice", out, structure)
-    assert.ok(count > 3000 && count < 4800)
+    assert.ok(count > 1500 && count < 4800)
     const atoms = out.view
     let shortest = Infinity
     for (let i = 0; i < count; i += 3)
@@ -37,32 +37,95 @@ for (const [structure, name, bond] of [[0, "aluminium", 2.863], [1, "magnesium",
   })
 }
 
-test("a crystal holds, melts and freezes again", () => {
+const REST = [2.8351, 3.024, 3.2134, 4.75, 4.85, 4.95]
+
+function crystal(structure, kelvin) {
   const { reserve, call } = open()
   const words = (count) => reserve(count, Uint32Array)
-  const [state, goal, grid, next, bonds] = [reserve(4800 * 8), reserve(4800 * 4), words(24 ** 3), words(4800), words(44000)]
-  const count = call("atoms_lattice", goal, 0)
-  const atoms = goal.view
-  for (let i = count; i < 4800; i++) atoms[i * 4 + 3] = -1
-  for (let i = 0; i < count; i++) state.view.set([...atoms.subarray(i * 4, i * 4 + 4), 0, 0, 0, 1], i * 8)
-  const run = (melt, frames) => {
-    let made = 0
-    for (let i = 0; i < frames; i++) {
-      if (i % 2 === 0) made = call("atoms_bonds", state, grid, next, bonds, 3.02)
-      call("atoms_step", state, goal, { at: bonds.at, count: made }, 1 / 60, i / 60, 0.2, melt)
-    }
-    let error = 0
-    for (let i = 0; i < count; i++) error += Math.hypot(...[0, 1, 2].map((k) => state.view[i * 8 + k] - atoms[i * 4 + k]))
-    return { made, error: error / count }
+  const goal = reserve(4800 * 4)
+  const count = call("atoms_lattice", goal, structure)
+  const state = reserve(count * 8)
+  const force = reserve(count * 4)
+  const [grid, next, near] = [words(24 ** 3), words(count), words(100000)]
+  const [work, rest, out] = [reserve(500000), reserve(6), reserve(3)]
+  rest.view.set(REST)
+  for (let i = 0; i < count; i++) state.view.set([...goal.view.subarray(i * 4, i * 4 + 4), 0, 0, 0, 1], i * 8)
+  let pairs
+  let slack
+  const list = () => {
+    const made = call("atoms_bonds", state, grid, next, near, REST[5] + 0.8)
+    const full = Math.ceil(made / 4) * 4
+    near.view.fill(0, made, full)
+    pairs = { at: near.at, count: full }
+    slack = 0
   }
-  const solid = run(0, 60)
-  assert.equal(solid.made, 25200)
-  assert.ok(solid.error < 0.2)
-  assert.ok(run(1, 120).error > 1)
-  const frozen = run(0, 240)
-  assert.equal(frozen.made, 25200)
-  assert.ok(frozen.error < 0.2)
+  list()
+  call("atoms_warm", state, kelvin * 2, 5)
+  call("atoms_forces", state, force, pairs, work, rest)
+  const run = (steps, rate) => {
+    let heat = 0
+    for (let i = 0; i < steps; i++) {
+      if (slack > 0.36) list()
+      call("atoms_step", state, force, pairs, work, rest, out, 0.004, kelvin, rate)
+      slack += out.view[2] * 0.004
+      heat += out.view[0] / steps
+    }
+    return { heat, energy: out.view[1] }
+  }
+  const moved = (from, far) => {
+    let sum = 0
+    let inner = 0
+    for (let i = 0; i < count; i++) {
+      if (Math.hypot(...from.subarray(i * 8, i * 8 + 3)) > 14) continue
+      inner++
+      if (Math.hypot(...[0, 1, 2].map((k) => state.view[i * 8 + k] - from[i * 8 + k])) > far) sum++
+    }
+    return sum / inner
+  }
+  return { count, state, force, pairs, work, rest, call, run, moved }
+}
+
+test("the forces between atoms are the slope of their energy", () => {
+  for (const structure of [0, 1, 2]) {
+    const { state, force, pairs, work, rest, call } = crystal(structure, 300)
+    const energy = () => call("atoms_forces", state, force, pairs, work, rest)
+    for (const atom of [0, 700]) {
+      const place = state.view[atom * 8]
+      state.view[atom * 8] = place + 0.1
+      energy()
+      const pull = force.view[atom * 4]
+      const step = 0.04
+      state.view[atom * 8] = place + 0.1 + step
+      const high = energy()
+      state.view[atom * 8] = place + 0.1 - step
+      const low = energy()
+      state.view[atom * 8] = place
+      const slope = (low - high) / (2 * step)
+      assert.ok(Math.abs(pull - slope) < 0.05 + Math.abs(slope) * 0.05, `${pull} and ${slope}`)
+    }
+  }
 })
+
+test("atoms left alone keep their energy", () => {
+  const { run } = crystal(0, 300)
+  const start = run(200, 0).energy
+  const end = run(1200, 0).energy
+  assert.ok(Math.abs(end - start) < 0.003, `${start} to ${end} eV`)
+})
+
+for (const [structure, name, cold, hot, far] of [[0, "aluminium", 450, 950, 1.7], [1, "magnesium", 320, 700, 1.9], [2, "Mg17Al12", 280, 700, 1.7]])
+  test(`${name} stays a crystal when cold and flows when hot`, () => {
+    const change = (kelvin) => {
+      const { state, run, moved } = crystal(structure, kelvin)
+      run(1500, 0.02)
+      const before = state.view.slice()
+      const { heat } = run(1000, 0.02)
+      assert.ok(Math.abs(heat / kelvin - 1) < 0.1, `${heat} K for ${kelvin} K`)
+      return moved(before, far)
+    }
+    const [solid, liquid] = [change(cold), change(hot)]
+    assert.ok(solid < 0.03 && liquid > 0.35, `${solid} and ${liquid}`)
+  })
 
 test("light bends by the known amounts", () => {
   const { reserve, call } = open()
@@ -127,23 +190,44 @@ for (let shape = 0; shape < 5; shape++) {
   })
 }
 
-test("the metal mesh is closed", () => {
+test("a drop swings at the rate of Rayleigh and keeps its volume", () => {
   const { reserve, call } = open()
-  const words = (count) => reserve(count, Uint32Array)
-  const drops = reserve(3 * 8)
-  drops.view.set([-0.4, 0, 0, 0.4, 0, 0, 0, 0, 0.3, 0.1, 0, 0.35, 0, 0, 0, 0, 0, 0.8, 0.2, 0.25, 0, 0, 0, 0])
-  const [field, cells, vertices, indices, counts] = [reserve(72 ** 3), words(72 ** 3), reserve(120000), words(240000), words(2)]
-  call("liquid_mesh", drops, field, cells, vertices, indices, counts)
-  const [points, corners] = counts.view
-  assert.ok(points > 1000 && corners % 3 === 0)
-  const edges = new Map()
-  const list = indices.view
-  for (let i = 0; i < corners; i += 3)
-    for (let k = 0; k < 3; k++) {
-      const [a, b] = [list[i + k], list[i + ((k + 1) % 3)]]
-      edges.set(a + ":" + b, (edges.get(a + ":" + b) ?? 0) + 1)
+  const [table, swing, points] = [reserve(97 * 63 * 2), reserve(63 * 4), reserve(97 * 192 * 6)]
+  call("liquid_table", table)
+  const pole = (degree) => {
+    swing.view.fill(0)
+    swing.view[(degree - 2) * 4] = 0.05
+    const rate = 40
+    const wanted = Math.sqrt((rate * degree * (degree - 1) * (degree + 2)) / 8)
+    let crossings = 0
+    let before = 1
+    const frames = 4000
+    for (let i = 0; i < frames; i++) {
+      call("liquid_step", swing, 1 / 240, rate, 0.01)
+      const now = swing.view[(degree - 2) * 4]
+      if (now * before < 0) crossings++
+      before = now
     }
-  for (const [edge, uses] of edges) assert.equal(edges.get(edge.split(":").reverse().join(":")), uses)
+    const seen = (crossings * Math.PI) / (frames / 240)
+    assert.ok(Math.abs(seen / wanted - 1) < 0.02, `degree ${degree}: ${seen} and ${wanted}`)
+  }
+  for (const degree of [2, 3, 6]) pole(degree)
+  swing.view.fill(0)
+  call("liquid_push", swing, 0.6, 0.8, 0, -1, 0.3)
+  for (let i = 0; i < 4; i++) call("liquid_step", swing, 1 / 60, 40, 0.01)
+  call("liquid_surface", table, swing, points)
+  const v = points.view
+  let volume = 0
+  let deepest = [9]
+  for (let j = 0; j < 97; j++)
+    for (let i = 0; i < 192; i++) {
+      const p = v.subarray((j * 192 + i) * 6, (j * 192 + i) * 6 + 3)
+      const r = Math.hypot(...p)
+      if (r < deepest[0]) deepest = [r, p[0] / r, p[1] / r]
+      volume += ((r ** 3 / 3) * Math.sin((j / 96) * Math.PI) * Math.PI * 2 * Math.PI) / 96 / 192
+    }
+  assert.ok(Math.hypot(deepest[1] - 0.6, deepest[2] - 0.8) < 0.05, String(deepest))
+  assert.ok(Math.abs(volume / ((4 / 3) * Math.PI) - 1) < 0.03, String(volume))
 })
 
 test("orbitals of the same shell are orthogonal", () => {

@@ -39,20 +39,21 @@ function measure(name, work, frames = 240, warm = 60) {
   for (const [shape, name] of ["Aizawa", "Thomas", "Halvorsen", "Lorenz", "Dadras"].entries())
     measure(`Flow, ${name}, 192k`, () => call("attractor_step", shape, ...[...all, ...packed].map((block) => cut(block, 196608)), 0.0133), 120, 20)
 }
-{
-  const [state, goal, grid, next, bonds] = [4800 * 8, 4800 * 4, 24 ** 3, 4800, 44000].map(reserve)
-  const count = call("atoms_lattice", goal, 0)
-  const atoms = floats(goal)
-  const values = floats(state)
-  for (let i = count; i < 4800; i++) atoms[i * 4 + 3] = -1
-  for (let i = 0; i < count; i++) values.set([...atoms.subarray(i * 4, i * 4 + 4), 0, 0, 0, 1], i * 8)
-  let made = 0
-  const run = (melt) => (i) => {
-    if (i % (melt ? 3 : 12) === 0) made = call("atoms_bonds", state, grid, next, bonds, 3.02)
-    call("atoms_step", state, goal, { at: bonds.at, count: made }, 1 / 60, i / 60, 0.4, melt)
-  }
-  measure("Atoms, crystal", run(0))
-  measure("Atoms, liquid", run(1))
+for (const [structure, name] of ["aluminium", "magnesium", "Mg17Al12"].entries()) {
+  const [goal, grid, near, work, rest, out] = [4800 * 4, 24 ** 3, 100000, 500000, 6, 3].map(reserve)
+  const count = call("atoms_lattice", goal, structure)
+  const [state, force, next] = [count * 8, count * 4, count].map(reserve)
+  floats(rest).set([2.8351, 3.024, 3.2134, 4.75, 4.85, 4.95])
+  for (let i = 0; i < count; i++) floats(state).set([...floats(goal).subarray(i * 4, i * 4 + 4), 0, 0, 0, 1], i * 8)
+  let pairs
+  const list = () => { pairs = { at: near.at, count: call("atoms_bonds", state, grid, next, near, 5.75) & ~3 } }
+  list()
+  call("atoms_warm", state, 600, 1)
+  call("atoms_forces", state, force, pairs, work, rest)
+  measure(`Atoms, ${name}, one step`, (i) => {
+    if (i % 10 === 0) list()
+    call("atoms_step", state, force, pairs, work, rest, out, 0.004, 400, 0.01)
+  })
 }
 {
   const planes = Array.from({ length: 6 }, () => reserve(480 * 288))
@@ -65,20 +66,13 @@ function measure(name, work, frames = 240, warm = 60) {
   measure("Dendrites, image", () => call("dendrites_image", phase, heat, born, grain, image), 120, 20)
 }
 {
-  const [field, cells, vertices, indices, counts] = [72 ** 3, 72 ** 3, 60000 * 3, 360000, 2].map(reserve)
-  for (const count of [16, 24]) {
-    const drops = reserve(count * 8)
-    const values = floats(drops)
-    for (let i = 0; i < count; i++) {
-      const y = 1 - (2 * (i + 0.5)) / count
-      const ring = Math.sqrt(1 - y * y)
-      values.set([Math.cos(i * 2.4) * ring * 0.9, y * 0.9, Math.sin(i * 2.4) * ring * 0.9, 0.17 + 0.17 * ((i * 0.618) % 1), 0, 0, 0, (i * 0.37) % 1], i * 8)
-    }
-    measure(`Liquid metal, ${count} drops`, (i) => {
-      call("liquid_step", drops, 1 / 60, i / 60, 0, 0, 0, 0)
-      call("liquid_mesh", drops, field, cells, vertices, indices, counts)
-    })
-  }
+  const [table, swing, points] = [97 * 63 * 2, 63 * 4, 97 * 192 * 6].map(reserve)
+  call("liquid_table", table)
+  call("liquid_push", swing, 0.6, 0.8, 0, -1, 0.3)
+  measure("Liquid metal", () => {
+    call("liquid_step", swing, 1 / 60, 40, 0.01)
+    call("liquid_surface", table, swing, points)
+  })
 }
 {
   const block = reserve(64 ** 3 * 2)

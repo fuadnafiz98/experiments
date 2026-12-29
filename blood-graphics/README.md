@@ -4,15 +4,15 @@ Twelve real-time 3D scenes for the web. The simulations are written in [Blood](h
 
 | Scene | Blood computes | Shaders draw |
 | --- | --- | --- |
-| Atoms | Al, Mg and Mg17Al12 lattices, vibration, melting and bonds | Dotted atoms, bond pulses, depth blur and measurements |
+| Atoms | The forces between up to 2,500 aluminium and magnesium atoms and their motion | Dotted atoms coloured by element and speed, bonds, depth blur and measurements |
 | Test lab | Pull, crush, bend, twist, dent, impact and fatigue tests on a specimen of up to 5,000 points and 38,000 bonds | Polished points coloured by stress or damage, and the tools |
 | Al-Mg-Si | Dislocation lines that bow out between needles | A slipping crystal with Mg5Si6 needles |
-| Chimes | The ring of ten bars, each a pure element | Bars that bend, slowed down and enlarged |
+| Chimes | The ring of ten bars, each a pure element | Bars that bend in their three lowest modes, 400 times slower than real |
 | Dendrites | A phase-field model of a freezing melt | Crystal, thermal and neon views |
 | Gyroid | Nothing: this scene runs on the GPU only | A ray-marched porous lattice |
 | Orbitals | Hydrogen wave functions | A volume coloured by phase |
 | Flow | Up to 524,288 particles in five chaotic flows | Trails and depth blur |
-| Liquid metal | Drop motion and the surface mesh | Reflections and an oxide film |
+| Liquid metal | 117 swinging shapes of a floating drop | Reflections and an oxide film |
 | Ink | A swirling fluid | Ink carried by the flow |
 | Galaxies | Up to 262,144 stars around heavy cores | Stars coloured by speed |
 | Black hole | A table of bent light paths | The disk and the star field |
@@ -69,13 +69,19 @@ The controls show when the site was last built, in the time zone of the visitor.
 
 ## Accuracy
 
-- The lattices use measured cell sizes. Tests check the shortest bond of each. Melting and the change between structures are visual effects, and atoms change element during a change.
+- Atoms move by the tight-binding forces of Cleri and Rosato, *Tight-binding potentials for transition metals and alloys* (1993), cut off after the second neighbours. The bond lengths are set so that the crystals keep their measured cells. Values for aluminium next to magnesium are averages of the two metals, so Mg17Al12 is approximate and its surface loosens. One second shows about half a picosecond. Tests check that the forces are the slope of the energy, that the energy stays constant, and that each crystal holds when cold and flows when hot.
+- Crystals this small melt sooner than large ones, and the shortened forces lower it further. The temperature is scaled so that melting starts near the real melting point.
+- The floating drop swings at the rates of Rayleigh (1879) and fades by the viscosity rates of Lamb, from handbook surface tension, density and viscosity. This holds for small swings. A poked drop here swings a little further than that, and its speed is slowed down as shown.
 - The dendrite model follows Kobayashi, *Modeling and numerical simulations of dendritic crystal growth* (1993), with a smooth curve in place of the arctangent. Its shapes are qualitative, and its temperatures have no unit.
-- The test lab uses handbook strength and stretch for six metals. Three values for each metal are set so that a simulated pull test breaks near them, and tests allow 15% on strength and 35% on stretch. The other tests follow from the same bonds and are qualitative. Elastic stretch is about ten times larger than in real metal, so that it can be seen. One unit stands for one millimetre.
+- The test lab uses handbook strength and stretch for six metals. Three values for each metal are set so that a simulated pull test breaks near them, and tests allow 15% on strength and 35% on stretch. Yielding keeps the volume, so a pulled bar thins and necks and a crushed cylinder widens. The other tests follow from the same bonds and are qualitative. Crushing gets extra hardening, because a regular grid of points weakens as it flattens. Elastic stretch is about ten times larger than in real metal, so that it can be seen. One unit stands for one millimetre.
+- Dislocation lines have line tension and push each other apart. The width of a line and the bump over it are enlarged.
+- The wave in the gyroid is a drawn pulse that moves the metal and fades with distance. It is not a solution of the equations of elasticity.
 - The effect of temperature follows handbook values for aged 6061 and is applied to every metal except glass.
 - The strength of an Al-Mg-Si alloy after ageing is an estimate, scaled so that 6061 reaches 276 MPa after 8 hours at 175 °C. It is not a substitute for a measured ageing curve.
 - Sounds are worked out, not recorded. A struck bar rings in the bending modes of Euler and Bernoulli, with the pitch from its stiffness, density and size. How long it rings uses approximate losses, which change with purity. The sounds of cracks are shaped noise. Magnesium clicks as it bends because its crystals twin.
-- Stars in Galaxies feel the heavy cores but not each other.
+- Stars in Galaxies feel the heavy cores but not each other. The cores lose speed to each other by an added friction that keeps the total momentum.
+- The colour of an orbital is the phase of its wave, which turns at a rate set by its energy, 1/n². A change of orbital passes through a real mixture of both states.
+- Gas in the disk of the black hole orbits at the rate of Kepler. The inward drift of a hot clump is much faster than in a real disk.
 - Orbitals mix the +m and −m states.
 
 ## Sources

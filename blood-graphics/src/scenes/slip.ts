@@ -16,7 +16,7 @@ const ALONG = Math.round((2 * DEEP) / (GAP * 0.866))
 const LAYERS = 4
 const BALLS = 26
 /** Line pull that frees a needle, and the push in MPa that stands for one unit of stress. */
-const HOLD = 2.4
+const HOLD = 1.8
 const UNIT = 150
 
 const SHARED = `
@@ -65,14 +65,13 @@ void main() {
   c *= layer == 0 ? 1.0 : 0.55 / float(layer);
   vColor = c;
   vGlow = tint(0.42) * light * 0.55 + (mg + si) * c * 0.35;
-  p.xz += 0.012 * vec2(sin(uTime * 7.0 + pick * 60.0), cos(uTime * 8.0 + pick * 90.0));
+  p.xz += 0.008 * vec2(sin(uTime * (5.0 + 7.0 * fract(pick * 7.3)) + pick * 60.0) + sin(uTime * (6.0 + 9.0 * fract(pick * 13.7)) + pick * 210.0), cos(uTime * (5.0 + 8.0 * fract(pick * 19.1)) + pick * 90.0) + cos(uTime * (7.0 + 6.0 * fract(pick * 29.3)) + pick * 330.0));
   float fade = smoothstep(0.0, 0.5, min(${WIDE.toFixed(2)} - abs(p.x), ${DEEP.toFixed(2)} - abs(p.z)) + 0.2);
   ball(p, 0.178 * fade);
 }`
 
 const NEEDLE_VERTEX = `${HEAD}${PALETTE}${SHARED}
 uniform vec4 uNeedles[${MOST}];
-uniform float uTime;
 void main() {
   vec4 needle = uNeedles[gl_InstanceID];
   int j = gl_VertexID / 2;
@@ -80,8 +79,7 @@ void main() {
   float a = float(j) * 0.95 + side * 3.14159265;
   vec3 p = vec3(needle.x + cos(a) * 0.12, -0.75 + float(j) * 0.15, needle.y + sin(a) * 0.12);
   vColor = side > 0.5 ? tint(0.05) * 1.3 : tint(0.35) * 1.3;
-  float run = fract(uTime * 0.5 + needle.x) * 2.6 - 1.0;
-  vGlow = vColor * (0.25 + 1.8 * needle.w + 0.5 * exp(-pow((p.y - run) * 4.0, 2.0)));
+  vGlow = vColor * (0.25 + 1.8 * needle.w);
   ball(p, needle.z * 0.135);
 }`
 

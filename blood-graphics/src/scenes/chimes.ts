@@ -2,37 +2,40 @@ import type { Device, Program } from "../engine/gl"
 import { HEAD, PALETTE } from "../engine/glsl"
 import type { Kernel } from "../engine/kernel"
 import { ELEMENTS, pitch, speed } from "./elements"
+import { bending, MODES } from "./modes"
 import type { Frame, Scene } from "./scene"
 
 const COUNT = ELEMENTS.length
 const GAP = 0.62
 const HALF = 0.24
 const PARTS = 32
-
+/** How much slower than real the picture is. The fading is not slowed, so that it matches the sound. */
+const SLOW = 400
 const VERTEX = `${HEAD}
 uniform mat4 uMatrix;
-uniform vec4 uBars[${COUNT}];
+uniform vec4 uWaves[${COUNT}];
 uniform float uLong, uThick;
 out vec3 vNormal, vWorld;
 out float vAlong;
 flat out int vBar;
-float bend(float x) {
-  float b = 4.730041;
-  float s = 0.98250222;
-  return 0.5 * (cosh(b * x) + cos(b * x) - s * (sinh(b * x) + sin(b * x)));
+float shape(float x, float b, float s) {
+  return 0.25 * ((1.0 - s) * exp(b * x) + (1.0 + s) * exp(-b * x)) + 0.5 * (cos(b * x) - s * sin(b * x));
+}
+float lift(float x, vec4 wave) {
+  return shape(x, 4.730041, 0.98250222) * wave.x + shape(x, 7.853205, 1.00077731) * wave.y + shape(x, 10.995608, 0.99996645) * wave.z;
 }
 void main() {
   int bar = gl_InstanceID / 4;
   int face = gl_InstanceID % 4;
   float along = float(gl_VertexID >> 1) / ${PARTS}.0;
   float side = float(gl_VertexID & 1) * 2.0 - 1.0;
-  float wave = uBars[bar].x;
+  vec4 wave = uWaves[bar];
   vec2 q = face == 0 ? vec2(side, 1.0) : face == 1 ? vec2(1.0, -side) : face == 2 ? vec2(-side, -1.0) : vec2(-1.0, side);
   vec3 n = face == 0 ? vec3(0, 1, 0) : face == 1 ? vec3(1, 0, 0) : face == 2 ? vec3(0, -1, 0) : vec3(-1, 0, 0);
-  float slope = (bend(min(along + 0.01, 1.0)) - bend(max(along - 0.01, 0.0))) * wave * 12.0;
+  float slope = (lift(min(along + 0.01, 1.0), wave) - lift(max(along - 0.01, 0.0), wave)) * 50.0 / uLong;
   vec3 p = vec3((float(bar) - ${((COUNT - 1) / 2).toFixed(1)}) * ${GAP}, 0.0, (along - 0.5) * uLong);
   p.x += q.x * ${HALF};
-  p.y += q.y * uThick + bend(along) * wave;
+  p.y += q.y * uThick + lift(along, wave);
   vNormal = normalize(n + (face % 2 == 0 ? vec3(0.0, 0.0, -slope * n.y) : vec3(0.0)));
   vWorld = p;
   vAlong = along;
@@ -69,13 +72,13 @@ void main() {
   color = vec4(c, 1.0);
 }`
 
-/** Bars that ring. The bending is slowed down and enlarged so that it can be seen. */
+/** Bars that ring in their three lowest bending modes, 400 times slower than real and enlarged. */
 export class Chimes implements Scene {
   orbit = { yaw: 0.06, pitch: 0.78, distance: 8.6, nearest: 4, farthest: 15, low: 0.15, high: 1.5, drift: 0, fov: 0.62, spread: 1.6 }
   bloom = 0.35
   programs: Program[]
   private bars: Program
-  private struck = ELEMENTS.map(() => ({ age: 99, place: 0.5, life: 1 }))
+  private struck = ELEMENTS.map(() => ({ age: 99, place: 0.5, life: 1, tone: 0 }))
   private latest = 8
   private wait = 0
   private step = 0
@@ -100,7 +103,7 @@ export class Chimes implements Scene {
     const { length, thick } = frame.settings
     const tone = pitch(element.stiffness, element.density, length, thick)
     this.latest = bar
-    this.struck[bar] = { age: 0, place, life: Math.min(3, Math.max(0.08, 1 / (Math.PI * tone * (element.loss + 0.0006)))) }
+    this.struck[bar] = { age: 0, place, tone, life: Math.min(3, Math.max(0.08, 1 / (Math.PI * tone * (element.loss + 0.0006)))) }
     frame.sounds.ring(tone, element.loss, 0.9, place, touch)
   }
 
@@ -145,13 +148,20 @@ export class Chimes implements Scene {
     gl.enable(gl.DEPTH_TEST)
     device.bare()
     const bars = new Float32Array(COUNT * 4)
-    this.struck.forEach(({ age, place, life }, i) => {
+    const waves = new Float32Array(COUNT * 4)
+    this.struck.forEach(({ age, place, life, tone }, i) => {
       const loud = Math.exp(-age / Math.max(0.35, life))
-      bars.set([Math.cos(age * 42) * loud * 0.13, loud, place, Math.exp(-age * 7)], i * 4)
+      bars.set([0, loud, place, Math.exp(-age * 7)], i * 4)
+      MODES.forEach(([b], mode) => {
+        const times = (b / MODES[0][0]) ** 2
+        const hertz = (tone * times) / SLOW
+        const clear = Math.max(0, Math.min(1, (26 - hertz) / 10))
+        waves[i * 4 + mode] = ((0.26 * bending(place, mode)) / times) * Math.sin(-2 * Math.PI * hertz * age) * loud ** times * clear
+      })
     })
     const long = this.long(frame)
     const thick = settings.thick * 0.0095
-    this.bars.use({ uMatrix: camera.matrix, uEye: camera.eye, uTint: frame.tint, uTime: frame.time, uLong: long, uThick: thick, uBars: bars, uColors: this.colors })
+    this.bars.use({ uMatrix: camera.matrix, uEye: camera.eye, uTint: frame.tint, uTime: frame.time, uLong: long, uThick: thick, uBars: bars, uWaves: waves, uColors: this.colors })
       .texture("uNoise", 0, frame.noise)
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (PARTS + 1) * 2, COUNT * 4)
     ELEMENTS.forEach((element, i) => frame.label(element.symbol, [(i - (COUNT - 1) / 2) * GAP, thick, long / 2 + 0.3]))
