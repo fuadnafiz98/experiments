@@ -6,7 +6,7 @@ from reef import schema as schemas_module
 from reef.store import Store
 
 SPARSE = {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}}
-REFUSAL = "Set layout on creation or copy into a new namespace"
+REFUSAL = "Cannot change the sharding of an existing namespace"
 
 
 def write(client, name, body):

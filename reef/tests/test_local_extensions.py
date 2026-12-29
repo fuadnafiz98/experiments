@@ -270,7 +270,8 @@ def test_strict_filters_refuse_an_unknown_attribute(client, extend, filters):
         {"rank_by": ["text", "ANN", ["Embed", "reef"]], "limit": 2, "filters": filters},
     ):
         assert error(ask(client, part)).startswith(MISSPELLED)
-        assert error(client.post(DOCS + "/explain_query", json=part)).startswith(MISSPELLED)
+        if "queries" not in part:
+            assert error(client.post(DOCS + "/explain_query", json=part)).startswith(MISSPELLED)
 
 
 def test_strict_filters_accept_what_the_namespace_has(client, extend):

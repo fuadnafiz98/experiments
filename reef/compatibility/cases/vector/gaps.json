@@ -4,8 +4,7 @@
   "area": "vector search",
   "title": "Recall samples random vectors from the namespace",
   "url": "https://turbopuffer.com/docs/recall",
-  "classification": "partial",
-  "difference": "Recall can only sample a column named vector; other columns need rank_by with a query vector.",
+  "classification": "done",
   "steps": [
    {
     "method": "POST",
@@ -21,8 +20,7 @@
     "method": "POST",
     "path": "/v1/namespaces/ns/_debug/recall",
     "body": {"num": 2, "top_k": 3},
-    "documented": {"status": 200, "body": [["avg_recall", "equals", 1.0]]},
-    "observed": {"status": 400, "body": [["error", "contains", "No vectors to sample"]]}
+    "expect": {"status": 200, "body": [["avg_recall", "equals", 1.0], ["avg_exhaustive_count", "equals", 3.0]]}
    }
   ]
  },
@@ -48,7 +46,7 @@
     "path": "/v1/namespaces/ns/_debug/recall",
     "body": {"num": 101, "top_k": 1},
     "documented": {"status": 200, "body": [["avg_recall", "equals", 1.0]]},
-    "observed": {"status": 400, "body": [["error", "contains", "sample size"]]}
+    "observed": {"status": 400, "body": [["error", "contains", "from 1 to 100"]]}
    }
   ]
  },
@@ -83,8 +81,7 @@
   "area": "vector search",
   "title": "Recall rank_by with the text form [\"Embed\",text]",
   "url": "https://turbopuffer.com/docs/recall",
-  "classification": "missing",
-  "difference": "The Embed form of rank_by is refused.",
+  "classification": "done",
   "steps": [
    {
     "method": "POST",
@@ -100,8 +97,7 @@
     "method": "POST",
     "path": "/v1/namespaces/ns/_debug/recall",
     "body": {"rank_by": ["text", "ANN", ["Embed", "whale"]]},
-    "documented": {"status": 200, "body": [["avg_recall", "equals", 1.0]]},
-    "observed": {"status": 400}
+    "expect": {"status": 200, "body": [["avg_recall", "equals", 1.0]]}
    }
   ]
  },
@@ -136,8 +132,7 @@
   "area": "vector search",
   "title": "Recall on an empty namespace (page implies an unbilled answer)",
   "url": "https://turbopuffer.com/docs/recall",
-  "classification": "partial",
-  "difference": "Recall of an empty namespace is refused; the page implies an unbilled answer.",
+  "classification": "done",
   "steps": [
    {
     "method": "POST",
@@ -153,8 +148,7 @@
     "method": "POST",
     "path": "/v1/namespaces/ns/_debug/recall",
     "body": {},
-    "documented": {"status": 200},
-    "observed": {"status": 400, "body": [["error", "contains", "No vectors to sample"]]}
+    "expect": {"status": 200, "body": [["avg_recall", "equals", 1.0], ["avg_exhaustive_count", "equals", 0.0]]}
    }
   ]
  },

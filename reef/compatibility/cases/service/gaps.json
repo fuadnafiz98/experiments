@@ -285,15 +285,13 @@
     "area": "service",
     "title": "An invalid request is answered with 400, not another status",
     "url": "https://turbopuffer.com/docs/errors",
-    "classification": "partial",
-    "difference": "A copy source that is not text gives 403 instead of 400.",
+    "classification": "done",
     "steps": [
       {
         "method": "POST",
         "path": "/v2/namespaces/ns",
         "body": {"copy_from_namespace": 5},
-        "documented": {"status": 400},
-        "observed": {"status": 403, "body": [["error", "contains", "Source namespace access denied"]]}
+        "expect": {"status": 400, "body": [["error", "contains", "copy_from_namespace"]]}
       }
     ]
   }

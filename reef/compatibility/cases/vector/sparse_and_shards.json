@@ -130,7 +130,7 @@
    "title": "Pinning a sharded namespace",
    "url": "https://turbopuffer.com/docs/sharding",
    "classification": "partial",
-   "difference": "Pinning does not keep the shards warm: no replica is ready until the first query, and a write resets the state.",
+   "difference": "Pinning does not keep the shards warm: the first query after a write is cold.",
    "steps": [
      {
        "method": "POST",
@@ -160,8 +160,7 @@
      {
        "method": "GET",
        "path": "/v2/namespaces/ns/metadata",
-       "documented": {"status": 200, "body": [["pinning.status.ready_replicas", "equals", 1]]},
-       "observed": {"status": 200, "body": [["pinning.status.ready_replicas", "equals", 0]]}
+       "expect": {"status": 200, "body": [["pinning.status.ready_replicas", "equals", 1]]}
      },
      {
        "method": "POST",
@@ -181,6 +180,19 @@
            ["sharding.num_shards", "equals", 4]
          ]
        }
+     },
+     {
+       "method": "POST",
+       "path": "/v2/namespaces/ns",
+       "body": {"deletes": [8]},
+       "expect": {"status": 200}
+     },
+     {
+       "method": "POST",
+       "path": "/v2/namespaces/ns/query",
+       "body": {"rank_by": ["vector", "ANN", [1, 0]], "limit": 2},
+       "documented": {"status": 200, "body": [["performance.cache_temperature", "equals", "hot"]]},
+       "observed": {"status": 200, "body": [["performance.cache_temperature", "equals", "cold"]]}
      }
    ]
  },

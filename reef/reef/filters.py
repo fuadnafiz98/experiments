@@ -83,7 +83,10 @@ def _compile_filter(expr, schema, *, allow_ref_new, _depth=0):
             child = _compile_filter(expr[1], schema, allow_ref_new=allow_ref_new, _depth=_depth + 1)
             return lambda row, new=None: not child(row, new)
         if name not in {"And", "Or"} or not isinstance(expr[1], (list, tuple)):
-            raise ValueError("Invalid logical filter")
+            raise ValueError(
+                f"Invalid filter that begins with {name!r}: expected [attribute, operator, value], "
+                "['And' or 'Or', filters] or ['Not', filter]"
+            )
         children = [
             _compile_filter(child, schema, allow_ref_new=allow_ref_new, _depth=_depth + 1)
             for child in expr[1]

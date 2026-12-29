@@ -475,6 +475,11 @@ def _score(rows, expr, schema, corpus, *, depth=0, guarded=False):
         ]
     from .filters import compile_filter
 
+    if len(expr) == 2 and op not in ("And", "Or", "Not"):
+        raise ValueError(
+            f"Invalid ranking that begins with {op!r}: expected [attribute, 'asc' or 'desc'], "
+            "[attribute, operator, value] or a score expression"
+        )
     predicate = compile_filter(expr, schema)
     if isinstance(corpus, BM25Corpus) and (ids := corpus.matching.get(id(expr))) is not None:
         return [float(row["id"] in ids and predicate(row)) for row in rows]

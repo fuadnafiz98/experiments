@@ -1,0 +1,1163 @@
+{
+ "source": "https://github.com/turbopuffer/turbopuffer-openapi/blob/cdf9f4bd8aca51f60d78f704748cc4f555ebc7a4/openapi.yml",
+ "changes": "Only the schemas of answers, without descriptions, defaults and examples.",
+ "licence": "Copyright 2026 turbopuffer\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.",
+ "answers": [
+  {
+   "method": "GET",
+   "path": "/v1/namespaces",
+   "status": "200",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "namespaces": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/NamespaceSummary"
+      }
+     },
+     "next_cursor": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/v1/namespaces",
+   "status": "default",
+   "schema": {
+    "$ref": "#/components/schemas/ErrorResponse"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/v1/namespaces/{namespace}/schema",
+   "status": "200",
+   "schema": {
+    "type": "object",
+    "additionalProperties": {
+     "$ref": "#/components/schemas/AttributeSchemaConfig"
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/v1/namespaces/{namespace}/schema",
+   "status": "default",
+   "schema": {
+    "$ref": "#/components/schemas/ErrorResponse"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/v1/namespaces/{namespace}/schema",
+   "status": "200",
+   "schema": {
+    "type": "object",
+    "additionalProperties": {
+     "$ref": "#/components/schemas/AttributeSchemaConfig"
+    }
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/v1/namespaces/{namespace}/schema",
+   "status": "default",
+   "schema": {
+    "$ref": "#/components/schemas/ErrorResponse"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/v2/namespaces/{namespace}/metadata",
+   "status": "200",
+   "schema": {
+    "$ref": "#/components/schemas/NamespaceMetadata"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/v2/namespaces/{namespace}/metadata",
+   "status": "default",
+   "schema": {
+    "$ref": "#/components/schemas/ErrorResponse"
+   }
+  },
+  {
+   "method": "PATCH",
+   "path": "/v1/namespaces/{namespace}/metadata",
+   "status": "200",
+   "schema": {
+    "$ref": "#/components/schemas/NamespaceMetadata"
+   }
+  },
+  {
+   "method": "PATCH",
+   "path": "/v1/namespaces/{namespace}/metadata",
+   "status": "default",
+   "schema": {
+    "$ref": "#/components/schemas/ErrorResponse"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/v1/namespaces/{namespace}/hint_cache_warm",
+   "status": "202",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "status": {
+      "const": "ACCEPTED"
+     },
+     "message": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "status"
+    ]
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/v1/namespaces/{namespace}/hint_cache_warm",
+   "status": "default",
+   "schema": {
+    "$ref": "#/components/schemas/ErrorResponse"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/v1/namespaces/{namespace}/_debug/recall",
+   "status": "200",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "avg_recall": {
+      "type": "number"
+     },
+     "avg_exhaustive_count": {
+      "type": "number"
+     },
+     "avg_ann_count": {
+      "type": "number"
+     },
+     "ground_truth": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "query_vector": {
+         "type": "array",
+         "items": {
+          "type": "number"
+         }
+        },
+        "nearest_neighbors": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/Row"
+         }
+        }
+       },
+       "required": [
+        "query_vector",
+        "nearest_neighbors"
+       ]
+      }
+     }
+    },
+    "required": [
+     "avg_recall",
+     "avg_exhaustive_count",
+     "avg_ann_count"
+    ]
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/v1/namespaces/{namespace}/_debug/recall",
+   "status": "default",
+   "schema": {
+    "$ref": "#/components/schemas/ErrorResponse"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/v2/namespaces/{namespace}",
+   "status": "200",
+   "schema": {
+    "$ref": "#/components/schemas/WriteResult"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/v2/namespaces/{namespace}",
+   "status": "default",
+   "schema": {
+    "$ref": "#/components/schemas/ErrorResponse"
+   }
+  },
+  {
+   "method": "DELETE",
+   "path": "/v2/namespaces/{namespace}",
+   "status": "200",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "status": {
+      "const": "OK"
+     }
+    },
+    "required": [
+     "status"
+    ]
+   }
+  },
+  {
+   "method": "DELETE",
+   "path": "/v2/namespaces/{namespace}",
+   "status": "404",
+   "schema": {
+    "$ref": "#/components/schemas/ErrorResponse"
+   }
+  },
+  {
+   "method": "DELETE",
+   "path": "/v2/namespaces/{namespace}",
+   "status": "default",
+   "schema": {
+    "$ref": "#/components/schemas/ErrorResponse"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/v2/namespaces/{namespace}/query",
+   "status": "200",
+   "schema": {
+    "$ref": "#/components/schemas/QueryResult"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/v2/namespaces/{namespace}/query",
+   "status": "default",
+   "schema": {
+    "$ref": "#/components/schemas/ErrorResponse"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/v2/namespaces/{namespace}/query",
+   "status": "200",
+   "schema": {
+    "$ref": "#/components/schemas/MultiQueryResult"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/v2/namespaces/{namespace}/async",
+   "status": "202",
+   "schema": {
+    "type": "object",
+    "required": [
+     "token"
+    ],
+    "properties": {
+     "token": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/v2/namespaces/{namespace}/async",
+   "status": "default",
+   "schema": {
+    "$ref": "#/components/schemas/ErrorResponse"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/v1/namespaces/{namespace}/operations/{token}",
+   "status": "200",
+   "schema": {
+    "$ref": "#/components/schemas/CopyFromNamespaceOperation"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/v1/namespaces/{namespace}/operations/{token}",
+   "status": "default",
+   "schema": {
+    "$ref": "#/components/schemas/ErrorResponse"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/v2/namespaces/{namespace}/explain_query",
+   "status": "200",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "plan_text": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/v2/namespaces/{namespace}/explain_query",
+   "status": "default",
+   "schema": {
+    "$ref": "#/components/schemas/ErrorResponse"
+   }
+  }
+ ],
+ "schemas": {
+  "AggregationGroup": {
+   "type": "object",
+   "additionalProperties": true
+  },
+  "Ann": {
+   "oneOf": [
+    {
+     "type": "boolean"
+    },
+    {
+     "$ref": "#/components/schemas/AnnConfig"
+    }
+   ]
+  },
+  "AnnConfig": {
+   "type": "object",
+   "properties": {
+    "distance_metric": {
+     "$ref": "#/components/schemas/DistanceMetric"
+    },
+    "late_interaction": {
+     "type": "boolean"
+    }
+   }
+  },
+  "AttributeEmbed": {
+   "oneOf": [
+    {
+     "type": "string"
+    },
+    {
+     "$ref": "#/components/schemas/AttributeEmbedConfig"
+    },
+    {
+     "type": "null"
+    }
+   ]
+  },
+  "AttributeEmbedConfig": {
+   "type": "object",
+   "properties": {
+    "attribute": {
+     "type": "string"
+    },
+    "model": {
+     "type": "string"
+    },
+    "dims": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "model"
+   ]
+  },
+  "AttributeSchemaConfig": {
+   "type": "object",
+   "properties": {
+    "type": {
+     "$ref": "#/components/schemas/AttributeType"
+    },
+    "filterable": {
+     "type": "boolean"
+    },
+    "regex": {
+     "type": "boolean"
+    },
+    "glob": {
+     "type": "boolean"
+    },
+    "fuzzy": {
+     "type": "boolean"
+    },
+    "full_text_search": {
+     "$ref": "#/components/schemas/FullTextSearch"
+    },
+    "ann": {
+     "$ref": "#/components/schemas/Ann"
+    },
+    "sparse_knn": {
+     "$ref": "#/components/schemas/SparseKnn"
+    },
+    "embed": {
+     "$ref": "#/components/schemas/AttributeEmbed"
+    }
+   },
+   "required": [
+    "type"
+   ]
+  },
+  "AttributeType": {
+   "type": "string"
+  },
+  "CopyFromNamespaceOperation": {
+   "oneOf": [
+    {
+     "type": "object",
+     "required": [
+      "status",
+      "start_time"
+     ],
+     "properties": {
+      "status": {
+       "const": "running"
+      },
+      "start_time": {
+       "type": "string",
+       "format": "date-time"
+      },
+      "progress": {
+       "type": "string"
+      },
+      "progress_percent": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 100
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "status",
+      "start_time",
+      "finish_time",
+      "result"
+     ],
+     "properties": {
+      "status": {
+       "const": "finished"
+      },
+      "start_time": {
+       "type": "string",
+       "format": "date-time"
+      },
+      "finish_time": {
+       "type": "string",
+       "format": "date-time"
+      },
+      "result": {
+       "$ref": "#/components/schemas/CopyFromNamespaceOperationResult"
+      }
+     }
+    }
+   ]
+  },
+  "CopyFromNamespaceOperationResult": {
+   "oneOf": [
+    {
+     "type": "object",
+     "required": [
+      "success"
+     ],
+     "properties": {
+      "success": {
+       "allOf": [
+        {
+         "$ref": "#/components/schemas/WriteResult"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "error"
+     ],
+     "properties": {
+      "error": {
+       "$ref": "#/components/schemas/OperationError"
+      }
+     }
+    }
+   ]
+  },
+  "DistanceMetric": {
+   "anyOf": [
+    {
+     "const": "cosine_distance"
+    },
+    {
+     "const": "euclidean_squared"
+    }
+   ]
+  },
+  "Encryption": {
+   "oneOf": [
+    {
+     "type": "object",
+     "properties": {
+      "mode": {
+       "const": "customer-managed"
+      },
+      "key_name": {
+       "type": "string"
+      },
+      "encryption_context": {
+       "type": "object",
+       "additionalProperties": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "mode",
+      "key_name"
+     ]
+    },
+    {
+     "type": "object",
+     "properties": {
+      "mode": {
+       "const": "default"
+      }
+     },
+     "required": [
+      "mode"
+     ]
+    }
+   ]
+  },
+  "ErrorResponse": {
+   "type": "object",
+   "required": [
+    "status",
+    "error"
+   ],
+   "properties": {
+    "status": {
+     "const": "error"
+    },
+    "error": {
+     "type": "string"
+    },
+    "help_url": {
+     "type": "string"
+    }
+   }
+  },
+  "FullTextSearch": {
+   "oneOf": [
+    {
+     "type": "boolean"
+    },
+    {
+     "$ref": "#/components/schemas/FullTextSearchConfig"
+    }
+   ]
+  },
+  "FullTextSearchConfig": {
+   "type": "object",
+   "properties": {
+    "k1": {
+     "type": "number"
+    },
+    "b": {
+     "type": "number"
+    },
+    "language": {
+     "$ref": "#/components/schemas/Language"
+    },
+    "stemming": {
+     "type": "boolean"
+    },
+    "remove_stopwords": {
+     "type": "boolean"
+    },
+    "ascii_folding": {
+     "type": "boolean"
+    },
+    "case_sensitive": {
+     "type": "boolean"
+    },
+    "max_token_length": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "tokenizer": {
+     "$ref": "#/components/schemas/Tokenizer"
+    }
+   }
+  },
+  "Id": {
+   "anyOf": [
+    {
+     "type": "string",
+     "format": "uuid"
+    },
+    {
+     "type": "string"
+    },
+    {
+     "type": "integer",
+     "minimum": 0
+    }
+   ]
+  },
+  "Language": {
+   "oneOf": [
+    {
+     "const": "arabic"
+    },
+    {
+     "const": "danish"
+    },
+    {
+     "const": "dutch"
+    },
+    {
+     "const": "english"
+    },
+    {
+     "const": "finnish"
+    },
+    {
+     "const": "french"
+    },
+    {
+     "const": "german"
+    },
+    {
+     "const": "greek"
+    },
+    {
+     "const": "hungarian"
+    },
+    {
+     "const": "italian"
+    },
+    {
+     "const": "norwegian"
+    },
+    {
+     "const": "portuguese"
+    },
+    {
+     "const": "romanian"
+    },
+    {
+     "const": "russian"
+    },
+    {
+     "const": "spanish"
+    },
+    {
+     "const": "swedish"
+    },
+    {
+     "const": "tamil"
+    },
+    {
+     "const": "turkish"
+    }
+   ]
+  },
+  "MultiQueryResult": {
+   "type": "object",
+   "properties": {
+    "results": {
+     "type": "array",
+     "items": {
+      "$ref": "#/components/schemas/SingleQueryResult"
+     }
+    },
+    "performance": {
+     "$ref": "#/components/schemas/QueryPerformance"
+    },
+    "billing": {
+     "$ref": "#/components/schemas/QueryBilling"
+    }
+   },
+   "required": [
+    "performance",
+    "billing",
+    "results"
+   ]
+  },
+  "NamespaceMetadata": {
+   "type": "object",
+   "properties": {
+    "schema": {
+     "type": "object",
+     "additionalProperties": {
+      "$ref": "#/components/schemas/AttributeSchemaConfig"
+     }
+    },
+    "approx_row_count": {
+     "type": "integer",
+     "minimum": 0,
+     "format": "int64"
+    },
+    "approx_logical_bytes": {
+     "type": "integer",
+     "minimum": 0,
+     "format": "int64"
+    },
+    "created_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "updated_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "last_write_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "encryption": {
+     "$ref": "#/components/schemas/Encryption"
+    },
+    "index": {
+     "oneOf": [
+      {
+       "type": "object",
+       "properties": {
+        "status": {
+         "const": "up-to-date"
+        }
+       },
+       "required": [
+        "status"
+       ]
+      },
+      {
+       "type": "object",
+       "properties": {
+        "status": {
+         "const": "updating"
+        },
+        "unindexed_bytes": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "unindexed_rows": {
+         "type": "integer",
+         "minimum": 0
+        }
+       },
+       "required": [
+        "status",
+        "unindexed_bytes",
+        "unindexed_rows"
+       ]
+      }
+     ]
+    },
+    "pinning": {
+     "$ref": "#/components/schemas/PinningConfigResponse"
+    },
+    "sharding": {
+     "$ref": "#/components/schemas/ShardingConfig"
+    },
+    "read_only": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "schema",
+    "approx_logical_bytes",
+    "approx_row_count",
+    "created_at",
+    "updated_at",
+    "encryption",
+    "index"
+   ]
+  },
+  "NamespaceSummary": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "id"
+   ]
+  },
+  "OperationError": {
+   "type": "object",
+   "required": [
+    "status_code",
+    "detail"
+   ],
+   "properties": {
+    "status_code": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "detail": {
+     "$ref": "#/components/schemas/ErrorResponse"
+    }
+   }
+  },
+  "PinningConfig": {
+   "type": "object",
+   "properties": {
+    "replicas": {
+     "type": "integer",
+     "format": "int64",
+     "minimum": 1
+    }
+   }
+  },
+  "PinningConfigResponse": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/PinningConfig"
+    },
+    {
+     "type": "object",
+     "properties": {
+      "status": {
+       "$ref": "#/components/schemas/PinningStatus"
+      }
+     }
+    }
+   ]
+  },
+  "PinningStatus": {
+   "type": "object",
+   "properties": {
+    "updated_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "ready_replicas": {
+     "type": "integer",
+     "minimum": 0,
+     "format": "int64"
+    },
+    "replicas": {
+     "type": "integer",
+     "minimum": 0,
+     "format": "int64"
+    },
+    "utilization": {
+     "type": "number"
+    }
+   },
+   "required": [
+    "updated_at",
+    "ready_replicas",
+    "replicas",
+    "utilization"
+   ]
+  },
+  "QueryBilling": {
+   "type": "object",
+   "properties": {
+    "billable_logical_bytes_queried": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "billable_logical_bytes_returned": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "billable_logical_bytes_queried",
+    "billable_logical_bytes_returned"
+   ]
+  },
+  "QueryPerformance": {
+   "type": "object",
+   "properties": {
+    "cache_hit_ratio": {
+     "type": "number"
+    },
+    "cache_temperature": {
+     "type": "string"
+    },
+    "server_total_ms": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "query_execution_ms": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "exhaustive_search_count": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "approx_namespace_size": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "embedding_tokens": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "embedding_ms": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "cache_hit_ratio",
+    "cache_temperature",
+    "server_total_ms",
+    "query_execution_ms",
+    "exhaustive_search_count",
+    "approx_namespace_size"
+   ]
+  },
+  "QueryResult": {
+   "type": "object",
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/SingleQueryResult"
+    },
+    {
+     "type": "object",
+     "properties": {
+      "performance": {
+       "$ref": "#/components/schemas/QueryPerformance"
+      },
+      "billing": {
+       "$ref": "#/components/schemas/QueryBilling"
+      }
+     },
+     "required": [
+      "performance",
+      "billing"
+     ]
+    }
+   ]
+  },
+  "Row": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "$ref": "#/components/schemas/Id"
+    },
+    "vector": {
+     "$ref": "#/components/schemas/Vector"
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "additionalProperties": true
+  },
+  "ShardingConfig": {
+   "type": "object",
+   "properties": {
+    "num_shards": {
+     "type": "integer",
+     "format": "int32",
+     "minimum": 1
+    }
+   },
+   "required": [
+    "num_shards"
+   ]
+  },
+  "SingleQueryResult": {
+   "type": "object",
+   "properties": {
+    "aggregations": {
+     "type": "object",
+     "additionalProperties": true
+    },
+    "aggregation_groups": {
+     "type": "array",
+     "items": {
+      "$ref": "#/components/schemas/AggregationGroup"
+     }
+    },
+    "rows": {
+     "type": "array",
+     "items": {
+      "$ref": "#/components/schemas/Row"
+     }
+    }
+   }
+  },
+  "SparseDistanceMetric": {
+   "anyOf": [
+    {
+     "const": "dot_product"
+    }
+   ]
+  },
+  "SparseKnn": {
+   "type": "object",
+   "properties": {
+    "distance_metric": {
+     "$ref": "#/components/schemas/SparseDistanceMetric"
+    }
+   },
+   "required": [
+    "distance_metric"
+   ]
+  },
+  "Tokenizer": {
+   "oneOf": [
+    {
+     "const": "pre_tokenized_array"
+    },
+    {
+     "const": "word_v0"
+    },
+    {
+     "const": "word_v1"
+    },
+    {
+     "const": "word_v2"
+    },
+    {
+     "const": "word_v3"
+    },
+    {
+     "const": "word_v4"
+    },
+    {
+     "const": "whitespace"
+    },
+    {
+     "const": "smartcn"
+    },
+    {
+     "const": "kuromoji"
+    },
+    {
+     "const": "nori"
+    }
+   ]
+  },
+  "Vector": {
+   "oneOf": [
+    {
+     "type": "array",
+     "items": {
+      "type": "number"
+     }
+    },
+    {
+     "type": "string"
+    }
+   ]
+  },
+  "WriteBilling": {
+   "type": "object",
+   "properties": {
+    "billable_logical_bytes_written": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "query": {
+     "$ref": "#/components/schemas/QueryBilling"
+    }
+   },
+   "required": [
+    "billable_logical_bytes_written"
+   ]
+  },
+  "WritePerformance": {
+   "type": "object",
+   "properties": {
+    "server_total_ms": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "embedding_tokens": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "embedding_ms": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "server_total_ms"
+   ]
+  },
+  "WriteResult": {
+   "type": "object",
+   "properties": {
+    "status": {
+     "const": "OK"
+    },
+    "message": {
+     "type": "string"
+    },
+    "rows_affected": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "rows_upserted": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "rows_patched": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "rows_deleted": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "rows_remaining": {
+     "type": "boolean"
+    },
+    "upserted_ids": {
+     "type": "array",
+     "items": {
+      "$ref": "#/components/schemas/Id"
+     }
+    },
+    "patched_ids": {
+     "type": "array",
+     "items": {
+      "$ref": "#/components/schemas/Id"
+     }
+    },
+    "deleted_ids": {
+     "type": "array",
+     "items": {
+      "$ref": "#/components/schemas/Id"
+     }
+    },
+    "billing": {
+     "$ref": "#/components/schemas/WriteBilling"
+    },
+    "performance": {
+     "$ref": "#/components/schemas/WritePerformance"
+    }
+   },
+   "required": [
+    "status",
+    "message",
+    "rows_affected",
+    "billing"
+   ]
+  }
+ }
+}

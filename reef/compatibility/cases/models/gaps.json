@@ -87,8 +87,7 @@
   "area": "models and copies",
   "title": "patch_rows on an embedded attribute -> 400",
   "url": "https://turbopuffer.com/docs/embedding",
-  "classification": "partial",
-  "difference": "The status is the same, the wording differs.",
+  "classification": "done",
   "steps": [
    {
     "method": "POST",
@@ -104,31 +103,28 @@
     "method": "POST",
     "path": "/v2/namespaces/ns",
     "body": {"patch_rows": [{"id": 1, "text": "x"}]},
-    "documented": {
+    "expect": {
      "status": 400,
      "body": [["error", "contains", "patching embedded attributes is currently unsupported"]]
-    },
-    "observed": {"status": 400, "body": [["error", "contains", "cannot patch embedding source"]]}
+    }
    },
    {
     "method": "POST",
     "path": "/v2/namespaces/ns",
     "body": {"patch_columns": {"id": [1], "text": ["x"]}},
-    "documented": {
+    "expect": {
      "status": 400,
      "body": [["error", "contains", "patching embedded attributes is currently unsupported"]]
-    },
-    "observed": {"status": 400, "body": [["error", "contains", "cannot patch embedding source"]]}
+    }
    },
    {
     "method": "POST",
     "path": "/v2/namespaces/ns",
     "body": {"patch_by_filter": {"filters": ["id", "Eq", 1], "patch": {"text": "x"}}},
-    "documented": {
+    "expect": {
      "status": 400,
      "body": [["error", "contains", "patching embedded attributes is currently unsupported"]]
-    },
-    "observed": {"status": 400, "body": [["error", "contains", "cannot patch embedding source"]]}
+    }
    }
   ]
  },
@@ -137,8 +133,7 @@
   "area": "models and copies",
   "title": "HTTP 429 when the model provider limits the rate",
   "url": "https://turbopuffer.com/docs/embedding",
-  "classification": "partial",
-  "difference": "The status is the same, the wording differs.",
+  "classification": "done",
   "environment": {"REEF_EMBED_MODELS": "{\"voyage/voyage-4\": {}, \"baai/bge-m3\": {}}", "REEF_MODEL_RETRIES": "0"},
   "model_endpoint": {"status": 429, "headers": {"Retry-After": "7"}},
   "steps": [
@@ -150,11 +145,10 @@
      "schema": {"text": {"type": "string", "embed": "baai/bge-m3"}},
      "upsert_rows": [{"id": 1, "text": "a refused text"}]
     },
-    "documented": {
+    "expect": {
      "status": 429,
      "body": [["error", "contains", "We've been rate limited by our model provider"]]
-    },
-    "observed": {"status": 429, "body": [["error", "absent", false]]}
+    }
    }
   ]
  },

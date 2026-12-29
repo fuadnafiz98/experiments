@@ -277,8 +277,10 @@ def _copy(store, name, token, size):
         db.execute("SAVEPOINT clone")
         try:
             _check_lifetimes(db, lifetimes)
+            started = time.monotonic()
             with _measured(db, token, *size):
                 copied = store.write(db, name, json.loads(body))
+            copied["performance"] = {"server_total_ms": round(1000 * (time.monotonic() - started))}
             state["result"] = {"success": copied}
         except (ValueError, KeyUnavailable) as exc:
             db.execute("ROLLBACK TO clone")

@@ -164,10 +164,10 @@ def checkRegion (region : Option Str) : Value → Verdict Unit
   | .text r => if r.all isSpace = false ∧ some r = region then .ok () else .invalid
   | _ => .invalid
 
-/-- Let `out` pass if the grant may read the namespace that the value names. -/
+/-- Let `out` pass if the grant may read the namespace that the value names. Only text is a name. -/
 def permit (g : Grant) (out : Source) : Value → Verdict Source
   | .text s => if g.allows .read && g.covers s then .ok out else .forbidden
-  | _ => .forbidden
+  | _ => .invalid
 
 def checkCopy (caller : Grant) (gs : Grants) (region : Option Str) : Source → Verdict Source
   | .absent => .ok .absent

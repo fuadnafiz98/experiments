@@ -133,7 +133,10 @@ class ModelInputTooLong(ModelUnavailable):
 
 class ModelRateLimited(ModelUnavailable):
     def __init__(self, retry_after):
-        super().__init__("Model provider rate limited the request, retry shortly")
+        super().__init__(
+            "We've been rate limited by our model provider, try again soon. "
+            "If this keeps happening, please contact support."
+        )
         self.retry_after = retry_after
 
 

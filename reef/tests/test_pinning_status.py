@@ -1,4 +1,7 @@
+import base64
+import json
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from threading import Event
 
 import pytest
@@ -23,16 +26,18 @@ def test_pinning_status_reports_active_matching_snapshot(tmp_path, monkeypatch):
     auth = {"Authorization": "Bearer local"}
     base = "/v2/namespaces/docs"
     legacy = "/v1/namespaces/docs/metadata"
-    cold = {"ready_replicas": 0, "replicas": 0, "utilization": 0.0}
     ready = {"ready_replicas": 2, "replicas": 2, "utilization": 0.0}
     with TestClient(create_app(tmp_path / "cache.db", "local"), headers=auth) as client:
         assert client.post(base, json={"upsert_rows": [{"id": 1}]}).is_success
         assert client.patch(legacy, json={"pinning": {"replicas": 2}}).is_success
 
         def status():
-            return client.get(base + "/metadata").json()["pinning"]
+            pinning = client.get(base + "/metadata").json()["pinning"]
+            age = datetime.now(UTC) - datetime.fromisoformat(pinning["status"].pop("updated_at"))
+            assert timedelta(seconds=-1) < age < timedelta(seconds=60)
+            return pinning
 
-        assert status() == {"replicas": 2, "status": cold}
+        assert status() == {"replicas": 2, "status": ready}
         assert client.get(legacy).json()["approx_num_rows"] == 1
         body = {"rank_by": ["id", "asc"], "top_k": 1}
         assert client.post(base + "/query", json=body).is_success
@@ -43,7 +48,7 @@ def test_pinning_status_reports_active_matching_snapshot(tmp_path, monkeypatch):
                 assert busy.wait(5)
                 assert status()["status"] == ready | {"utilization": 0.5}
                 assert client.post(base, json={"upsert_rows": [{"id": 2}]}).is_success
-                assert status()["status"] == cold
+                assert status()["status"] == ready
                 assert client.post(base + "/query", json=body).is_success
                 assert status()["status"] == ready
             finally:
@@ -51,6 +56,33 @@ def test_pinning_status_reports_active_matching_snapshot(tmp_path, monkeypatch):
             assert request.result(5).is_success
         assert client.patch(legacy, json={"pinning": None}).is_success
         assert "pinning" not in client.get(base + "/metadata").json()
+
+
+def test_pinning_a_namespace_warms_it(client, monkeypatch):
+    warmed = []
+    monkeypatch.setattr(client.app.state.warmer, "hint", warmed.append)
+    assert client.post("/v2/namespaces/docs", json={"upsert_rows": [{"id": 1}]}).is_success
+    for pinning, expected in ((True, ["docs"]), ({}, ["docs"] * 2), (None, ["docs"] * 2)):
+        answer = client.patch("/v1/namespaces/docs/metadata", json={"pinning": pinning})
+        assert answer.is_success and warmed == expected
+
+
+def test_no_replica_is_ready_while_the_encryption_key_is_missing(tmp_path, monkeypatch):
+    keys = tmp_path / "keys.json"
+    keys.write_text(json.dumps({"a": base64.b64encode(bytes(32)).decode()}))
+    monkeypatch.setenv("REEF_KEYS_FILE", str(keys))
+    auth = {"Authorization": "Bearer local"}
+    url = "/v2/namespaces/docs"
+    encrypted = {"encryption": {"mode": "customer-managed", "key_name": "a"}, "upsert_rows": [{"id": 1}]}
+    with TestClient(create_app(tmp_path / "keys.db", "local"), headers=auth) as client:
+        assert client.post(url, json=encrypted).is_success
+        assert client.patch("/v1/namespaces/docs/metadata", json={"pinning": {"replicas": 3}}).is_success
+        assert client.get(url + "/metadata").json()["pinning"]["status"]["ready_replicas"] == 3
+    monkeypatch.delenv("REEF_KEYS_FILE")
+    with TestClient(create_app(tmp_path / "keys.db", "local"), headers=auth) as client:
+        assert client.post(url + "/query", json={"limit": 1}).status_code == 503
+        status = client.get(url + "/metadata").json()["pinning"]["status"]
+        assert (status["ready_replicas"], status["replicas"]) == (0, 3)
 
 
 def test_maximum_pins_allows_updates_and_reuses_released_capacity(tmp_path):

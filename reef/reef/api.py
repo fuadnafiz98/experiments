@@ -12,6 +12,7 @@ import io
 import json
 import logging
 import os
+import re
 import shutil
 import sqlite3
 import sys
@@ -30,8 +31,9 @@ from fastapi import BackgroundTasks, Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException
-from starlette.middleware.gzip import GZipMiddleware
+from starlette.middleware.gzip import GZipMiddleware, IdentityResponder
 
 from . import (
     access,
@@ -74,7 +76,7 @@ from .models import (
     unresolved,
 )
 from .models import search as run_search
-from .query import DuplicateField, accept_order_by, unknown_attributes
+from .query import DuplicateField, accept_order_by, rank_by_id, unknown_attributes
 from .schema import embedding_aliases, public_schema
 from .source import (
     IndexedSource,
@@ -93,7 +95,8 @@ logger = logging.getLogger("reef")
 V1 = "/v1/namespaces/{name}"
 V2 = "/v2/namespaces/{name}"
 WRITE_ROUTES = frozenset({V1, V2})
-RANKING_ROUTES = frozenset({V1 + "/query", V2 + "/query", V2 + "/explain_query", V1 + "/_debug/recall"})
+QUERY_ROUTES = frozenset({V2 + "/query", V2 + "/explain_query"})
+RANKING_ROUTES = QUERY_ROUTES | {V1 + "/query", V1 + "/_debug/recall"}
 DEFAULT_MAX_WRITE_BODY = 512_000_000
 DEFAULT_MAX_QUERY_BODY = 4 * 1024**2
 DEFAULT_MAX_QUERY_CONTAINERS = 100_000
@@ -140,6 +143,23 @@ NO_ROUTE = "No endpoint has this path"
 NO_ROUTE_BELOW_NAMESPACES = (
     f"{NO_ROUTE}; a namespace name has 1 to 128 letters, digits, underscores, dots and hyphens"
 )
+
+
+GZIP_REFUSED = re.compile(r"(?:^|,)\s*gzip\s*;\s*q=0(?:\.0*)?\s*(?:,|$)", re.IGNORECASE)
+
+
+class Compression(GZipMiddleware):
+    """Compresses answers for clients that accept gzip; its base takes `gzip;q=0`, a refusal, for consent."""
+
+    async def __call__(self, scope, receive, send):
+        accepted = Headers(scope=scope).get("accept-encoding", "") if scope["type"] == "http" else ""
+        if GZIP_REFUSED.search(accepted):
+            plain = IdentityResponder(
+                self.app, self.minimum_size, exclude_content_types=self.exclude_content_types
+            )
+            await plain(scope, receive, send)
+        else:
+            await super().__call__(scope, receive, send)
 
 
 class BodyTooLarge(ValueError):
@@ -207,6 +227,8 @@ async def payload(request: Request):
     body = await run_in_threadpool(parse_body, data, encoding, limit, max_containers)
     if route in RANKING_ROUTES:
         accept_order_by(body)
+    if route in QUERY_ROUTES:
+        rank_by_id(body)
     if route in (V1, V2, V2 + "/async"):
         request.state.source = audit.source_of(body)
         body = request.state.grant.check_sources(body, request.state.grants, request.app.state.region)
@@ -245,7 +267,7 @@ def metadata(db, info, v1=False, cache=None):
     if pin:
         result["pinning"] = {"replicas": pin[0]}
         if cache is not None:
-            result["pinning"]["status"] = cache.status(info["name"], pin[1], pin[0])
+            result["pinning"]["status"] = cache.status(db, info["name"], pin[1], pin[0])
     if info.get("last_write_at"):
         result["last_write_at"] = info["last_write_at"]
     if info["read_only"]:
@@ -547,7 +569,7 @@ def create_app(path=None, key=None):
     app.state.region = os.environ.get("REEF_REGION")
     app.state.require_knn_filters = os.environ.get("REEF_REQUIRE_KNN_FILTERS") == "1"
     reference_status = os.environ.get("REEF_REFERENCE_STATUS") == "1"
-    app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=GZIP_LEVEL)
+    app.add_middleware(Compression, minimum_size=1024, compresslevel=GZIP_LEVEL)
 
     @app.middleware("http")
     async def authorize(request, call_next):
@@ -743,17 +765,17 @@ def create_app(path=None, key=None):
     def namespaces(request: Request, prefix: str = "", cursor: str = "", page_size: int = 100):
         if not 1 <= page_size <= 1000:
             raise ValueError("page_size out of range")
-        last = base64.b64decode(cursor, altchars=b"-_", validate=True).decode()
+        try:
+            last = base64.b64decode(cursor, altchars=b"-_", validate=True).decode()
+        except ValueError:
+            raise ValueError("Invalid cursor: send the next_cursor of the previous page") from None
         prefixes, exact = request.state.grant.below(prefix)
         with store.transaction() as db:
             names = names_below(db, prefixes, exact, last, page_size + 1)
-        more = len(names) > page_size
-        return {
-            "namespaces": [{"id": n} for n in names[:page_size]],
-            "next_cursor": base64.urlsafe_b64encode(names[page_size - 1].encode()).decode()
-            if more
-            else None,
-        }
+        page = {"namespaces": [{"id": n} for n in names[:page_size]]}
+        if len(names) > page_size:
+            page["next_cursor"] = base64.urlsafe_b64encode(names[page_size - 1].encode()).decode()
+        return page
 
     @app.post(V2)
     def write(request: Request, tasks: BackgroundTasks, name: str, body=Depends(payload)):
@@ -847,6 +869,8 @@ def create_app(path=None, key=None):
             result = metadata(db, store.info(db, name))
         result["encryption"] = v1_encryption(result["encryption"])
         cache.release(name)
+        if body.get("pinning") not in (None, False):
+            warmer.hint(name)
         return request.state.grant.change_answer(result, body)
 
     @app.get(V1 + "/schema")
@@ -1008,6 +1032,10 @@ def create_app(path=None, key=None):
 
     @app.post(V2 + "/explain_query")
     async def explain(name: str, body=Depends(payload)):
+        if "queries" in body:
+            raise ValueError(
+                "explain_query does not support multi-queries; explain each query by itself"
+            )
         return await run_query(explain_admitted, name, body, body)
 
     def explain_admitted(name, body):
@@ -1020,7 +1048,8 @@ def create_app(path=None, key=None):
             body = without_embedding(body, info["schema"])
             run_search(source, body, info["schema"], info["metric"])
             documents, _ = payload_totals(db, name)
-        return {"plan_text": plan.describe(body, source.plans, documents, index_settings.filter_budget)}
+        (record,) = source.plans
+        return {"plan_text": plan.describe(body, record, documents, index_settings.filter_budget)}
 
     async def run_recall_operation(token):
         await to_thread.run_sync(operations.run, store, token, limiter=query_workers)
@@ -1030,6 +1059,9 @@ def create_app(path=None, key=None):
         request: Request, tasks: BackgroundTasks, name: str, body=Depends(payload)
     ):
         recall.validate(body)
+        if "Embed" in mentioned(body):
+            with provider_limit.ticket():
+                body = await to_thread.run_sync(embed_recall, name, body, limiter=provider_workers)
         if "respond-async" in request.headers.get("prefer", "").lower():
             token = await run_in_threadpool(operations.schedule_recall, store, name, body)
             tasks.add_task(run_recall_operation, token)
@@ -1042,6 +1074,14 @@ def create_app(path=None, key=None):
                 },
             )
         return await run_query(recall_admitted, name, body, body)
+
+    def embed_recall(name, body):
+        """The recall request with the text of its ranking embedded, outside its slot and snapshot."""
+        with store.transaction() as db:
+            info = store.info(db, name)
+            Codec(read_layout(db, name), store.keys)
+        with query_deadline(), until_client_leaves():
+            return recall.embedded(body, info["schema"], info["metric"])
 
     def recall_admitted(name, body):
         with interruptible(), store.transaction() as db, watch(db):

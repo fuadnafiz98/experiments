@@ -144,8 +144,7 @@
   "area": "writes",
   "title": "billing.billable_logical_bytes_written",
   "url": "https://turbopuffer.com/docs/write",
-  "classification": "partial",
-  "difference": "f16 vectors are counted at 2 bytes and i8 vectors at 1 byte per dimension instead of 4.",
+  "classification": "done",
   "steps": [
    {
     "method": "POST",
@@ -155,8 +154,7 @@
      "schema": {"vector": {"type": "[100]f16", "ann": true}},
      "upsert_rows": [{"id": 1, "vector": {"$repeat": [[0.5], 100]}}]
     },
-    "documented": {"status": 200, "body": [["billing.billable_logical_bytes_written", "at_least", 400]]},
-    "observed": {"status": 200, "body": [["billing.billable_logical_bytes_written", "at_most", 399]]}
+    "expect": {"status": 200, "body": [["billing.billable_logical_bytes_written", "at_least", 400]]}
    }
   ]
  },
@@ -194,8 +192,7 @@
   "area": "writes",
   "title": "Operation result.success with the fields of a write response",
   "url": "https://turbopuffer.com/docs/write",
-  "classification": "partial",
-  "difference": "The result of an asynchronous copy has no performance field.",
+  "classification": "done",
   "steps": [
    {
     "method": "POST",
@@ -220,10 +217,9 @@
    {
     "method": "GET",
     "path": "/v1/namespaces/copy/operations/${token}",
-    "documented": {"status": 200, "body": [["result.success.performance", "absent", false]]},
-    "observed": {
+    "expect": {
      "status": 200,
-     "body": [["result.success.status", "equals", "OK"], ["result.success.performance", "absent", true]]
+     "body": [["result.success.status", "equals", "OK"], ["result.success.performance", "absent", false]]
     }
    }
   ]

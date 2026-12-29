@@ -4,13 +4,13 @@ import random
 from contextlib import closing
 from operator import itemgetter
 
-from . import ann, bodies, ivf, readers
+from . import ann, bodies, ivf, models, readers
 from .config import env_int
 from .deadline import check, checked
 from .index_meta import columns
 from .query import query
-from .schema import _vector_values
-from .source import IndexedSource
+from .schema import _vector_values, is_vector_type, type_of
+from .source import IndexedSource, mentioned
 from .store import encode
 
 RECALL_FIELDS = frozenset({"num", "top_k", "filters", "rank_by", "include_ground_truth"})
@@ -20,7 +20,6 @@ DEFAULT_NUM = 25
 DEFAULT_TOP_K = 10
 DEFAULT_MAX_ROWS = 10_000
 DEFAULT_MAX_RESULT_BYTES = 4 * 1024**2
-SAMPLE_COLUMN = "vector"
 
 
 def max_rows():
@@ -42,8 +41,10 @@ def validate(body):
     num = body.get("num")
     if num is None:
         num = 1 if rank is not None else DEFAULT_NUM
-    if type(num) is not int or not 1 <= num <= MAX_NUM or (rank is not None and num != 1):
-        raise ValueError("Invalid recall sample size")
+    if type(num) is not int or not 1 <= num <= MAX_NUM:
+        raise ValueError(f"Recall num must be an integer from 1 to {MAX_NUM}")
+    if rank is not None and num != 1:
+        raise ValueError("Recall num must be 1 or left out with rank_by")
     top_k = body.get("top_k")
     if top_k is None:
         top_k = DEFAULT_TOP_K
@@ -56,8 +57,28 @@ def validate(body):
     return num, top_k
 
 
+def embedded(body, schema, metric):
+    """A valid recall request with the vector in place of the text that its `rank_by` embeds.
+
+    An invalid ranking or filter raises its error before the model is called.
+    """
+    if body.get("rank_by") is None or "Embed" not in mentioned(body):
+        return body
+    _, top_k = validate(body)
+    search = {"rank_by": body["rank_by"], "filters": body.get("filters"), "limit": top_k}
+    prepared = models._prepare(search, schema)
+    if not prepared.requests:
+        return body
+    models._validate(prepared, schema, metric)
+    vectors = models._embed_requests(prepared.requests, {})
+    return body | {"rank_by": prepared.with_vectors(vectors)["rank_by"]}
+
+
 def evaluate(store, db, name, body):
-    """Average recall of the namespace's ANN answers against exhaustive kNN, as the recall endpoint returns it."""
+    """Average recall of the namespace's ANN answers against exhaustive kNN, as the recall endpoint returns it.
+
+    A text to embed has to be replaced by its vector first, see `embedded`.
+    """
     token = ann.sampled.set(False)
     try:
         return _evaluate(store, db, name, body)
@@ -77,15 +98,18 @@ def _evaluate(store, db, name, body):
     ):
         raise ValueError("Expected a vector ranking")
     indexed = readers.through_index(db, info, readers.pin_of(db, name))
-    column = rank[0] if rank is not None else SAMPLE_COLUMN
+    column = rank[0] if rank is not None else _sampled_column(info["schema"])
     sidecar = columns(info["schema"], info["metric"]).get(column) if indexed else None
     rows = None if sidecar else list(store.documents(db, name))
     if rank is not None:
         searches = [[column, "ANN", _vector_values(rank[2])]]
     else:
-        vectors = _sidecar_sample(db, name, num, sidecar.dims) if sidecar else _row_sample(rows, num)
-        if not vectors:
-            raise ValueError("No vectors to sample")
+        if column is None and rows:
+            raise ValueError("The namespace has no vector attribute to sample")
+        if sidecar:
+            vectors = _sidecar_sample(db, name, num, sidecar.dims, column)
+        else:
+            vectors = _row_sample(rows, column, num)
         searches = [[column, "ANN", vector] for vector in vectors]
     ann_count = exact_count = 0
     recall = 0.0
@@ -120,9 +144,9 @@ def _evaluate(store, db, name, body):
     result = {
         "avg_ann_count": ann_count / num,
         "avg_exhaustive_count": exact_count / num,
-        "avg_recall": recall / num,
+        "avg_recall": recall / num if searches else 1.0,
     }
-    if truth:
+    if body.get("include_ground_truth"):
         result["ground_truth"] = truth
     if len(encode(result)) > max_result_bytes():
         raise ValueError(
@@ -131,19 +155,33 @@ def _evaluate(store, db, name, body):
     return result
 
 
-def _row_sample(rows, num):
-    """`num` SAMPLE_COLUMN values drawn with replacement from decoded rows; empty when none exist."""
-    vectors = [row[SAMPLE_COLUMN] for row in checked(rows) if row.get(SAMPLE_COLUMN)]
+def _sampled_column(schema):
+    """The attribute whose vectors are sampled, or None if ANN can search no attribute.
+
+    It is `vector` if there is one, else the first with one vector per document, else the first with
+    several.
+    """
+    kinds = {
+        name: type_of(field)
+        for name, field in schema.items()
+        if is_vector_type(kind := type_of(field)) and kind != "{}f16" and field.get("ann") is not False
+    }
+    return min(kinds, key=lambda name: (name != "vector", kinds[name].startswith("[]")), default=None)
+
+
+def _row_sample(rows, column, num):
+    """`num` values of a column drawn with replacement from decoded rows; empty when none exist."""
+    vectors = [row[column] for row in checked(rows) if row.get(column)]
     return random.choices(vectors, k=num) if vectors else []
 
 
-def _sidecar_sample(db, name, num, dims=None):
-    """`num` stored SAMPLE_COLUMN vectors drawn with replacement from the index; empty when none exist.
+def _sidecar_sample(db, name, num, dims=None, column="vector"):
+    """`num` stored vectors of a column drawn with replacement from the index; empty when none exist.
 
     Their number of dimensions may be left out if the index holds the vectors itself.
     """
     check()
-    params = (name, SAMPLE_COLUMN)
+    params = (name, column)
     count = ivf.stored_count(db, *params)
     if not count:
         return []
@@ -163,7 +201,7 @@ def _sidecar_sample(db, name, num, dims=None):
             keys[sample] = key
     read = bodies.resolved(db, f"SELECT vec FROM {ivf.VECTORS} AND key=?")
     return [
-        bodies.vector(db.execute(read, (name, SAMPLE_COLUMN, key)).fetchone()[0], dims).tolist()
+        bodies.vector(db.execute(read, (name, column, key)).fetchone()[0], dims).tolist()
         for key in checked(keys, interval=1)
     ]
 

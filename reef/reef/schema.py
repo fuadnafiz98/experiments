@@ -299,7 +299,10 @@ def merge_schema(schema, updates, metric):
         if not isinstance(kind, str) or (kind not in _TYPES and not is_vector_type(kind)):
             raise ValueError(f"Invalid type for attribute {name}: {kind!r}")
         if prior and kind != prior["type"]:
-            raise ValueError(f"Cannot change attribute {name} type from {prior['type']} to {kind}")
+            raise ValueError(
+                f"invalid schema update for attribute {name!r}: "
+                f"cannot change attribute type from {prior['type']} to {kind}"
+            )
         if name == "id" and kind not in _ID_TYPES:
             raise ValueError("id type must be uint, string, or uuid")
 

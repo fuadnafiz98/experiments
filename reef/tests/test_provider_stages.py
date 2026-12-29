@@ -108,6 +108,7 @@ def test_waiting_for_a_provider_occupies_no_slot_and_no_snapshot(docs, remote, s
     if pinned:
         change = {"pinning": {"replicas": 1}}
         assert docs.patch("/v1/namespaces/docs/metadata", json=change).is_success
+        assert docs.app.state.warmer.wait_idle(WAIT)
     release = threading.Event()
     remote.before = lambda *call: release.wait(WAIT)
     bodies = [embedded(f"text {i}") if task == "EMBED" else RERANKED for i in range(8)]

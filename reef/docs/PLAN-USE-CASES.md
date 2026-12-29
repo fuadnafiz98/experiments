@@ -27,7 +27,7 @@ The replay scripts are in `reef/benchmarks/use_cases/<story>.py`. The engineers'
 - Every answer must stay equal to the exhaustive scan. `REEF_INDEX=0` is the reference; the differential tests compare each read path with it. A path that cannot be made equal is not merged.
 - A Lean or TLA+ model that covers changed behaviour is brought in step in the same lane; see `reef/VERIFICATION.md` for which model covers which module.
 - Python, one process, one SQLite file, single instance. Compatibility with the turbopuffer API must not get worse: the SDK comparison (121 of 121), the 207 locked answers (171 of them recorded again in U1: 48 for the documented 401 sentence, 12 for the documented 404 sentence, 111 for logical bytes in bills and metadata) and the compatibility cases (489 at the start) stay green, and a status code or body changes only towards the documented one.
-- Not to be changed: a query without `rank_by` stays refused, base64 vectors stay little-endian float32, a write-only key stays refused for conditional and filter writes.
+- Not to be changed: a query without `rank_by` stays refused (until the owner's decision of 2026-12-29, since when it is ordered by `id`), base64 vectors stay little-endian float32, a write-only key stays refused for conditional and filter writes.
 - Each item ends with a measurement. Run the story script named in the item before and after the change on the same machine, under the timing lock, and write both numbers into the log. A target that is missed is reported with the reason, not adjusted. Several figures came from one-off scripts that were not kept (noisy neighbours in Notion, writes during a delete, key files, 300,001 namespaces, forced probing); the story's log says which. The lane first adds such a probe as a phase of the story script, and that is part of the item. The scripts take `--scale`; use the scale of the table below.
 
 ## What the customers do
@@ -876,7 +876,7 @@ Measured on 2026-12-28 with models served by `llama-server` (build 13741) on a l
 
 These were decided in the compatibility rounds. No story met any of them, and the plan changes none.
 
-- A query without `rank_by` is refused.
+- A query without `rank_by` is refused. The owner changed this on 2026-12-29: it is ordered by `id` ascending.
 - Base64 vectors are little-endian float32.
 - A write-only key is refused for conditional and filter writes (rows A6, W5, W159), because such a write reads stored documents to decide what it does.
 

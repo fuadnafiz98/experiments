@@ -246,13 +246,11 @@ def test_embedding_queries_call_the_model_once(app, loads, monkeypatch):
 def test_an_invalid_query_leaves_a_cold_pin_cold(app, loads, monkeypatch):
     monkeypatch.setenv("REEF_INDEX", "0")
 
-    def status():
-        return app.get("/v1/namespaces/pinned/metadata").json()["pinning"]["status"]["ready_replicas"]
-
     url = "/v2/namespaces/pinned/query"
     assert app.post(url, json=ORDER | {"limit": -1}).status_code == 400
-    assert status() == 0 and not loads
+    assert not loads
     first, second = (app.post(url, json=ORDER).json() for _ in range(2))
     assert first["rows"] == second["rows"] and loads == ["pinned"]
     assert [page["performance"]["cache_hit_ratio"] for page in (first, second)] == [0, 1]
-    assert app.post(url, json=ORDER | {"limit": -1}).status_code == 400 and status() == 1
+    assert app.post(url, json=ORDER | {"limit": -1}).status_code == 400
+    assert app.post(url, json=ORDER).json()["performance"]["cache_hit_ratio"] == 1

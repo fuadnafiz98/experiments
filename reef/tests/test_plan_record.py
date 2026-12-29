@@ -44,27 +44,21 @@ def no_documents():
 
 
 def planned(answer):
-    """Return the path of every part in an answer of explain_query."""
-    lines = json.loads(answer.text)["plan_text"].splitlines()
-    return [line.split(" ")[0] for line in lines if line not in ("RRF", "Model reranking")]
+    """Return the path in an answer of explain_query."""
+    return json.loads(answer.text)["plan_text"].split(" ")[0]
 
 
 def undecided(body, expected, taken):
-    """Whether two plans agree up to a part whose first rows held no full page.
+    """Whether two plans differ only because the first rows held no full page.
 
     For a filtered search by dense or sparse vectors, and for groups that the index does not hold, only the documents
     tell that. The query then reads what a query without that path reads.
     """
-    parts = body.get("queries", [body])
-    changed = next(i for i, paths in enumerate(zip(expected, taken, strict=True)) if len({*paths}) > 1)
-    nearest = expected[changed].startswith(("vector", "sparse")) and taken[changed] in (
-        "candidates",
-        plan.SCAN,
-    )
-    limit = parts[changed].get("limit")
-    if isinstance(limit, dict) and "per" in limit and taken[changed] == plan.SCAN:
+    nearest = expected.startswith(("vector", "sparse")) and taken in ("candidates", plan.SCAN)
+    limit = body.get("limit")
+    if isinstance(limit, dict) and "per" in limit and taken == plan.SCAN:
         return True
-    return nearest and parts[changed].get("filters") is not None
+    return nearest and body.get("filters") is not None
 
 
 @pytest.mark.parametrize("family", differential.FAMILIES)
@@ -74,6 +68,11 @@ def test_explain_query_reports_the_plan_the_query_takes(harness, profile, family
         same = 0
         async for number, _, namespace, body in harness.cases(profile, family, 0, QUERIES):
             place = f"seed={SEED} profile={profile} family={family} index={number} {json.dumps(body)}"
+            if "queries" in body:
+                explained = await harness.send("POST", f"/v2/namespaces/{namespace}/explain_query", body)
+                assert explained.status == 400 and b"multi-queries" in explained.text, place
+                same += 1
+                continue
             with no_documents():
                 explained = await harness.send("POST", f"/v2/namespaces/{namespace}/explain_query", body)
             answer = await harness.ask(namespace, body)
@@ -87,8 +86,8 @@ def test_explain_query_reports_the_plan_the_query_takes(harness, profile, family
             if answer.status != 200:
                 assert answer.plan is None, place
                 continue
-            expected, taken = planned(explained), answer.plan.split(",")
-            assert set(expected + taken) <= set(plan.PATHS), place
+            expected, taken = planned(explained), answer.plan
+            assert {expected, taken} <= set(plan.PATHS), place
             assert expected == taken or undecided(body, expected, taken), (place, expected, taken)
             same += expected == taken
         return same
@@ -156,7 +155,6 @@ ANSWERED = [
     (SPARSE | FIRST, "sparse-index"),
     (SPARSE | ANYWHERE, "sparse-index"),
     (SPARSE | {"limit": {"total": 3, "per": {"attributes": ["cat"], "limit": 1}}}, "sparse-index"),
-    ({"queries": [NEWEST, COUNT, BM25]}, "ordered-walk,count-index,bm25-stream"),
 ]
 CONDITION = "the filter has a condition the index cannot answer: "
 SCANNED = [
@@ -202,12 +200,20 @@ def ask(client, body):
     return answer.headers["x-reef-plan"], explained.json()["plan_text"]
 
 
-@pytest.mark.parametrize(("body", "paths"), ANSWERED)
-def test_paths_that_use_the_index(docs, body, paths):
+@pytest.mark.parametrize(("body", "path"), ANSWERED)
+def test_paths_that_use_the_index(docs, body, path):
     header, text = ask(docs, body)
-    assert header == paths
-    assert [line.split(" ")[0] for line in text.splitlines()] == paths.split(",")
-    assert "reads every one" not in text
+    assert header == path == text.split(" ")[0]
+    assert "\n" not in text and "reads every one" not in text
+
+
+def test_a_multi_query_names_a_path_per_part_and_is_not_explained(docs):
+    """The documentation says that explain_query answers a multi-query with 400."""
+    body = {"queries": [NEWEST, COUNT, BM25]}
+    answer = docs.post(URL + "/query", json=body)
+    assert answer.headers["x-reef-plan"] == "ordered-walk,count-index,bm25-stream"
+    refused = docs.post(URL + "/explain_query", json=body)
+    assert refused.status_code == 400 and "does not support multi-queries" in refused.json()["error"]
 
 
 @pytest.mark.parametrize(("body", "reason"), SCANNED)
@@ -227,8 +233,8 @@ def test_a_scan_names_its_reason(docs, body, reason):
 )
 def test_the_text_planner_names_its_own_reasons(docs, monkeypatch, query, owner, limit, reason):
     monkeypatch.setattr(owner, limit, 0)
-    header, text = ask(docs, {"queries": [query, NEWEST | GLOB]})
-    assert header == "scan,scan"
+    header, text = ask(docs, query)
+    assert header == "scan"
     assert text.startswith(f"scan (40 documents; reads every one: {reason}) -> ")
 
 
@@ -241,7 +247,8 @@ def test_plans_are_counted_and_logged(docs, caplog):
 
     before = counted()
     with caplog.at_level("INFO", logger="reef.access"):
-        ask(docs, {"queries": [NEWEST, NEWEST | GLOB, COUNT]})
+        assert docs.post(URL + "/explain_query", json=NEWEST).is_success
+        assert docs.post(URL + "/query", json={"queries": [NEWEST, NEWEST | GLOB, COUNT]}).is_success
     after = counted()
     assert after.keys() <= {*plan.PATHS}
     grown = {path: after[path] - before.get(path, 0) for path in after}
@@ -255,11 +262,15 @@ def test_plans_are_counted_and_logged(docs, caplog):
     assert answered.endswith(" plan=ordered-walk,scan,count-index")
 
 
-def test_later_parts_of_a_request_use_the_documents_an_earlier_one_read(docs):
-    header, text = ask(docs, {"queries": [NEWEST | GLOB, NEWEST], "rerank_by": ["RRF"], "limit": 2})
-    assert header == "scan,scan"
-    first, second, fusion = text.splitlines()
-    assert "Glob" in first and plan.ALREADY_READ in second and fusion == "RRF"
+def test_later_parts_of_a_request_use_the_documents_an_earlier_one_read(tmp_path):
+    store = Store(tmp_path / "parts.db")
+    write(store, "docs", DOCS)
+    body = {"queries": [NEWEST | GLOB, NEWEST], "rerank_by": ["RRF"], "limit": 2}
+    with store.transaction() as db:
+        info = store.info(db, "docs")
+        source = IndexedSource(store, db, info)
+        models.search(source, body, info["schema"], info["metric"])
+    assert source.plans == [("scan", CONDITION + "Glob"), ("scan", plan.ALREADY_READ)]
 
 
 def test_a_filtered_vector_search_says_that_it_may_need_every_document(docs):
@@ -276,8 +287,9 @@ def test_a_namespace_without_an_index_in_use_says_so(docs, monkeypatch):
     header, text = ask(docs, NEWEST)
     assert header == "scan" and plan.PINNED in text
     assert docs.patch("/v1/namespaces/docs/metadata", json={"pinning": None}).is_success
-    header, text = ask(docs, {"queries": [NEWEST, COUNT]})
-    assert header == "scan,scan" and plan.NOT_IN_USE in text
+    for body in (NEWEST, COUNT):
+        header, text = ask(docs, body)
+        assert header == "scan" and plan.NOT_IN_USE in text
     monkeypatch.delenv("REEF_INDEX")
     assert docs.delete("/v1/namespaces/docs/index").is_success
     header, text = ask(docs, NEWEST)
@@ -301,7 +313,7 @@ def test_an_invalid_ranking_fails_as_it_does_without_the_index(docs, body, monke
 
 
 def test_explain_query_refuses_what_the_query_refuses(docs):
-    for body in ({}, {"rank_by": ["n", "asc"]}, NEWEST | {"filters": ["n", "Near", 1]}, {"queries": []}):
+    for body in ({}, {"rank_by": ["n", "asc"]}, NEWEST | {"filters": ["n", "Near", 1]}):
         explained, answer = (docs.post(URL + path, json=body) for path in ("/explain_query", "/query"))
         assert (explained.status_code, explained.text) == (answer.status_code, answer.text)
         assert answer.status_code in (400, 422)
@@ -315,7 +327,7 @@ def test_explain_query_calls_no_model(docs, monkeypatch):
     monkeypatch.setattr(models, "_post", call)
     embedded = {"rank_by": ["vector", "ANN", ["Embed", "red coral", {"model": models.HASH}]], "limit": 3}
     reranked = {"rerank_by": {"model": models.LEXICAL, "query": "red", "attribute": "text"}}
-    for body in (embedded, {"queries": [embedded, NEWEST]}, embedded | reranked):
+    for body in (embedded, embedded | reranked):
         explained = docs.post(URL + "/explain_query", json=body)
         assert explained.is_success, explained.text
         assert explained.json()["plan_text"].startswith("vector-exact")

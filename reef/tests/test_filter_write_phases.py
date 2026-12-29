@@ -487,7 +487,8 @@ def test_patching_an_embedding_source_names_the_way_out():
     with pytest.raises(ValueError) as refused:
         writes.apply({}, {"patch_rows": [{"id": 1, "text": "x"}]}, schema, None)
     assert str(refused.value) == (
-        "cannot patch embedding source 'text': upsert the whole row so that it is embedded again"
+        "patching embedded attributes is currently unsupported: "
+        "upsert the whole row so that embedding source 'text' is embedded again"
     )
 
 

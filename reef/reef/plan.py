@@ -218,36 +218,29 @@ def unanswered(expr, schema):
     return None if all(attributes.postable(attributes._value(item)) for item in values) else op
 
 
-def describe(body, records, documents, budget):
-    """The plan text: a line per part, each beginning with its path, and one for a fusion."""
-    lines = []
-    parts = body.get("queries", [body])
-    for part, record in zip(parts, records, strict=True):
-        notes = [f"{documents} documents"]
-        if record.path == SCAN:
-            notes.append(f"reads every one: {record.reason}")
-        elif record.path.startswith("vector") and part.get("filters") is not None:
-            notes.append(
-                "reads those that can match, or, unless the index can test the filter, every one, "
-                f"if the page is not settled by the nearest {budget}"
-            )
-        elif record.path == "sparse-index" and part.get("filters") is not None:
-            notes.append(
-                "tests the best in turn if the index cannot test the filter, and every one "
-                f"if the first {budget} hold no full page"
-            )
-        elif record.path != "candidates" and isinstance(part.get("limit"), dict):
-            if "per" in part["limit"]:
-                notes.append(f"or every one, if its first {min(budget, 10_000)} rows hold no full page")
-        steps = [
-            f"{record.path} ({'; '.join(notes)})",
-            "Filter" if part.get("filters") is not None else None,
-            "Aggregate" if "aggregate_by" in part else "Exact ranking",
-            "Project",
-        ]
-        lines.append(" -> ".join(filter(None, steps)))
-    if isinstance(rerank := body.get("rerank_by"), list):
-        lines.append("RRF")
-    elif rerank is not None:
-        lines.append("Model reranking")
-    return "\n".join(lines)
+def describe(body, record, documents, budget):
+    """The plan text of a single query: a line that begins with its path, and one for a reranking."""
+    notes = [f"{documents} documents"]
+    if record.path == SCAN:
+        notes.append(f"reads every one: {record.reason}")
+    elif record.path.startswith("vector") and body.get("filters") is not None:
+        notes.append(
+            "reads those that can match, or, unless the index can test the filter, every one, "
+            f"if the page is not settled by the nearest {budget}"
+        )
+    elif record.path == "sparse-index" and body.get("filters") is not None:
+        notes.append(
+            "tests the best in turn if the index cannot test the filter, and every one "
+            f"if the first {budget} hold no full page"
+        )
+    elif record.path != "candidates" and isinstance(body.get("limit"), dict):
+        if "per" in body["limit"]:
+            notes.append(f"or every one, if its first {min(budget, 10_000)} rows hold no full page")
+    steps = [
+        f"{record.path} ({'; '.join(notes)})",
+        "Filter" if body.get("filters") is not None else None,
+        "Aggregate" if "aggregate_by" in body else "Exact ranking",
+        "Project",
+    ]
+    text = " -> ".join(filter(None, steps))
+    return text if body.get("rerank_by") is None else f"{text}\nModel reranking"

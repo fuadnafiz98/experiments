@@ -25,8 +25,7 @@
   "area": "schema and namespaces",
   "title": "ann: false on [][N]f32: kNN works, ANN does not",
   "url": "https://turbopuffer.com/docs/schema",
-  "classification": "partial",
-  "difference": "ANN is answered although ann is false.",
+  "classification": "done",
   "steps": [
    {
     "method": "POST",
@@ -48,8 +47,7 @@
     "method": "POST",
     "path": "/v2/namespaces/ns/query",
     "body": {"rank_by": ["tokens", "ANN", [[1, 0]]], "limit": 1},
-    "documented": {"status": 400},
-    "observed": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+    "expect": {"status": 400, "body": [["error", "contains", "ann=false"]]}
    }
   ]
  },
@@ -130,8 +128,7 @@
   "area": "schema and namespaces",
   "title": "Type change error text",
   "url": "https://turbopuffer.com/docs/schema",
-  "classification": "partial",
-  "difference": "The status is the same, the wording differs.",
+  "classification": "done",
   "steps": [
    {
     "method": "POST",
@@ -143,7 +140,7 @@
     "method": "POST",
     "path": "/v2/namespaces/ns",
     "body": {"schema": {"num": "string"}},
-    "documented": {
+    "expect": {
      "status": 400,
      "body": [
       [
@@ -152,8 +149,7 @@
        "invalid schema update for attribute 'num': cannot change attribute type from int to string"
       ]
      ]
-    },
-    "observed": {"status": 400, "body": [["error", "contains", "num"]]}
+    }
    }
   ]
  },
@@ -163,8 +159,7 @@
   "area": "schema and namespaces",
   "title": "pinning.status.ready_replicas",
   "url": "https://turbopuffer.com/docs/metadata",
-  "classification": "partial",
-  "difference": "The replica numbers count read slots opened since the last write, so a freshly written pinned namespace shows 0.",
+  "classification": "done",
   "steps": [
    {
     "method": "POST",
@@ -199,13 +194,9 @@
    {
     "method": "GET",
     "path": "/v2/namespaces/ns/metadata",
-    "documented": {
+    "expect": {
      "status": 200,
      "body": [["pinning.status.ready_replicas", "equals", 2], ["pinning.status.replicas", "equals", 2]]
-    },
-    "observed": {
-     "status": 200,
-     "body": [["pinning.replicas", "equals", 2], ["pinning.status.ready_replicas", "equals", 0]]
     }
    }
   ]
@@ -216,8 +207,7 @@
   "area": "schema and namespaces",
   "title": "pinning.status.updated_at (SDK model only)",
   "url": "https://turbopuffer.com/docs/metadata",
-  "classification": "missing",
-  "difference": "The pinning status has no updated_at.",
+  "classification": "done",
   "steps": [
    {
     "method": "POST",
@@ -240,11 +230,7 @@
    {
     "method": "GET",
     "path": "/v2/namespaces/ns/metadata",
-    "documented": {"status": 200, "body": [["pinning.status.updated_at", "absent", false]]},
-    "observed": {
-     "status": 200,
-     "body": [["pinning.status", "absent", false], ["pinning.status.updated_at", "absent", true]]
-    }
+    "expect": {"status": 200, "body": [["pinning.status.updated_at", "absent", false]]}
    }
   ]
  },
@@ -314,8 +300,7 @@
   "area": "schema and namespaces",
   "title": "next_cursor only present when more remain",
   "url": "https://turbopuffer.com/docs/namespaces",
-  "classification": "partial",
-  "difference": "next_cursor is null instead of absent on the last page.",
+  "classification": "done",
   "steps": [
    {
     "method": "POST",
@@ -332,13 +317,9 @@
    {
     "method": "GET",
     "path": "/v1/namespaces",
-    "documented": {
+    "expect": {
      "status": 200,
      "body": [["namespaces", "equals", [{"id": "ns"}]], ["next_cursor", "absent", true]]
-    },
-    "observed": {
-     "status": 200,
-     "body": [["namespaces", "equals", [{"id": "ns"}]], ["next_cursor", "equals", null]]
     }
    }
   ]

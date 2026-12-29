@@ -16,11 +16,12 @@ from typing import NamedTuple
 from .config import index_settings
 from .deadline import check, checked
 from .index import indexed
-from .layout import Codec, read_layout
+from .layout import Codec, KeyUnavailable, read_layout
 from .models import search
 from .query import _parse_limit, query
 from .schema import embedding_aliases
 from .source import RowsNeeded, UnloadedSource, mentioned
+from .store import now
 
 MAX_PINNED_NAMESPACES = 256
 WORKER_CHECK_SECONDS = 0.05
@@ -191,17 +192,30 @@ class Readers:
             row = db.execute("SELECT generation FROM pins WHERE name=?", (name,)).fetchone()
         return row and row[0]
 
-    def status(self, name, generation, workers):
-        """Pinning status (replicas and utilization) of the namespace's current generation."""
+    def status(self, db, name, generation, workers):
+        """Pinning status of a namespace at this moment.
+
+        The workers belong to this process, so all of them run as long as it does. They can answer
+        queries straight after a write or a start, though the first query may take longer, and are not
+        ready only while the encryption key of the namespace is missing or wrong. The utilization is
+        that of the current generation.
+        """
+        try:
+            Codec(read_layout(db, name), self.store.keys)
+            ready = workers
+        except KeyUnavailable:
+            ready = 0
         with self.lock:
-            if not self._is_warm(name, generation):
-                return {"ready_replicas": 0, "replicas": 0, "utilization": 0.0}
             used = len(self.reading.get((name, generation), ()))
             current = self.pools.get(name)
             if current is not None and current.generation == generation:
                 used += self.active.get(current.pool, 0)
-            used = min(used, workers)
-            return {"ready_replicas": workers, "replicas": workers, "utilization": used / workers}
+        return {
+            "ready_replicas": ready,
+            "replicas": workers,
+            "utilization": min(used, workers) / workers,
+            "updated_at": now(),
+        }
 
     def _is_warm(self, name, generation):
         """Whether a query has read this generation of the namespace. Called under the lock."""

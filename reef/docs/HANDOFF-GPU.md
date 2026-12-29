@@ -173,6 +173,6 @@ Reef itself does not use the GPU. Vector comparison is numpy on the CPU, and the
 
 - Repository `AGENTS.md` binds: the Nafiz Design System for any web UI, plain descriptive names, and a comment only if it contains a URL, begins "Upstream fix:", or is a tool directive. Docstrings stay, one plain sentence plus what a caller needs.
 - Never remove or weaken a failing test to get a green run. If documented behaviour changes an expectation, say so in the commit.
-- Three behaviours are settled and must not change: a query without `rank_by` and without `aggregate_by` is refused; base64 vectors are little-endian float32 whatever the element type; a write-only key is refused for conditional and filter writes.
+- Three behaviours are settled and must not change: a query without `rank_by` and without `aggregate_by` is ordered by `id` ascending (the owner's decision of 2026-12-29; it was refused before); base64 vectors are little-endian float32 whatever the element type; a write-only key is refused for conditional and filter writes.
 - No secrets, e-mail addresses or absolute local paths in any file. Keys go in environment variables or a key file outside the repository.
 - Run `scripts/verify.sh` before merging a change to Reef; `VERIFICATION.md` says which model covers which module.

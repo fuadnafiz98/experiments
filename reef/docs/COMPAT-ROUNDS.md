@@ -13,7 +13,7 @@ This file is the durable record of the work that follows [API-MAP.md](API-MAP.md
 - Three lanes per round; a lane edits only its own files and reports anything it needs elsewhere.
 - Failing test first, smallest fix, then only the tests of the touched files. The whole suite runs once, at the end of the round.
 - A Lean or TLA+ model that covers changed behaviour is brought in step in the same lane.
-- Not to be changed: a query without `rank_by` stays refused, base64 vectors stay little-endian float32, a write-only key stays refused for conditional and filter writes.
+- Not to be changed: a query without `rank_by` stays refused (until the owner's decision of 2026-12-29, since when it is ordered by `id`), base64 vectors stay little-endian float32, a write-only key stays refused for conditional and filter writes.
 
 ## State
 

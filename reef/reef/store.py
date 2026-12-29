@@ -1345,7 +1345,7 @@ class Store:
             info is None
             and body.get("create_namespace") is False
             or info
-            and (info["read_only"] or self._changes_layout(db, name, body))
+            and (info["read_only"] or self._changed_layout(db, name, body))
         ):
             return None
         self.window(db, name, body)
@@ -1589,18 +1589,22 @@ class Store:
         info = self.info(db, name, optional=create is not False)
         if info and info["read_only"]:
             raise ValueError("💔 Writes not permitted. This namespace is read-only.")
-        if info and not body.keys() & COPY_FIELDS and self._changes_layout(db, name, body):
-            raise ValueError("Set layout on creation or copy into a new namespace")
+        if info and not body.keys() & COPY_FIELDS:
+            if changed := self._changed_layout(db, name, body):
+                raise ValueError(
+                    f"Cannot change the {changed} of an existing namespace: "
+                    "set it on creation or copy into a new namespace"
+                )
         return info
 
-    def _changes_layout(self, db, name, body):
-        """Whether a write to an existing namespace sets a layout other than the one it has.
+    def _changed_layout(self, db, name, body):
+        """Which of `sharding` and `encryption` a write sets to another value than an existing namespace has.
 
         For the customer-managed key that it has, the key at hand is checked against the namespace;
         raises KeyUnavailable if it is missing or wrong.
         """
         if not body.keys() & {"sharding", "encryption"}:
-            return False
+            return None
         layout = read_layout(db, name)
         if "sharding" in body:
             options = body["sharding"]
@@ -1609,12 +1613,12 @@ class Store:
                 or options != {"num_shards": layout.shards}
                 or type(options["num_shards"]) is not int
             ):
-                return True
+                return "sharding"
         if "encryption" in body:
             if body["encryption"] != layout.encryption:
-                return True
+                return "encryption"
             Codec(layout, self.keys)
-        return False
+        return None
 
     def write(self, db, name, body, *, prepared=None, snapshot=None, fitting=None):
         """Apply one write request inside the caller's write transaction; return the write response.

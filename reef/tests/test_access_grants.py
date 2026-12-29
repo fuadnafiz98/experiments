@@ -54,7 +54,7 @@ def listed(send, key, prefix="", page_size=1000):
         answer = send(key, "GET", "/v1/namespaces", params=params).json()
         assert len(answer["namespaces"]) <= page_size
         names += [entry["id"] for entry in answer["namespaces"]]
-        cursor = answer["next_cursor"]
+        cursor = answer.get("next_cursor")
         if cursor is None:
             break
     return names

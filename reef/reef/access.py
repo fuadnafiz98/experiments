@@ -168,7 +168,9 @@ class Grant(NamedTuple):
                         },
                     }
                 source = source.get("source_namespace")
-            if not grant.allows("read") or not isinstance(source, str) or not grant.covers(source):
+            if not isinstance(source, str):
+                raise ValueError(f"{field} must name the source namespace")
+            if not grant.allows("read") or not grant.covers(source):
                 raise _refusal("Source namespace access denied")
         return body
 

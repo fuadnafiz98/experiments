@@ -56,10 +56,17 @@ class Applied(NamedTuple):
 
 
 def logical_size(row, schema, *, discounted=False):
+    """The logical bytes of a row, or with `discounted` those that its write is billed for.
+
+    A write is billed 4 bytes per dimension for a dense vector of any type, and half for other
+    attributes that are not filterable.
+    """
     size = discount = 0
     for name, value in row.items():
         entry = schema.get(name)
         kind = type_of(entry)
+        if discounted and kind is not None and _DENSE.fullmatch(kind):
+            kind = kind[: kind.rindex("]") + 1] + "f32"
         count = value_size(value, kind)
         size += count
         if (
@@ -130,8 +137,8 @@ def _validate_patch(patch, schema):
             raise ValueError(f"cannot patch vector attribute {name!r}")
         if isinstance(entry, dict) and entry.get("embed") is not None:
             raise ValueError(
-                f"cannot patch embedding source {name!r}: "
-                "upsert the whole row so that it is embedded again"
+                "patching embedded attributes is currently unsupported: "
+                f"upsert the whole row so that embedding source {name!r} is embedded again"
             )
 
 

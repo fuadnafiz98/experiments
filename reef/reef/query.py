@@ -62,6 +62,17 @@ def accept_order_by(body):
             part["rank_by"] = part.pop("order_by")
 
 
+def rank_by_id(body):
+    """Order by `id` ascending each query of a request that has neither `rank_by` nor `aggregate_by`.
+
+    Call it after accept_order_by.
+    """
+    queries = body.get("queries", [body])
+    for part in queries if isinstance(queries, list) else []:
+        if isinstance(part, dict) and not part.keys() & {"rank_by", "aggregate_by"}:
+            part["rank_by"] = ["id", "asc"]
+
+
 def _integer(value, name, minimum, maximum, hint=""):
     if type(value) is not int or not minimum <= value <= maximum:
         raise ValueError(f"{name} must be an integer from {minimum} to {maximum}{hint}")
@@ -104,6 +115,9 @@ def _check_ranked_attributes(rank_by, schema):
     else:
         return
     _known_attributes(names, schema)
+    field = schema.get(first) if len(rank_by) == 3 and rank_by[1] == "ANN" else None
+    if isinstance(field, dict) and field.get("ann") is False:
+        raise ValueError(f"Attribute {first!r} has ann=false: search it with kNN instead of ANN")
 
 
 OFFSET_HINT = "; to read further, filter on the ranking attribute and repeat"

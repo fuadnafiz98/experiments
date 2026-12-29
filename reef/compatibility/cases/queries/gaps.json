@@ -187,8 +187,7 @@
   "area": "queries",
   "title": "Multi-queries return 400",
   "url": "https://turbopuffer.com/docs/explain-query",
-  "classification": "partial",
-  "difference": "Reef explains a multi-query, one line for each subquery.",
+  "classification": "done",
   "steps": [
    {
     "method": "POST",
@@ -206,8 +205,7 @@
     "method": "POST",
     "path": "/v2/namespaces/ns/explain_query",
     "body": {"queries": [{"rank_by": ["id", "asc"], "limit": 1}, {"rank_by": ["id", "desc"], "limit": 1}]},
-    "documented": {"status": 400},
-    "observed": {"status": 200, "body": [["plan_text", "absent", false]]}
+    "expect": {"status": 400, "body": [["error", "contains", "multi-queries"]]}
    }
   ]
  },

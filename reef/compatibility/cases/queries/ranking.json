@@ -2,21 +2,21 @@
  {
   "id": "W152",
   "area": "writes",
-  "title": "A query needs rank_by unless aggregate_by is set",
-  "url": "https://turbopuffer.com/docs/query#param-rank_by",
+  "title": "Example: query without rank_by, answered in the order of id by the owner's decision of 2026-12-29",
+  "url": "https://turbopuffer.com/docs/write",
   "classification": "done",
   "steps": [
    {
     "method": "POST",
     "path": "/v2/namespaces/ns",
-    "body": {"upsert_rows": [{"id": 1}]},
+    "body": {"upsert_rows": [{"id": 2}, {"id": 1}]},
     "expect": {"status": 200}
    },
    {
     "method": "POST",
     "path": "/v2/namespaces/ns/query",
     "body": {"limit": 10, "include_attributes": true},
-    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "rank_by"]]}
+    "expect": {"status": 200, "body": [["rows", "equals", [{"id": 1}, {"id": 2}]]]}
    }
   ]
  },

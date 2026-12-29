@@ -38,7 +38,9 @@ FIELDS = (
 )
 BLIND = {"key": "write-only", "prefix": "", "permissions": ["write"]}
 REGIONS = (None, "local", "eu west", "")
-SOURCE_KEY = re.compile("Invalid source API key|Copy source region must match")
+SOURCE_KEY = re.compile(
+    "Invalid source API key|Copy source region must match|must name the source namespace"
+)
 
 
 def value(kind):

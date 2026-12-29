@@ -242,6 +242,7 @@ def answers(client):
                     one.get("performance", {}).pop(changing, None)
             found.append(json.dumps(answer))
         meta = client.get(f"/v1/namespaces/{name}/metadata").json()
+        meta.get("pinning", {}).get("status", {}).pop("updated_at", None)
         found.append(json.dumps(meta))
     return found
 

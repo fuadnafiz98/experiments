@@ -11,7 +11,7 @@ from reef.api import create_app
 from reef.layout import read_layout
 from reef.store import Store
 
-REFUSAL = "Set layout on creation or copy into a new namespace"
+REFUSAL = "Cannot change the {} of an existing namespace"
 DEFAULT = {"mode": "default"}
 SECRET = "only for the holder of the key"
 
@@ -108,7 +108,7 @@ def test_another_encryption_is_refused_and_changes_nothing(serve, tmp_path, firs
     assert write(client, body).status_code == 200
     before = stored(tmp_path)
     response = write(client, {"upsert_rows": [{"id": 1, "t": "new"}], "encryption": second})
-    assert response.status_code == 400 and REFUSAL in response.text
+    assert response.status_code == 400 and REFUSAL.format("encryption") in response.text
     assert stored(tmp_path) == before
 
 
@@ -131,7 +131,7 @@ def test_the_same_encryption_does_not_excuse_another_sharding(serve):
     assert write(client, body).status_code == 200
     assert write(client, body).status_code == 200
     response = write(client, body | {"sharding": {"num_shards": 4}})
-    assert response.status_code == 400 and REFUSAL in response.text
+    assert response.status_code == 400 and REFUSAL.format("sharding") in response.text
 
 
 def test_text_is_embedded_before_the_write_lock_when_the_encryption_is_repeated(tmp_path):

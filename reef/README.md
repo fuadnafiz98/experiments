@@ -416,7 +416,7 @@ With `REEF_AUDIT_LOG=1` the server records which key read or changed which names
 
 ### Recall monitoring
 
-`POST /v1/namespaces/{name}/_debug/recall` and the monitoring below measure different things. The endpoint takes stored vectors of the namespace as its queries and applies no filter, unless the request sends `filters` or a `rank_by` with your own query vector. A stored vector is its own nearest neighbour and lies where the clusters are dense, so the endpoint can answer 1.0 while real queries, which lie elsewhere or have a filter, find less: one replay measured 1.0 at the endpoint, 0.95 for its queries and 0.81 with a filter that kept 6% of the documents. Send the filters and vectors that your application uses, or read the figures of the monitoring, which replays real searches with their filters.
+`POST /v1/namespaces/{name}/_debug/recall` and the monitoring below measure different things. The endpoint takes stored vectors of the namespace as its queries (of the attribute `vector`, or else of the first vector attribute) and applies no filter, unless the request sends `filters` or a `rank_by` with your own query vector or `["Embed", text]`. A stored vector is its own nearest neighbour and lies where the clusters are dense, so the endpoint can answer 1.0 while real queries, which lie elsewhere or have a filter, find less: one replay measured 1.0 at the endpoint, 0.95 for its queries and 0.81 with a filter that kept 6% of the documents. Send the filters and vectors that your application uses, or read the figures of the monitoring, which replays real searches with their filters.
 
 This concerns only vector columns that are searched by probing clusters: those too large for the memory or, if it is set, above `REEF_ANN_EXACT_BELOW`, or all with `REEF_ANN_PROBES` set. One of 1,000 such searches (`REEF_RECALL_SAMPLE`) is compared with the exact answer on a background thread, while no query waits. The client's answer is not touched.
 
@@ -578,7 +578,7 @@ Use the [write](https://turbopuffer.com/docs/write), [query](https://turbopuffer
 | `GET /healthz`, `GET /` | [Health check](#health-check) |
 | `GET /v1/namespaces/{name}/hint_cache_warm` | Answers at once, then loads scanned vector columns and index pages into memory in the background |
 | `POST /v1/namespaces/{name}/_debug/recall` (and `GET` with `num`, `top_k` for SDK 0.1.x) | Samples nearest neighbors and optionally returns ground truth. Compares search results with all vectors, read from the vector index if there is one, otherwise from every document. Supports asynchronous polling. |
-| `POST /v2/namespaces/{name}/explain_query` | Names the path that answers each part of the query, and why if it reads every document (see [Query plans](#query-plans)) |
+| `POST /v2/namespaces/{name}/explain_query` | Names the path that answers the query, and why if it reads every document (see [Query plans](#query-plans)). A multi-query gives 400 |
 | `DELETE /v2/namespaces/{name}` | Removes the named namespace. It is missing from lists and gives 404 as soon as the request is answered; the rows of a large one are removed afterwards in short steps, between the writes of others. For 100,000 documents (882 MB) that took about four minutes beside a client of another namespace that wrote all the time, whose single writes waited up to 0.5 s (1 s in one shorter run), and about 70 s without other traffic. The name can be used again at once, though the first write to it may have to wait for the rest; if that takes longer than `REEF_WRITE_WAIT_SECONDS`, the write gets a 503 that says so and can be repeated. The space goes back to the file system in the background too. Existing branches retain their documents. A namespace that does not exist gives 404 and changes nothing; a pending copy into that name goes on. |
 | `DELETE /v1/namespaces/{name}/index` | Admin only. Drops derived indexes for a writable namespace. Documents remain searchable by scan until startup backfill or a manual rebuild. |
 | Legacy v1 | Column and row writes, query, metadata, HEAD, paginated export and deletion |
@@ -631,7 +631,7 @@ A `/v2` query response names in the header `x-reef-plan` how each part of the qu
 | `sparse-index` | One `SparseKNN` ranking from the index of sparse vectors |
 | `scan` | Every document is read |
 
-`explain_query` takes the same body, reads no document and returns one line per part, such as `scan (60000 documents; reads every one: the filter has a condition the index cannot answer: Glob) -> Filter -> Exact ranking -> Project`. It is admitted and limited in time like a query. The message of a query that ran out of time ends with the reason too, if it read every document.
+`explain_query` takes the body of a query, but no multi-query, reads no document and returns a line such as `scan (60000 documents; reads every one: the filter has a condition the index cannot answer: Glob) -> Filter -> Exact ranking -> Project`. It is admitted and limited in time like a query. The message of a query that ran out of time ends with the reason too, if it read every document.
 
 ### Query and write contracts
 
@@ -669,7 +669,9 @@ Model reranking reports elapsed milliseconds and token usage. The local model co
 
 See the [Python reference review](docs/PYTHON-CONTRACT.md) for the evidence and migration criteria.
 
-On GET metadata, `pinning.status` describes local worker capacity. A cold or invalidated generation reports zero ready replicas. Once a query has read the generation, utilization is the number of actively executing tasks divided by configured worker capacity. A single database permits at most 256 pinned namespaces.
+A `/v2` query with neither `rank_by` nor `aggregate_by` returns rows in ascending order of `id`, as with `rank_by: ["id", "asc"]`. The documentation requires one of the two; the owner decided on 2026-12-29 to accept such a query.
+
+On GET metadata, `pinning.status` describes the local workers at the moment `updated_at`. `ready_replicas` is the configured number, also right after a write or a start, when the first query still finds a cold cache; it is 0 while the encryption key of the namespace is missing or wrong, since no query can be answered then. `utilization` is the number of actively executing tasks for the current version of the namespace divided by the number of workers. A single database permits at most 256 pinned namespaces.
 
 The default query API permits unfiltered exact kNN. Set `REEF_REQUIRE_KNN_FILTERS=1` to require filters on public kNN queries. The internal exhaustive recall comparison remains available. A positive offset requires the combined limit and offset to be below 10,000. The standalone maximum stays 10,000. BM25 accepts up to 8,192 query characters. Missing datetime values in `Dist` use the Unix epoch, an assumption without a hosted comparison.
 

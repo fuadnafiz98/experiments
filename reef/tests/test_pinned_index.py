@@ -113,7 +113,8 @@ def temperature(response):
 
 
 def status(client):
-    return client.get(URL + "/metadata").json()["pinning"]["status"]
+    answer = client.get(URL + "/metadata").json()["pinning"]["status"]
+    return {name: value for name, value in answer.items() if name != "updated_at"}
 
 
 def test_the_index_answers_and_nothing_is_kept_decoded(pinned):
@@ -129,9 +130,10 @@ def test_the_index_answers_and_nothing_is_kept_decoded(pinned):
 
 def test_each_version_is_cold_once(pinned):
     client, _ = pinned
-    assert status(client)["ready_replicas"] == 0
+    ready = {"ready_replicas": 1, "replicas": 1, "utilization": 0.0}
+    assert status(client) == ready
     assert [temperature(ask(client)) for _ in range(3)] == ["cold", "hot", "hot"]
-    assert status(client) == {"ready_replicas": 1, "replicas": 1, "utilization": 0.0}
+    assert status(client) == ready
     for change in (
         lambda: client.post(URL, json={"upsert_rows": [{"id": 99, "n": 9, "vector": [1, 1]}]}),
         lambda: client.patch(PIN_URL, json={"pinning": {"replicas": 1}}),
@@ -139,9 +141,9 @@ def test_each_version_is_cold_once(pinned):
     ):
         response = change()
         assert response.is_success, response.text
-        assert status(client)["ready_replicas"] == 0
+        assert status(client) == ready
         refused = client.post(URL + "/query", json=NEWEST | {"limit": -1})
-        assert refused.status_code == 400 and status(client)["ready_replicas"] == 0
+        assert refused.status_code == 400 and status(client) == ready
         assert [temperature(ask(client)) for _ in range(2)] == ["cold", "hot"]
     pin(client, None)
     assert [temperature(ask(client)) for _ in range(2)] == ["cold", "cold"]
@@ -174,7 +176,7 @@ def test_as_many_requests_read_as_there_are_workers(pinned, monkeypatch):
             assert not entered.acquire(timeout=0.2), "a third request got a worker"
             assert status(client) == {"ready_replicas": 2, "replicas": 2, "utilization": 1.0}
             assert client.post(URL, json={"deletes": [6]}).is_success
-            assert status(client)["ready_replicas"] == 0
+            assert status(client)["ready_replicas"] == 2
             assert temperature(ask(client, NEWEST | {"limit": 1})) == "cold"
         finally:
             release.set()

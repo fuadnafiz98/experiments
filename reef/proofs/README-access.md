@@ -40,6 +40,8 @@ REEF_ACCESS_SEED=2 REEF_ACCESS_CONFIGURATIONS=2000 REEF_ACCESS_SERVERS=40 python
 | `read_only_history_changes_nothing` | No sequence of requests with a key without `write` and `admin` changes any namespace |
 | `scoped_history_stays_in_its_grant` | No sequence of requests with a scoped key changes a namespace that its grant does not cover |
 
+A copy or branch whose source is not text is invalid (400), like one with a malformed key or region. A source that is text but may not be read is forbidden (403).
+
 The two theorems about sequences assume `Frame`: an endpoint changes at most the namespace in its path, and only if the table says that it changes state. The comparison tests that assumption on the server. It does not prove it. All statements about what endpoints change or show are about the table `Endpoint`, which was written by hand; the requests over HTTP tie it to `api.py`.
 
 Until this model was made, `POST /v1/namespaces/{name}/schema` with the body `{}` showed the whole stored schema to a key with only `write`. `Grant.change_answer` now gives such a key only its own request back, as for metadata.

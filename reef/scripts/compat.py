@@ -90,7 +90,7 @@ def main():
                 [
                     sys.executable,
                     "-m",
-                    "compat.cli",
+                    "scripts.compat_cli",
                     "check",
                     "--base-url",
                     url,

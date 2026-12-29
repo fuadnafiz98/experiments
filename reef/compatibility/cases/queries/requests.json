@@ -151,7 +151,8 @@
   "area": "queries",
   "title": "rank_by required unless aggregate_by is set",
   "url": "https://turbopuffer.com/docs/query",
-  "classification": "done",
+  "classification": "partial",
+  "difference": "A query with neither is answered in ascending order of id, by the owner's decision of 2026-12-29.",
   "steps": [
    {
     "method": "POST",
@@ -226,7 +227,8 @@
     "method": "POST",
     "path": "/v2/namespaces/ns/query",
     "body": {"limit": 2},
-    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "rank_by"]]}
+    "documented": {"status": 400},
+    "observed": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
    },
    {
     "method": "POST",
