@@ -11,6 +11,10 @@ import { command, initial, listen } from "./main"
 import { PALETTES, SCENES, type Setting } from "./scenes/catalog"
 import "./style.css"
 
+declare const BUILT_AT: string
+
+const updated = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(BUILT_AT))
+
 const surface = "rounded-xl bg-popover text-popover-foreground shadow-float ring-1 ring-foreground/10"
 
 function defaults() {
@@ -169,6 +173,7 @@ function Interface() {
               <dt>Blood simulation</dt><dd>{stats.simulation.toFixed(1)} ms</dd>
               <dt>Resolution</dt><dd>{Math.round(stats.scale * 100)}%</dd>
               <dt>Detail</dt><dd>{Math.round(stats.detail * 100)}%</dd>
+              <dt>Last updated</dt><dd><time dateTime={BUILT_AT}>{updated}</time></dd>
             </dl>
           </section>
         )}

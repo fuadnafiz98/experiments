@@ -2,5 +2,6 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "blood-graphics",
   "compatibility_date": "2026-12-07",
+  "routes": [{ "pattern": "viz.fuadnafiz98.com", "custom_domain": true }],
   "assets": { "directory": "dist" }
 }

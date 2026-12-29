@@ -56,6 +56,8 @@ npm run deploy
 
 From GitHub: create a Worker in the Cloudflare dashboard, connect this repository, and set the root directory to `blood-graphics`, the build command to `npm run build` and the deploy command to `npx wrangler deploy`. Every push to the chosen branch then publishes.
 
+The controls show when the site was last built, in the time zone of the visitor. `wrangler.jsonc` also sets the address `viz.fuadnafiz98.com`.
+
 ## Accuracy
 
 - The lattices use measured cell sizes. Tests check the shortest bond of each. Melting and the change between structures are visual effects, and atoms change element during a change.
