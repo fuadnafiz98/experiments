@@ -24,6 +24,7 @@ from typing import NamedTuple
 from . import attributes, bodies, grams, text_index
 from .layout import read_layout
 from .schema import type_of
+from .text import revised
 
 FORMAT = 9
 UPGRADABLE_FORMAT = 4
@@ -47,6 +48,7 @@ CREATE TABLE IF NOT EXISTS field_sets(
     PRIMARY KEY(name, kind, stored)
 ) WITHOUT ROWID;
 """
+TEXT_RULES = "text_rules"
 TEXT, FILTERS, GRAMS = "text", "filters", "grams"
 SERVING, BUILDING_SET, LEAVING = "serving", "building", "leaving"
 TRIGGERS = """
@@ -150,7 +152,8 @@ def signature(schema, metric):
     """Canonical description of everything the index covers, given the effective schema.
 
     A change of it that no index update made requires a rebuild. The limit on posted values is part
-    of it, because it decides which postings exist.
+    of it, because it decides which postings exist, and so are the rules that make the words of some
+    attributes. An older release does not know those, so it builds the index again.
     """
     described = {
         "vectors": columns(schema, metric),
@@ -160,6 +163,8 @@ def signature(schema, metric):
     }
     if stored := text_index.stored_names(schema):
         described["stored"] = stored
+    if rules := text_index.rules(schema):
+        described[TEXT_RULES] = rules
     if trigrams := grams.fields(schema):
         described["grams"] = trigrams
     if unbuilt := sorted(name for name, spec in schema.items() if _unbuilt(spec)):
@@ -201,6 +206,8 @@ def effective(schema, sets):
         if one.state == LEAVING or one.field not in schema:
             continue
         marks = {}
+        if one.kind == TEXT and one.state == BUILDING_SET and revised(one.config):
+            marks[text_index.REVISED] = True
         if one.state == SERVING:
             marks["full_text_search"] = one.config
             if one.stored != one.field:

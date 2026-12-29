@@ -119,6 +119,7 @@ def install(db):
             db.execute("UPDATE index_meta SET identity=randomblob(16)")
         index_meta.install_sizes(db)
         builder.request_grams(db)
+        builder.revise_texts(db)
         ivf.restart_logs(db)
 
 

@@ -1,14 +1,13 @@
 """Rank passages and report matches in the original text's coordinate space."""
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from .deadline import checked
 from .filters import compile_filter
-from .ranking import rank
-from .text import tokenize_query, tokenize_spans
+from .ranking import BM25Corpus, BM25Field, rank
+from .text import analyze, analyze_words, phrase_spans, tokenize, tokenize_phrase, tokenize_query
 
-_WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
 _TERMINATORS = frozenset(".!?")
 _CLOSERS = frozenset("\"'’”»])")
 _CJK_TERMINATORS = frozenset("。！？")
@@ -50,6 +49,7 @@ def _sentence_ranges(text):
 
 
 def _fragment_ranges(text, fragment_by):
+    """Yield the (start, end) of each fragment that is not a word."""
     if fragment_by == "none":
         if text:
             yield 0, len(text)
@@ -62,11 +62,7 @@ def _fragment_ranges(text, fragment_by):
             start = separator.end()
         ranges.append((start, len(text)))
     else:
-        ranges = (
-            _sentence_ranges(text)
-            if fragment_by == "sentence"
-            else (match.span() for match in _WORD.finditer(text))
-        )
+        ranges = _sentence_ranges(text)
     for start, end in ranges:
         fragment = text[start:end]
         if fragment.strip():
@@ -100,37 +96,68 @@ def _fragment_expression(expression, attribute, clauses):
     return expression
 
 
+def _fragments(text, fragment_by, config):
+    """Yield (start, end, analyzed tokens or None) of each fragment of a string.
+
+    Words are those of the attribute's analyzer. Their tokens come from the whole string, as some
+    analyzers cut or normalize a word in another way when it stands alone.
+    """
+    if fragment_by == "word":
+        yield from ((*span, tokens) for span, tokens in analyze_words(text, config))
+    else:
+        yield from ((*span, None) for span in _fragment_ranges(text, fragment_by))
+
+
+def _word_corpus(rows, words, expression, schema):
+    """The BM25Corpus of a document's word fragments, given the analyzed tokens of each fragment."""
+    from .text_index import _leaves_within
+
+    fields = {}
+    for field in {leaf[0] for leaf in _leaves_within(expression)}:
+        spec = schema.get(field)
+        config = spec.get("full_text_search") if isinstance(spec, dict) else None
+        if field == "$fragment":
+            counted = [Counter(token[0] for token in tokens) for tokens in words]
+        elif config and rows:
+            counted = [Counter(tokenize(rows[0].get(field), config))] * len(rows)
+        else:
+            continue
+        documents = {row["id"]: found for row, found in zip(rows, counted, strict=True)}
+        lengths = {key: found.total() for key, found in documents.items()}
+        frequencies = Counter(word for found in counted for word in found)
+        fields[field] = BM25Field(sum(lengths.values()), frequencies, documents, lengths)
+    return BM25Corpus(len(rows), fields)
+
+
+def _outermost(spans):
+    """The spans without those inside another one, as the parts of a compound word are."""
+    kept = []
+    for start, end in sorted(set(spans), key=lambda span: (span[0], -span[1])):
+        if not kept or end > kept[-1][1]:
+            kept.append((start, end))
+    return kept
+
+
 def _token_matcher(operator, term, options, config):
+    """A function that returns the spans of a fragment that match, given its analyzed tokens or not."""
+    phrase = tokenize_phrase(term, config) if operator == "ContainsTokenSequence" else None
     terms, prefix = tokenize_query(term, config, last_as_prefix=options.get("last_as_prefix", False))
     exact = set(terms)
 
-    def matches(fragment):
-        tokens = tokenize_spans(fragment, config)
-        if operator == "ContainsTokenSequence":
-            size = len(terms) + (prefix is not None)
-            if not size:
-                return []
-            spans = []
-            for i in range(len(tokens) - size + 1):
-                window = tokens[i : i + size]
-                values = [token for token, _, _ in window]
-                if (
-                    values == terms
-                    if prefix is None
-                    else values[:-1] == terms and values[-1].startswith(prefix)
-                ):
-                    spans.extend((start, end) for _, start, end in window)
-            return spans
-        found = {token for token, _, _ in tokens}
+    def matches(fragment, tokens=None):
+        tokens = analyze(fragment, config) if tokens is None else tokens
+        if phrase is not None:
+            return phrase_spans(tokens, phrase)
+        found = {token[0] for token in tokens}
         if operator == "ContainsAllTokens" and (
             exact - found or prefix is not None and not any(token.startswith(prefix) for token in found)
         ):
             return []
-        return [
+        return _outermost(
             (start, end)
-            for token, start, end in tokens
+            for token, start, end, *_ in tokens
             if token in exact or prefix is not None and token.startswith(prefix)
-        ]
+        )
 
     return matches
 
@@ -211,7 +238,7 @@ def _matcher(clause, schema, offsets):
         return _token_matcher(operator, term, options, schema[name].get("full_text_search"))
     predicate = compile_filter(clause, schema)
     if not offsets:
-        return lambda text: predicate({name: text})
+        return lambda text, tokens=None: predicate({name: text})
     threshold = next(
         (
             step["distance"]
@@ -220,7 +247,7 @@ def _matcher(clause, schema, offsets):
         ),
         None,
     )
-    return lambda text: (
+    return lambda text, tokens=None: (
         _fuzzy_spans(text, term, threshold, options.get("case_sensitive", True))
         if threshold is not None
         else []
@@ -307,24 +334,28 @@ def highlight(rows, expr, default_rank, schema, metric):
         for element, text in enumerate(strings):
             if isinstance(text, str):
                 fragments.extend(
-                    (element, start, end) for start, end in _fragment_ranges(text, fragment_by)
+                    (element, *fragment) for fragment in _fragments(text, fragment_by, config)
                 )
         fragment_rows = [
             row | {"id": i, "$document_id": row["id"], "$fragment": strings[element][start:end]}
-            for i, (element, start, end) in enumerate(fragments)
+            for i, (element, start, end, _) in enumerate(fragments)
         ]
+        corpus = None
+        if fragment_by == "word":
+            words = [tokens for *_, tokens in fragments]
+            corpus = _word_corpus(fragment_rows, words, expression, fragment_schema)
         hits = []
-        for hit, _ in rank(fragment_rows, expression, fragment_schema, metric):
+        for hit, _ in rank(fragment_rows, expression, fragment_schema, metric, corpus=corpus):
             text = hit["$fragment"]
+            element, start, end, tokens = fragments[hit["id"]]
             if unit:
-                matches = sorted({span for match in matchers for span in match(text)})
+                matches = sorted({span for match in matchers for span in match(text, tokens)})
                 if not matches:
                     continue
             else:
-                if not any(match(text) for match in matchers):
+                if not any(match(text, tokens) for match in matchers):
                     continue
                 matches = []
-            element, start, end = fragments[hit["id"]]
             hits.append((is_array, element, start, end, matches))
             if len(hits) >= limit:
                 break

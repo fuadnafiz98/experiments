@@ -4,8 +4,7 @@
   "area": "text search",
   "title": "fragment_by word",
   "url": "https://turbopuffer.com/docs/fts#highlighting",
-  "classification": "partial",
-  "difference": "Word fragments are cut by another rule than the tokenizer's, so a token with an underscore, dot or emoji has no highlight.",
+  "classification": "done",
   "steps": [
    {
     "method": "POST",
@@ -24,9 +23,10 @@
      "limit": 1,
      "compute_attributes": {"h": ["Highlight", "t", {"fragment_by": "word"}]}
     },
-    "expect": {"body": [["rows.*.id", "equals", [1]]]},
-    "documented": {"status": 200, "body": [["rows.0.h.0.text", "contains", "max_tokens"]]},
-    "observed": {"status": 200, "body": [["rows.0.h", "equals", []]]}
+    "expect": {
+     "status": 200,
+     "body": [["rows.*.id", "equals", [1]], ["rows.0.h.*.text", "equals", ["max_tokens"]]]
+    }
    }
   ]
  },
@@ -87,8 +87,7 @@
    "area": "text search",
    "title": "Tokenizer smartcn (Chinese, dictionary)",
    "url": "https://turbopuffer.com/docs/fts#tokenizers",
-   "classification": "partial",
-   "difference": "Reef cuts Chinese text with another dictionary that keeps longer words, so a search for a common word can miss a document.",
+   "classification": "done",
    "steps": [
      {
        "method": "POST",
@@ -103,8 +102,7 @@
        "method": "POST",
        "path": "/v2/namespaces/ns/query",
        "body": {"rank_by": ["t", "BM25", "长江"], "limit": 10},
-       "documented": {"status": 200, "body": [["rows.*.id", "equals", [1]]]},
-       "observed": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+       "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
      }
    ]
  },
@@ -114,8 +112,7 @@
   "area": "text search",
   "title": "Tokenizer kuromoji (Japanese, dictionary)",
   "url": "https://turbopuffer.com/docs/fts#tokenizers",
-  "classification": "partial",
-  "difference": "Japanese compound words are not split, so their parts are not found.",
+  "classification": "done",
   "steps": [
    {
     "method": "POST",
@@ -130,8 +127,7 @@
     "method": "POST",
     "path": "/v2/namespaces/ns/query",
     "body": {"rank_by": ["t", "BM25", "空港"], "limit": 10},
-    "documented": {"status": 200, "body": [["rows.*.id", "equals", [1]]]},
-    "observed": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
    }
   ]
  },
@@ -140,8 +136,7 @@
   "area": "text search",
   "title": "Stopword lists of the 12 languages other than English",
   "url": "https://turbopuffer.com/docs/fts#supported-languages",
-  "classification": "partial",
-  "difference": "Outside English Reef also removes many ordinary words that the vendor's analyzer keeps.",
+  "classification": "done",
   "steps": [
    {
     "method": "POST",
@@ -156,8 +151,7 @@
     "method": "POST",
     "path": "/v2/namespaces/ns/query",
     "body": {"rank_by": ["t", "BM25", "drei"], "limit": 10},
-    "documented": {"status": 200, "body": [["rows.*.id", "equals", [1]]]},
-    "observed": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
    }
   ]
  },
@@ -166,8 +160,7 @@
   "area": "text search",
   "title": "ascii_folding",
   "url": "https://turbopuffer.com/docs/fts#supported-languages",
-  "classification": "partial",
-  "difference": "Rare Latin letters with an ASCII form, such as ƀ, are not folded.",
+  "classification": "done",
   "steps": [
    {
     "method": "POST",
@@ -182,8 +175,7 @@
     "method": "POST",
     "path": "/v2/namespaces/ns/query",
     "body": {"rank_by": ["t", "BM25", "bar"], "limit": 10},
-    "documented": {"status": 200, "body": [["rows.*.id", "equals", [1]]]},
-    "observed": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
    }
   ]
  },

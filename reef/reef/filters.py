@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 
 from . import deadline
+from .cjk import COMPOUND_TOKENIZERS
 from .config import index_settings
 from .schema import (
     _scalar,
@@ -17,7 +18,7 @@ from .schema import (
     type_of,
     untyped_attributes,
 )
-from .text import tokenize, tokenize_query
+from .text import analyze, phrase_spans, tokenize, tokenize_phrase, tokenize_query
 
 _COMPARISONS = {"Lt": operator.lt, "Lte": operator.le, "Gt": operator.gt, "Gte": operator.ge}
 _NEGATIONS = {"NotEq", "NotIn", "NotContains", "NotContainsAny", "NotGlob", "NotIGlob"}
@@ -511,10 +512,14 @@ def _token_test(op, expected, config, options, *, dynamic=False):
         return lambda actual: False
 
     if op == "ContainsTokenSequence":
+        tokenizer = config.get("tokenizer") if isinstance(config, dict) else None
+        query = tokenize_phrase(expected, config)
         size = len(query)
-        pretokenized = isinstance(config, dict) and config.get("tokenizer") == "pre_tokenized_array"
+        pretokenized = tokenizer == "pre_tokenized_array"
 
         def contains_sequence(actual):
+            if tokenizer in COMPOUND_TOKENIZERS:
+                return any(phrase_spans(analyze(part, config), query) for part in _strings(actual))
             parts = (actual,) if pretokenized else _strings(actual)
             for part in parts:
                 tokens = tokenize(part, config)

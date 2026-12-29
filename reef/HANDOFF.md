@@ -96,7 +96,7 @@ Every file of the package `reef/`:
 | `filters.py` | Filter expressions as tests of a document |
 | `aggregate_expr.py` | Expressions in aggregates and group keys |
 | `highlight.py` | Passages and match positions for highlights |
-| `text.py`, `cjk.py` | Tokenizers; the dictionaries for Chinese, Japanese and Korean |
+| `text.py`, `cjk.py`, `stopwords.py`, `ascii_folding.py` | Tokenizers; the dictionaries for Chinese, Japanese and Korean; the word and character lists |
 | `source.py` | Row sources: `ListSource` (decoded documents) and `IndexedSource`, which picks the read path |
 | `plan.py` | Names the path of each part of a query, and the reason for a scan |
 | `attributes.py` | Postings of the filterable values that `ordered.py` does not hold; selects candidates for selective filters |

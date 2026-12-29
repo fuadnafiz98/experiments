@@ -19,7 +19,7 @@ from .config import index_settings
 from .deadline import check
 from .filters import candidate_safe, compile_filter
 from .schema import type_of
-from .text import tokenize_query
+from .text import tokenize_phrase, tokenize_query
 
 MAX_NODES = 300
 MAX_PARAMETERS = 30_000
@@ -365,6 +365,8 @@ class _Compiler:
     def _every_word(self, field, op, value, options=None):
         """The conditions that hold together when a text has every word."""
         words, prefix = self._analysed(field, value, options)
+        if op == "ContainsTokenSequence":
+            words = list(dict.fromkeys(tokenize_phrase(value, self.texts[field])))
         conditions = [self._word(field, [word]) for word in words]
         if prefix is not None:
             conditions.append(self._prefix(field, prefix))

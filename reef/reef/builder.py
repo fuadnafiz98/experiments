@@ -35,6 +35,7 @@ from .index_meta import (
     LEAVING,
     SERVING,
     TEXT,
+    TEXT_RULES,
     UPGRADABLE,
     UPGRADABLE_FORMAT,
     FieldSet,
@@ -49,6 +50,7 @@ from .index_meta import (
     valid,
 )
 from .layout import Codec, KeyUnavailable, read_layout
+from .text import revised
 from .worker import AGAIN, next_size
 from .worker import BUILD as BUILD
 from .worker import DROP as DROP
@@ -728,6 +730,39 @@ def request_grams(db):
         recorded = {one.field for one in field_sets(db, name) if one.kind == GRAMS}
         for field in grams.fields(json.loads(schema)).keys() - recorded:
             _record(db, name, GRAMS, field, field, BUILDING_SET)
+
+
+def revise_texts(db):
+    """Let the full-text entries that a release with other rules made be built again.
+
+    Until then their attributes have no entries, so queries read the documents. The rest of the index
+    stays in use.
+    """
+    versions = (FORMAT, *UPGRADABLE)
+    marks = ",".join("?" for _ in versions)
+    rows = db.execute(
+        f"""SELECT name,schema_json,metric,signature FROM index_meta JOIN namespaces USING(name)
+        WHERE version IN ({marks}) AND instr(schema_json,'"full_text_search"')
+        AND NOT instr(signature,'"{TEXT_RULES}"')""",
+        versions,
+    ).fetchall()
+    for name, schema_json, metric, stored in rows:
+        schema = json.loads(schema_json)
+        sets = field_sets(db, name)
+        described = json.loads(signature(effective(schema, sets), metric))
+        if described.pop(TEXT_RULES, None) is None or described != json.loads(stored):
+            continue
+        texts = [one for one in sets if one.kind == TEXT and one.state != LEAVING]
+        for one in texts:
+            if revised(one.config):
+                state = LEAVING if one.state == SERVING else BUILDING_SET
+                _record(db, name, TEXT, one.stored, one.field, state, one.config)
+        waiting = {one.field for one in texts if one.state == BUILDING_SET}
+        for field, config in text_index.fields(schema).items():
+            if revised(config) and field not in waiting:
+                _record(db, name, TEXT, field, field, BUILDING_SET, config)
+        described = signature(effective(schema, field_sets(db, name)), metric)
+        db.execute("UPDATE index_meta SET signature=? WHERE name=?", (described, name))
 
 
 def restart_filter_sets(db, name):

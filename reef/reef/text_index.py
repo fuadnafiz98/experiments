@@ -3,7 +3,8 @@
 VECTOR_BATCH is large because NumPy gives up the interpreter lock in every operation on more than
 500 elements, which makes small batches slower beside other queries. MAX_UNION_POSTINGS bounds the
 memory of a query, at up to 220 bytes per posting. READ_PER_TEST compares the time for reading a key
-with that for testing one. No request can set a key that begins with $, such as STORED and UNBUILT.
+with that for testing one. No request can set a key that begins with $, such as STORED, UNBUILT and
+REVISED, which marks an attribute whose next entries follow rules that older releases do not know.
 """
 
 from collections import Counter
@@ -42,7 +43,7 @@ from .ranking import (
     saturations,
 )
 from .schema import type_of
-from .text import tokenize
+from .text import RULES, revised, tokenize
 
 MAX_EXPRESSION_DEPTH = 64
 KEY_BATCH = 500
@@ -59,6 +60,7 @@ TERM = "postings WHERE name=? AND field=? AND term=?"
 WORD_OPERATORS = {"ContainsAllTokens", "ContainsAnyToken", "ContainsTokenSequence"}
 STORED = "$text_stored"
 UNBUILT = "$text_unbuilt"
+REVISED = "$text_revised"
 TABLES = {
     "postings": "field,term,key,tf,len",
     "text_lengths": "field,key,len",
@@ -92,6 +94,15 @@ def fields(schema):
         if isinstance(spec, dict)
         and (config := spec.get("full_text_search")) not in (None, False)
         and UNBUILT not in spec
+    }
+
+
+def rules(schema):
+    """{field: RULES} of the fields whose entries older releases make by other rules."""
+    return {
+        field: RULES
+        for field, spec in schema.items()
+        if isinstance(spec, dict) and (REVISED in spec or revised(spec.get("full_text_search")))
     }
 
 
