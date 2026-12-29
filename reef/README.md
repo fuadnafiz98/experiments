@@ -432,16 +432,17 @@ These are the names, from `SWITCHES` in `reef/plan.py`:
 
 | Name | What it does | Used by query parts answered by |
 | --- | --- | --- |
-| `array-ranges` | compares the elements of arrays in the ordered index | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `bm25-combined`, `vector-exact`, `vector-probe`, `sparse-index` |
+| `array-ranges` | compares the elements of arrays in the ordered index | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `bm25-combined`, `vector-exact`, `vector-probe`, `sparse-index`, `formula-index` |
 | `bm25-filter` | ranks one text query under a filter from its postings | `bm25-filtered` |
 | `bm25-filter-composite` | ranks several text queries together from their postings | `bm25-stream`, `bm25-filtered`, `bm25-combined` |
 | `bm25-formula-stats` | takes the word statistics of a score formula from the index | `candidates`, `scan` |
 | `bm25-prefix` | ranks a text query whose last word is a prefix from its postings | `bm25-stream`, `bm25-filtered`, `bm25-combined` |
 | `bulk` | reads index entries as arrays instead of row by row | any path |
-| `computed-page` | computes highlights and vector distances for the page only | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `bm25-combined`, `vector-exact`, `vector-probe`, `sparse-index` |
+| `computed-page` | computes highlights and vector distances for the page only | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `bm25-combined`, `vector-exact`, `vector-probe`, `sparse-index`, `formula-index` |
 | `count-predicate` | counts the matches of a filter with one statement | `count-index` |
 | `filter-memo` | evaluates a filter that several queries of a request share once | any path |
-| `float-equality` | looks floats and datetimes up in the ordered index | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `bm25-combined`, `vector-exact`, `vector-probe`, `sparse-index` |
+| `float-equality` | looks floats and datetimes up in the ordered index | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `bm25-combined`, `vector-exact`, `vector-probe`, `sparse-index`, `formula-index` |
+| `formula-columns` | scores attributes, distances and sparse vectors in a score formula from the index | `bm25-combined`, `formula-index` |
 | `fuzzy-prefilter` | rules strings out before the edit distance is computed | any path |
 | `fuzzy-grams` | finds the strings that a Fuzzy can match by their trigrams | `candidates`, `count-index`, `group-index`, `bm25-filtered`, `bm25-combined` |
 | `glob-prefix` | reads only values that begin like a glob pattern | `candidates`, `count-index`, `group-index`, `bm25-filtered`, `bm25-combined` |
@@ -452,15 +453,17 @@ These are the names, from `SWITCHES` in `reef/plan.py`:
 | `normalise` | plans And and Or without superfluous levels | any path |
 | `pattern-grams` | finds the strings that a Regex, Glob or IGlob can match by their trigrams | `candidates`, `count-index`, `group-index`, `bm25-filtered`, `bm25-combined` |
 | `per-deepen` | answers limit.per from longer and longer pages | `ordered-walk`, `bm25-stream`, `bm25-filtered`, `bm25-combined`, `vector-exact` |
+| `phrase-prefilter` | rules texts out before they are split into words | any path |
 | `pinned-index` | reads pinned namespaces through their index | any path |
 | `rank-clause-candidates` | finds the matches of word conditions in a score formula in the index | `candidates`, `scan` |
-| `sparse-index` | ranks one sparse vector query from its postings | `sparse-index` |
+| `sparse-index` | ranks sparse vector queries from their postings | `bm25-combined`, `sparse-index`, `formula-index` |
 | `stem-cache` | remembers the stems of words | any path |
 | `term-budget` | counts only postings that exist towards the limit | `bm25-filtered`, `bm25-combined` |
-| `text-ranges` | compares strings and UUIDs in the ordered index | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `bm25-combined`, `vector-exact`, `vector-probe`, `sparse-index` |
+| `text-ranges` | compares strings and UUIDs in the ordered index | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `bm25-combined`, `vector-exact`, `vector-probe`, `sparse-index`, `formula-index` |
 | `vector-cache` | keeps scanned vector columns in memory | `candidates`, `vector-exact` |
 | `vector-membership` | tests the filter of a vector search in the index | `vector-exact`, `vector-probe` |
 | `vector-stubs` | reads documents of a vector search for the page only | `candidates`, `vector-exact`, `vector-probe` |
+| `walk-documents` | tests what the index cannot answer of the filter of a sort on documents in order | `ordered-walk` |
 | `walk-predicate` | tests the filter of a sort in the index | `ordered-walk` |
 | `walk-two-keys` | reads a sort by two attributes in index order | `ordered-walk` |
 | `wide-vector` | plans two rows for one of a very wide cosine column | `candidates`, `vector-exact`, `vector-probe` |
@@ -626,7 +629,8 @@ A `/v2` query response names in the header `x-reef-plan` how each part of the qu
 | `ordered-walk` | A sort by attributes follows the index and reads the documents of the page |
 | `count-index`, `group-index` | Aggregates in total or per group, from the index |
 | `bm25-stream`, `bm25-filtered` | Words ranked from the text index, without or with a filter |
-| `bm25-combined` | A formula of text rankings, also with boosts by filters or a `Decay` on a date, combined from the text index |
+| `bm25-combined` | A formula of text rankings, also with filters, sparse vectors and attributes, combined from the index |
+| `formula-index` | A formula of attributes, distances, filters and sparse vectors without words, from the index |
 | `vector-exact`, `vector-probe` | All vectors compared, or all that match the filter; or only those of the nearest clusters |
 | `sparse-index` | One `SparseKNN` ranking from the index of sparse vectors |
 | `scan` | Every document is read |
@@ -692,7 +696,7 @@ The schema options `regex`, `glob` and `fuzzy` of a string attribute each build 
 
 ### Sparse vectors
 
-Attributes with `sparse_knn` have an index of their own. A `rank_by` that is one `SparseKNN` uses it, also with filters, an offset or `limit.per`, and returns exactly what reading every document returns. On 100,000 documents with 51 dimensions each, a query took 26 to 34 ms instead of 2,674, but writing them took 29 to 31 s instead of 14.5 and the file grew from 168 to 228 MB. A formula that contains a `SparseKNN`, such as `Sum` or `Product`, still reads every document. Encrypted namespaces have no such index, and neither has an attribute that holds a weight outside half precision.
+Attributes with `sparse_knn` have an index of their own. A `rank_by` that is one `SparseKNN` uses it, also with filters, an offset or `limit.per`, and returns exactly what reading every document returns. On 100,000 documents with 51 dimensions each, a query took 26 to 34 ms instead of 2,674, but writing them took 29 to 31 s instead of 14.5 and the file grew from 168 to 228 MB. A formula that contains a `SparseKNN`, such as `Sum` or `Product`, adds up the scores of the index and, on 40,000 documents, took 29 to 48 ms instead of 471 to 602. Encrypted namespaces have no such index, and neither has an attribute that holds a weight outside half precision.
 
 ### Full-text index
 
@@ -700,7 +704,7 @@ Reef stores term frequencies, document lengths and field totals transactionally 
 
 Changing the full-text options of an attribute answers at once. New postings are then built beside the old ones, in steps that hold the write lock for about 40 ms each, and queries follow the old options until the new postings are complete. The schema shows the new options, and `index.status` in the metadata is `updating` until then. An attribute that becomes filterable or searchable for the first time can be used at once; queries that need its index scan until it is built. Such builds continue after a restart. An older release does not trust an index with a changed attribute and rebuilds it at its start.
 
-BM25 with common words, a prefix, highlights, a limit per group or a broad filter is answered from the postings too. So are formulas that boost a text ranking by a filter or by a `Decay` on a date. A formula still reads every document if it has no BM25 part, if it contains `Saturate`, `Attribute`, `SparseKNN` or a `Decay` over plain numbers, if one of its filters looks for words or cannot be answered from the index alone, or if the namespace has more than 500,000 documents. See [How fast is it](#how-fast-is-it). Encrypted namespaces keep document contents out of the index tables. The current text index stores no token positions, so phrase matching still uses the analyzer.
+BM25 with common words, a prefix, highlights, a limit per group or a broad filter is answered from the postings too. So are formulas, also without a BM25 part, that use filters, `SparseKNN`, and `Attribute`, `Dist`, `Saturate` or `Decay` over filterable numbers and dates. A document without any of the words counts with what the rest of the formula gives it. A formula still reads every document if one of its filters looks for words or cannot be answered from the index alone, if an attribute in it is not filterable, if it adds integers so large that their sum is not exact in floating point, or if the namespace has more than 500,000 documents. See [How fast is it](#how-fast-is-it). Encrypted namespaces keep document contents out of the index tables. The current text index stores no token positions, so phrase matching still uses the analyzer.
 
 See the [10k query and ingestion measurements](benchmarks/results/s4-10k-384.md) for the read and write tradeoff. Index format 3 added text tables, format 4 dropped postings for long filterable values, format 6 added the attribute index in value order for numbers and datetimes, format 8 added strings, UUIDs and array elements to it, and format 9 (current) stores these values only there. Writing 100,000 documents took 14.6 to 15.4 s with format 6, 24.3 to 24.8 s with format 8 and 13.4 s with format 9, and the file had 103, 138 and 97 MB. Indexes older than format 4 rebuild from document payloads in the background. Queries can use scans while backfill runs. Follow the [upgrade procedure](#upgrades).
 
@@ -716,7 +720,7 @@ Use `python -m reef.index check --db PATH` on an existing database. To regenerat
 
 ### Operational limits
 
-* SQLite serializes writers. Reads use a committed snapshot, including requests allowing eventual consistency. Multi-query runs against one snapshot. Branches copy document references in linear time and share immutable payloads until writes diverge.
+* SQLite serializes writers. Reads use a committed snapshot, including requests allowing eventual consistency. Multi-query runs against one snapshot. Branches copy document references in linear time and share immutable payloads until writes diverge. A copy or branch of more than 200 documents is stored in steps of about 0.1 s, between which others write, and appears when it is complete; it has the documents that the source had when it began. A write to the new name waits for it, or gets 503 after `REEF_WRITE_WAIT_SECONDS`. The write-ahead log grows meanwhile, by 2.5 GB for a branch of 110,000 documents. Only a copy into a namespace that exists and is empty is still one transaction, for which all other writes wait.
 * A pinned namespace is exempt from the 16 query slots and has 1–8 local read workers instead: that many queries read it at once, and others wait their turn within the query timeout. It is read through its index like any other namespace. The first query after a write reports a cold cache, later ones a hot one. A request that is rejected as invalid leaves the cache cold. A pinned namespace without an index (encrypted, `REEF_INDEX=0`, or not built yet) is decoded into memory by the first query after a write, and its workers share that snapshot. Since an indexed namespace keeps no decoded rows, a repeated query that reads documents or whole index columns, such as an order by two keys with a deep offset or an unfiltered `Sum`, costs the same as on an unpinned one. These workers share the host's CPU and memory. Run one server process per database: the server holds a lock on `<database>.lock` and a second server process fails at startup.
 * Filters and text tokenization run locally. Unicode segmentation, dictionaries, stemming, glob rules, highlights, numeric precision, limits and validation errors can differ from the hosted service. BM25 scan fallbacks recompute corpus statistics. Use your own workload to check rankings and latency.
 * Billing fields are local byte estimates. The default encryption metadata describes the API mode only. Cloud KMS, per-tenant identity management, managed model hosting, distributed indexing, cross-region replication and automatic backup scheduling remain outside the local engine. Read-only mode blocks document and schema writes. It guards against mistakes, not against a key: every key with `write` on the namespace can end it with `PATCH .../metadata`, and can delete a read-only namespace. Give keys that must not do so only `read`.

@@ -305,6 +305,13 @@ def needs_corpus(part):
     )
 
 
+def has_phrase(expr):
+    """Whether a validated filter has a ContainsTokenSequence, whose word order no index knows."""
+    if len(expr) != 2:
+        return expr[1] == "ContainsTokenSequence"
+    return has_phrase(expr[1]) if expr[0] == "Not" else any(map(has_phrase, expr[1]))
+
+
 def normalised(expr):
     """An equivalent of a validated filter for planning: the engine still applies the original.
 

@@ -241,14 +241,15 @@ def test_the_switch_and_the_plan(store, monkeypatch):
     filled(store, random.Random(1))
     assert paths(store, BEST) == ["sparse-index"]
     assert paths(store, BEST | {"filters": ["n", "Eq", 3]}) == ["candidates"]
-    assert paths(store, BEST | {"rank_by": ["Sum", [BEST["rank_by"]]]}) == ["scan"]
+    formula = BEST | {"rank_by": ["Sum", [BEST["rank_by"]]]}
+    assert paths(store, formula) == ["formula-index"]
     with store.transaction() as db:
         info = store.info(db, "ns")
         source = PlannedSource(store, db, info)
         models.search(source, BEST, info["schema"], info["metric"])
         assert [record.path for record in source.plans] == ["sparse-index"]
     monkeypatch.setattr(index_settings, "disabled", {"sparse-index"})
-    assert paths(store, BEST) == ["scan"]
+    assert paths(store, BEST) == paths(store, formula) == ["scan"]
 
 
 def test_it_bills_what_the_scan_bills(store, monkeypatch):

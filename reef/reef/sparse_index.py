@@ -419,6 +419,33 @@ def clone(db, source, name):
             )
 
 
+def stage(db, snapshot, source, name):
+    """Create the sets of a copy that is stored in steps; return {complete SparseSet of the source: ID}.
+
+    The source is read from `snapshot`, a transaction of its own.
+    """
+    found = [one for one in sets(snapshot, source).values() if one.state != BUILDING and one.current]
+    return {one: _create(db, name, one.field, BUILDING, 0) for one in found}
+
+
+def rows(snapshot, staged):
+    """(table, columns, rows with the ID of the new set) of all that the sets of stage() have."""
+    for one, number in staged.items():
+        for table, columns in _COPIED.items():
+            sql = f"SELECT ?,{columns} FROM {table} WHERE set_id=?"
+            yield table, columns, snapshot.execute(sql, (number, one.id))
+
+
+def publish(db, snapshot, name, staged):
+    """Let queries use the sets of stage(), whose rows are all stored, once the size is tracked."""
+    for one, number in staged.items():
+        counted = "SELECT dims,documents FROM sparse_sets WHERE id=?"
+        db.execute(
+            "UPDATE sparse_sets SET state=?,revision=?,dims=?,documents=? WHERE id=?",
+            (one.state, _revision(db, name), *snapshot.execute(counted, (one.id,)).fetchone(), number),
+        )
+
+
 def _blocks(db, number):
     """The blocks of a set that have documents."""
     found, sql = [], "SELECT min(number) FROM sparse_documents WHERE set_id=? AND number>=?"
@@ -460,6 +487,30 @@ def _storable(name):
     except UnicodeEncodeError:
         return False
     return True
+
+
+def nonzero_scores(source, field, query):
+    """(keys, scores) of the documents whose SparseKNN score is not zero, or None to read documents.
+
+    The query has to be valid. Raises ValueError for a score that is not finite.
+    """
+    if "sparse-index" in index_settings.disabled:
+        return None
+    one = sets(source.db, source.name).get(field)
+    if one is None or one.state != SERVING or not one.current:
+        return None
+    query = {name: float(weight) for name, weight in query.items()}
+    documents, scores = _scores(source.db, one.id, query)
+    if not np.isfinite(scores).all():
+        raise ValueError("expected finite number")
+    keys, numbers = [], []
+    entries = "sparse_documents WHERE set_id=?"
+    for page, found in bulk.pages(source.db, entries, (one.id,), ("key", "number")):
+        keys += page
+        numbers += found
+    order = np.argsort(np.array(numbers, dtype=np.int64))
+    places = order[np.searchsorted(np.array(numbers, dtype=np.int64), documents, sorter=order)]
+    return [keys[place] for place in places.tolist()], scores
 
 
 class _TooMany(Exception):

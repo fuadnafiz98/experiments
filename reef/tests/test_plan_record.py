@@ -10,7 +10,7 @@ from contextlib import contextmanager
 import pytest
 from conftest import write
 
-from reef import deadline, models, plan, text_index
+from reef import attributes, deadline, models, plan, text_index
 from reef.config import index_settings
 from reef.source import IndexedSource
 from reef.store import Store
@@ -51,14 +51,18 @@ def planned(answer):
 def undecided(body, expected, taken):
     """Whether two plans differ only because the first rows held no full page.
 
-    For a filtered search by dense or sparse vectors, and for groups that the index does not hold, only the documents
-    tell that. The query then reads what a query without that path reads.
+    For a filtered search by dense or sparse vectors, a sort with a phrase in its filter, and groups
+    that the index does not hold, only the documents tell that. The query then reads what a query
+    without that path reads.
     """
     nearest = expected.startswith(("vector", "sparse")) and taken in ("candidates", plan.SCAN)
     limit = body.get("limit")
     if isinstance(limit, dict) and "per" in limit and taken == plan.SCAN:
         return True
-    return nearest and body.get("filters") is not None
+    filters = body.get("filters")
+    if expected == "ordered-walk" and taken in ("candidates", plan.SCAN):
+        return filters is not None and attributes.has_phrase(filters)
+    return nearest and filters is not None
 
 
 @pytest.mark.parametrize("family", differential.FAMILIES)
@@ -119,7 +123,9 @@ COUNT = {"aggregate_by": {"n": ["Count"]}}
 NEAR = {"rank_by": ["vector", "ANN", [1, 0]], "limit": 3}
 GLOB = {"filters": ["text", "Glob", "red*"]}
 ANYWHERE = {"filters": ["text", "Glob", "*red*"]}
+PHRASE = {"filters": ["text", "ContainsTokenSequence", "red coral"]}
 FIRST = {"filters": ["cat", "Eq", "a"]}
+NEGATED_FIRST = {"filters": ["Not", FIRST["filters"]]}
 SPARSE = {"rank_by": ["sparse", "SparseKNN", {"a": 1, "b": 0.5}], "limit": 3}
 NEGATED = BM25 | {"filters": ["Not", FIRST["filters"]]}
 ANSWERED = [
@@ -148,6 +154,14 @@ ANSWERED = [
     ({"aggregate_by": {"d": ["CountDistinct", "cat"]}, "filters": ["n", "Gt", 3]}, "count-index"),
     (COUNT | {"group_by": ["cat", "u"], "filters": ["n", "Gt", 3]}, "group-index"),
     (NEWEST | {"filters": ["text", "ContainsTokenSequence", "coral 7"]}, "candidates"),
+    (NEWEST | PHRASE, "ordered-walk"),
+    (NEWEST | {"filters": ["Not", ["text", "ContainsTokenSequence", "coral 7"]]}, "ordered-walk"),
+    (NEWEST | {"filters": ["And", [["n", "Gt", 1], PHRASE["filters"]]]}, "ordered-walk"),
+    (PHRASE | {"rank_by": [["n", "asc"], ["m", "asc"]], "limit": 3}, "ordered-walk"),
+    (BM25 | {"rank_by": ["Sum", [BM25["rank_by"], ["Attribute", "u"]]]}, "bm25-combined"),
+    (SPARSE | {"rank_by": ["Sum", [SPARSE["rank_by"], BM25["rank_by"]]]}, "bm25-combined"),
+    (SPARSE | {"rank_by": ["Product", 2, SPARSE["rank_by"]]} | NEGATED_FIRST, "formula-index"),
+    ({"rank_by": ["Attribute", "u"], "limit": 3}, "formula-index"),
     (NEWEST | {"limit": {"total": 3, "per": {"attributes": ["cat"], "limit": 1}}}, "ordered-walk"),
     (BM25 | {"limit": {"total": 3, "per": {"attributes": ["cat"], "limit": 1}}}, "bm25-stream"),
     (NEAR | {"limit": {"total": 3, "per": {"attributes": ["cat"], "limit": 1}}}, "vector-exact"),
@@ -160,7 +174,7 @@ CONDITION = "the filter has a condition the index cannot answer: "
 SCANNED = [
     (NEWEST | GLOB, CONDITION + "Glob"),
     (NEWEST | {"filters": ["Not", GLOB["filters"]]}, CONDITION + "Not"),
-    (NEWEST | {"filters": ["And", [["n", "Gt", 1], ["text", "ContainsTokenSequence", "red coral"]]]},)
+    (COUNT | PHRASE | {"group_by": [{"t": ["ForEachUnique", "tags"]}]},)
     + (CONDITION + "ContainsTokenSequence",),
     (NEWEST | {"filters": ["Or", [["n", "Gt", 1], ["cat", "Eq", None]]]}, CONDITION + "Eq"),
     (NEWEST | {"filters": ["Or", [["n", "Gt", 1], ["cat", "Eq", "x" * 300]]]}, CONDITION + "Eq"),
@@ -176,7 +190,8 @@ SCANNED = [
     (PREFIX | ANYWHERE, CONDITION + "Glob"),
     (LONG | ANYWHERE, CONDITION + "Glob"),
     (BM25 | {"limit": {"total": 3, "per": {"attributes": ["vector"], "limit": 1}}}, "limit.per"),
-    (BM25 | {"rank_by": ["Sum", [BM25["rank_by"], ["Attribute", "u"]]]}, "ranking formula"),
+    (BM25 | {"rank_by": ["Sum", [BM25["rank_by"], GLOB["filters"], PHRASE["filters"]]]},)
+    + ("ranking formula",),
     (BM25 | {"compute_attributes": {"s": ["text", "BM25", "red"]}},)
     + ("a computed attribute that reads more than the documents of the page",),
     (COUNT | {"group_by": [{"t": ["ForEachUnique", "tags"]}]}, plan.AGGREGATION),

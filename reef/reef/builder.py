@@ -270,7 +270,7 @@ def drop(db, name, until):
 def _remove_dropped(db, name, until):
     """Remove rows of a deleted namespace until the time `until`; return whether none is left.
 
-    The rows of the sparse sets go before index_meta, whose trigger deletes what is left of them. The
+    The rows of the sparse sets go before the sets, whose trigger would delete all that is left. The
     documents go last; the triggers that count them find no record then.
     """
     if not is_dropped(db, name):
@@ -279,7 +279,8 @@ def _remove_dropped(db, name, until):
         while sparse_index.clear(db, number):
             if time.monotonic() >= until:
                 return False
-    db.execute("DELETE FROM index_meta WHERE name=?", (name,))
+    for table in ("sparse_sets", "index_meta"):
+        db.execute(f"DELETE FROM {table} WHERE name=?", (name,))
     while _clear(db, name, PRIMARY_KEYS, until):
         if time.monotonic() >= until:
             return False
@@ -381,11 +382,15 @@ def finish_drop(store, name, stop=None, make_way=None, urgent=False):
     """Remove the rows that are left of a deleted namespace; return whether none is left.
 
     AGAIN means that `make_way` returned true; see _run_steps. If it is `urgent`, as somebody waits for
-    the name, other writers get no rest from it.
+    the name, other writers get no rest from it. The rows of a copy that this process is storing stay,
+    and one of another process finds its row in `layouts` gone; see copying.py.
     """
     windows = _Windows(store, name)
 
     def step(db, until, first):
+        if name in store.copies:
+            return True
+        db.execute("DELETE FROM layouts WHERE name=? AND name IN (SELECT name FROM dropped)", (name,))
         if is_dropped(db, name) and windows.remove(db, until):
             return None
         return _remove_dropped(db, name, until) or None
@@ -1056,14 +1061,16 @@ def step_sparse(store, db, name, until):
 
 
 def follow_sparse(store, db, name, write=None, source=None):
-    """Bring the sparse vector index up to date after a write, or after a copy of `source`.
-
-    What is missing is built here if the namespace is small, else after the commit.
-    """
+    """Bring the sparse vector index up to date after a write, or after a copy of `source`."""
     if write is None:
         sparse_index.clone(db, source, name)
     else:
         sparse_index.update(db, name, write)
+    finish_sparse(store, db, name)
+
+
+def finish_sparse(store, db, name):
+    """Build what the sparse vector index lacks here if the namespace is small, else after the commit."""
     if not enabled() or not sparse_index.unfinished(db, name):
         return
     if not valid(db, store.info(db, name)):

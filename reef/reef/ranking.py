@@ -1,14 +1,13 @@
 """Vector, full-text, and attribute scoring for the public query API."""
 
 import base64
-import functools
 import heapq
 import math
 import re
 from collections import Counter
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
-from itertools import chain
+from typing import NamedTuple
 
 import numpy as np
 
@@ -179,28 +178,104 @@ class BM25Union:
         return _require_finite(self._sums.totals(used))
 
 
-def formula_scores(expr, clause_scores):
-    """An array of what ``_score`` returns for a formula of Sum, Max and Product, bit for bit.
+LARGEST_EXACT = 2**53
 
-    ``clause_scores`` returns the array of any other clause. A score that is not finite raises
-    ValueError, also inside the formula, where ``_score`` may still get a finite result.
+
+class Inexact(Exception):
+    """Integers in a formula are too large for the arrays, which hold them as floats."""
+
+
+class Numbers(NamedTuple):
+    """Numbers of `_score` in an array; `whole` marks those that are of type int there, if any is."""
+
+    values: np.ndarray
+    whole: np.ndarray | None = None
+
+
+def formula_scores(expr, size, clause_scores):
+    """An array of what `_score` returns for a valid formula over `size` documents, bit for bit.
+
+    ``clause_scores`` returns the Numbers of a clause that reads documents: BM25, SparseKNN, a filter,
+    an Attribute, or the Dist of one. Raises ValueError for a number that is not finite, also inside
+    the formula, where ``_score`` may still get a finite result, and Inexact for some large integers.
     """
-    if expr[0] in ("Sum", "Max") and len(expr) == 2:
-        clauses = (formula_scores(clause, clause_scores) for clause in expr[1])
-        if expr[0] == "Max":
-            return functools.reduce(np.maximum, clauses)
-        first = next(clauses)
-        sums = CompensatedSums(len(first))
-        for scores in chain([first], clauses):
-            sums.add(slice(None), scores)
-        return _require_finite(sums.totals(len(first)))
-    if expr[0] == "Product" and len(expr) == 3:
+    return _require_finite(_formula(expr, size, clause_scores).values)
+
+
+def _formula(expr, size, clause_scores):
+    if type(expr) in (int, float):
+        return Numbers(np.full(size, _number(expr)))
+    op = expr[0]
+    if op in ("Sum", "Max") and len(expr) == 2:
+        clauses = [_formula(clause, size, clause_scores) for clause in expr[1]]
+        for values, whole in clauses:
+            if whole is not None and np.abs(values[whole]).max(initial=0) * len(clauses) > LARGEST_EXACT:
+                raise Inexact
+        return _sums(clauses, size) if op == "Sum" else _greatest(clauses)
+    if op == "Product" and len(expr) == 3:
         weight, operand = expr[1:] if type(expr[1]) in (int, float) else expr[:0:-1]
         if (weight := _number(weight)) < 0:
             raise ValueError("Product weight must be non-negative")
         with np.errstate(over="ignore"):
-            return _require_finite(weight * formula_scores(operand, clause_scores))
+            values = weight * _formula(operand, size, clause_scores).values
+        return Numbers(_require_finite(values))
+    if op == "Dist" and len(expr) == 3 and not reads_attribute(expr[1]):
+        with np.errstate(over="ignore"):
+            values = np.abs(_formula(expr[1], size, clause_scores).values - _number(expr[2]))
+        return Numbers(_require_finite(values))
+    if op in ("Saturate", "Decay") and len(expr) == 3 and isinstance(expr[2], dict):
+        return Numbers(_saturated(op, expr[2], _formula(expr[1], size, clause_scores).values))
     return clause_scores(expr)
+
+
+def reads_attribute(expr):
+    """Whether a score expression is the value of an attribute."""
+    return (
+        isinstance(expr, (list, tuple))
+        and len(expr) == 2
+        and expr[0] == "Attribute"
+        and isinstance(expr[1], str)
+    )
+
+
+def _sums(clauses, size):
+    """The Numbers that the builtin ``sum`` returns for each document.
+
+    Python adds integers exactly up to the first float, and it carries no rounding error of adding an
+    integer to a float, nor of the first float added to integers.
+    """
+    if all(whole is None for _, whole in clauses):
+        sums = CompensatedSums(size)
+        for values, _ in clauses:
+            sums.add(slice(None), values)
+        return Numbers(_require_finite(sums.totals(size)))
+    totals, lost, rounded = np.zeros(size), np.zeros(size), np.zeros(size, dtype=bool)
+    with np.errstate(over="ignore", invalid="ignore"):
+        for values, whole in clauses:
+            added = totals + values
+            larger = np.abs(totals) >= np.abs(values)
+            errors = np.where(larger, (totals - added) + values, (values - added) + totals)
+            floats = np.ones(size, dtype=bool) if whole is None else ~whole
+            lost += np.where(rounded & floats, errors, 0)
+            rounded |= floats
+            totals = added
+        return Numbers(_require_finite(totals + lost), ~rounded)
+
+
+def _greatest(clauses):
+    """The Numbers that the builtin ``max`` returns for each document: the first of equal ones."""
+    values, whole = clauses[0]
+    for others, others_whole in clauses[1:]:
+        larger = others > values
+        if whole is not None or others_whole is not None:
+            none = np.zeros(len(values), dtype=bool)
+            whole = np.where(
+                larger,
+                none if others_whole is None else others_whole,
+                none if whole is None else whole,
+            )
+        values = np.where(larger, others, values)
+    return Numbers(values, whole)
 
 
 def bm25_term_scores(frequencies, lengths, corpus, expr, schema):
@@ -387,12 +462,18 @@ def _duration(value):
     return _number(value)
 
 
-def saturations(op, options, values):
-    """What a Saturate or Decay clause with a dict of valid options makes of each value."""
+def _curve(op, options):
+    """(midpoint, exponent) of a Saturate or Decay clause."""
     midpoint = _duration(options.get("midpoint"))
     exponent = _number(options.get("exponent", 1))
     if midpoint <= 0 or exponent <= 0:
         raise ValueError(f"{op} parameters must be positive")
+    return midpoint, exponent
+
+
+def saturations(op, options, values):
+    """What a Saturate or Decay clause with a dict of valid options makes of each value."""
+    midpoint, exponent = _curve(op, options)
     results = []
     for value in values:
         value = max(_number(value), 0)
@@ -403,6 +484,24 @@ def saturations(op, options, values):
         if op == "Saturate":
             ratio = -ratio
         results.append(1 / (1 + math.exp(min(ratio, 709))))
+    return results
+
+
+_LOGARITHMS = np.frompyfunc(math.log, 1, 1)
+_POWERS = np.frompyfunc(math.exp, 1, 1)
+
+
+def _saturated(op, options, values):
+    """``saturations`` of a float64 array, bit for bit; NumPy's own log and exp round differently."""
+    midpoint, exponent = _curve(op, options)
+    results = np.full(len(values), float(op == "Decay"))
+    positive = values > 0
+    if positive.any():
+        with np.errstate(over="ignore"):
+            logarithms = _LOGARITHMS(values[positive]).astype(np.float64)
+            ratios = exponent * (logarithms - math.log(midpoint))
+        ratios = np.minimum(-ratios if op == "Saturate" else ratios, 709)
+        results[positive] = 1 / (1 + _POWERS(ratios).astype(np.float64))
     return results
 
 

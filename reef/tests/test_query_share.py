@@ -115,8 +115,9 @@ def test_a_namespace_gets_every_place_once_the_others_have_been_gone_for_a_while
             crowd.end(name, 0)
         crowd.end("loud", 0)
         until(lambda: ("loud", 2) in crowd.started)
+        executing = limit.stats()["executing"]
         if time.monotonic() - ended < 0.2:
-            assert limit.stats()["executing"] == 2
+            assert executing == 2
         time.sleep(0.4)
         crowd.end("loud", 1)
         until(lambda: limit.stats()["executing"] == 8)

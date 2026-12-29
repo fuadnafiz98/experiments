@@ -350,8 +350,7 @@
   "area": "schema and namespaces",
   "title": "sparse_knn indexing gives fast SparseKNN queries",
   "url": "https://turbopuffer.com/docs/schema",
-  "classification": "partial",
-  "difference": "A SparseKNN ranking uses the index. A formula that contains one reads every document.",
+  "classification": "done",
   "steps": [
    {
     "method": "POST",
@@ -388,9 +387,7 @@
     "method": "POST",
     "path": "/v2/namespaces/ns/query",
     "body": {"rank_by": ["Product", 2, ["s", "SparseKNN", {"b": 1}]], "limit": 3},
-    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2500, 20, 2600]]]},
-    "documented": {"headers": [["x-reef-plan", "differs", "scan"]]},
-    "observed": {"headers": [["x-reef-plan", "equals", "scan"]]}
+    "expect": {"status": 200, "headers": [["x-reef-plan", "equals", "formula-index"]], "body": [["rows.*.id", "equals", [2500, 20, 2600]]]}
    }
   ]
  },

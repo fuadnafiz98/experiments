@@ -118,8 +118,8 @@ def _word_corpus(rows, words, expression, schema):
         config = spec.get("full_text_search") if isinstance(spec, dict) else None
         if field == "$fragment":
             counted = [Counter(token[0] for token in tokens) for tokens in words]
-        elif config and rows:
-            counted = [Counter(tokenize(rows[0].get(field), config))] * len(rows)
+        elif config:
+            counted = [Counter(tokenize(rows[0].get(field), config))] * len(rows) if rows else []
         else:
             continue
         documents = {row["id"]: found for row, found in zip(rows, counted, strict=True)}

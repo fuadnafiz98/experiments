@@ -71,3 +71,17 @@ def test_highlighting_one_document_decodes_one(client, read, monkeypatch, rank_b
     assert (plan, sorted(decoded)) == ("scan", list(range(DOCS)))
     assert answer == scanned
     assert answer[2] == DOCS
+
+
+@pytest.mark.parametrize("operator", ["Sum", "Max"])
+def test_words_of_a_ranked_document_without_the_highlighted_text(client, operator):
+    schema = {name: {"type": "string", "full_text_search": True} for name in ("title", "body")}
+    rows = [{"id": 1, "title": "cafe", "body": "C word"}, {"id": 2, "title": "cafe"}]
+    url = URL.replace("docs", "partly")
+    assert client.post(url, json={"schema": schema, "upsert_rows": rows}).is_success
+    rank_by = [operator, [["body", "BM25", "C"], ["title", "BM25", "cafe"]]]
+    mark = {"mark": ["Highlight", "body", {"fragment_by": "word"}]}
+    body = {"rank_by": rank_by, "limit": 2, "compute_attributes": mark}
+    response = client.post(url + "/query", json=body)
+    assert response.status_code == 200, response.text
+    assert [(row["id"], bool(row["mark"])) for row in response.json()["rows"]] == [(1, True), (2, False)]

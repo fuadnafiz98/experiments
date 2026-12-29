@@ -94,6 +94,9 @@ SHRUNK_CONSTANTS = {
     (source, "SCAN_COST"): (0, 4, 100_000),
     (source, "PER_DEPTH"): (1, 4),
     (source, "PER_GROWTH"): (2, 4),
+    (source, "MIN_TESTED"): (1, 3, 32),
+    (source, "TESTED_SHARE"): (1, 8, 1000),
+    (source, "TESTED_MOST"): (1, 2, 1000),
     (text_index, "KEY_BATCH"): (3, 7),
     (text_index, "MIN_STREAM_BATCH"): (1, 3),
     (text_index, "VECTOR_BATCH"): (3, 7),
@@ -656,7 +659,7 @@ def prefix_request(rng, world):
 
 
 def _score(rng, world, depth=0):
-    roll = rng.randrange(8)
+    roll = rng.randrange(11)
     if roll <= 1:
         return _bm25_leaf(rng, 0.1)
     if roll == 2:
@@ -674,6 +677,16 @@ def _score(rng, world, depth=0):
     if roll == 6 and depth < 2:
         weight = rng.choice([0.5, 2, 0])
         return ["Product", *rng.sample([weight, _score(rng, world, depth + 1)], 2)]
+    if roll == 8:
+        parts = [rng.choice([0, 0.1]), ["Attribute", rng.choice("nfu")], ["Attribute", "u"]]
+        return [rng.choice(["Max", "Max", "Sum"]), rng.sample(parts, rng.randint(1, 3))]
+    if roll == 9:
+        distance = ["Dist", ["Attribute", rng.choice("nfu")], rng.choice([0, 0.5, 2**53])]
+        return ["Decay", distance, {"midpoint": rng.choice([0.5, 3]), "exponent": rng.choice([1, 2])}]
+    if roll == 10 and depth < 2:
+        inner = [_score(rng, world, depth + 1) for _ in range(rng.randint(1, 2))]
+        value = inner[0] if len(inner) == 1 else [rng.choice(["Sum", "Max"]), inner]
+        return [rng.choice(["Saturate", "Decay"]), value, {"midpoint": rng.choice([0.5, 3])}]
     return make_filter(rng, world, 0.3, 2)
 
 
@@ -910,7 +923,13 @@ DIFFERS_WHEN_ENABLED = {
 
 
 CHANGES_PLAN = {"computed-page", "normalise", "in-stream", "term-budget", "wide-vector"}
-CHANGES_PLAN |= {"walk-predicate", "walk-two-keys", "count-predicate", "group-predicate"}
+CHANGES_PLAN |= {
+    "walk-documents",
+    "walk-predicate",
+    "walk-two-keys",
+    "count-predicate",
+    "group-predicate",
+}
 CHANGES_PLAN |= {"text-ranges", "float-equality", "array-ranges", "glob-prefix"}
 CHANGES_PLAN |= {"pattern-grams", "fuzzy-grams"}
 CHANGES_PLAN |= {
@@ -922,6 +941,7 @@ CHANGES_PLAN |= {
     "per-deepen",
     "pinned-index",
     "sparse-index",
+    "formula-columns",
 }
 
 

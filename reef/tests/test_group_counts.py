@@ -478,7 +478,8 @@ def test_a_phrase_reads_only_the_documents_with_its_words(store):
     ]
     attributes.CANDIDATE_FRACTION = 20
     compare(store, bodies)
-    assert all(paths(store, body)[0] == ["scan"] for body in bodies)
+    tested = [paths(store, body)[0] for body in bodies]
+    assert tested == [["scan"], ["candidates"], ["scan"], ["scan"]]
 
 
 def test_words_of_a_text_that_became_searchable_later(store):

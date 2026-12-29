@@ -17,15 +17,15 @@ from contextlib import closing, contextmanager, suppress
 from datetime import UTC, datetime
 from itertools import batched
 from pathlib import Path
-from threading import Event, Lock
+from threading import Condition, Event, Lock
 from typing import NamedTuple
 
-from . import attributes, bodies, builder, bulk, index, index_meta, metrics, sparse_index
+from . import attributes, bodies, builder, bulk, copying, index, index_meta, metrics, sparse_index
 from .admission import QueryGate, QueryLimit, slots
 from .bodies import encode
 from .config import env_int, is_name
 from .deadline import checked, query_deadline
-from .layout import Codec, KeyUnavailable, create_layout, load_keys, read_layout, shard
+from .layout import Codec, KeyUnavailable, Layout, create_layout, load_keys, read_layout, shard
 from .models import Stale, auto_embed, embed_sources
 from .schema import (
     _FILTERABLE_STRING_LIMIT,
@@ -246,6 +246,12 @@ class StillDropped(WriteBusy):
     """The rows of a deleted namespace of the same name are not all removed yet."""
 
     message = "The namespace was deleted and its documents are still being removed"
+
+
+class BeingCopied(StillDropped):
+    """A copy or branch into the namespace has not finished yet."""
+
+    message = "The namespace is still being filled by a copy or branch"
 
 
 class Writer(NamedTuple):
@@ -612,6 +618,24 @@ def embed_signature(schema):
 Prepared = namedtuple("Prepared", "signature stats size")
 
 
+class CopyPlan(NamedTuple):
+    """What a copy or branch needs to know of its source, all from one transaction.
+
+    `defaults` is the Layout of the destination unless the request sets one, `untyped` names the
+    attributes of untyped_arrays, `depth` counts the branches from the first namespace on, and
+    `filled` tells whether the source has documents.
+    """
+
+    source: str
+    branching: bool
+    info: dict
+    origin: Layout
+    defaults: Layout
+    untyped: list
+    depth: int
+    filled: bool
+
+
 class Plan(NamedTuple):
     """Everything one write stores and answers, computed before the first row is changed.
 
@@ -808,6 +832,7 @@ class Store:
         self._checkpoint_lock, self._keeping_lock = Lock(), Lock()
         self._next_checkpoint = 0.0
         self.copying_log = 0
+        self.copies, self._copied = set(), Condition()
         self.full = False
         self.path = Path(path)
         if read_only:
@@ -1027,9 +1052,9 @@ class Store:
 
         Readers holding older snapshots keep the WAL from restarting, so it could grow without
         bound. TRUNCATE holds off new writers for at most WAL_CHECKPOINT_WAIT_SECONDS while it waits
-        for those readers.
+        for those readers. During a copy in steps it would wait in vain.
         """
-        if not self.wal_limit or time.monotonic() < self._next_checkpoint:
+        if not self.wal_limit or self.copies or time.monotonic() < self._next_checkpoint:
             return
         try:
             size = os.path.getsize(f"{self.path}-wal")
@@ -1112,6 +1137,7 @@ class Store:
         """Store one sealed payload and its document entry; `raw` is what bodies.py encoded.
 
         `logical` is the logical_size of the document; without it, the document is measured later.
+        Return the size of the payload as bodies.SIZE counts it.
         """
         size, body = stored_form(codec, key, raw)
         pid = db.execute("INSERT INTO payloads(size,body) VALUES(?,?)", (size, body)).lastrowid
@@ -1121,6 +1147,7 @@ class Store:
             "INSERT INTO docs(name,key,pid,shard,logical) VALUES(?,?,?,?,?)",
             (name, str(key), pid, shard(key, codec.count), logical),
         )
+        return len(body) if size is None else size
 
     @staticmethod
     def insert_all(db, name, codec, rows):
@@ -1191,8 +1218,8 @@ class Store:
         """Return whether the namespace is served by pinned reader workers."""
         return db.execute("SELECT 1 FROM pins WHERE name=?", (name,)).fetchone() is not None
 
-    def copy(self, db, name, body):
-        """Copy or branch a namespace into an empty destination; return the write response."""
+    def plan_copy(self, db, name, body):
+        """The CopyPlan of a copy or branch request; raises ValueError if it is not possible."""
         keys = set(body) & {"copy_from_namespace", "branch_from_namespace"}
         allowed = {"disable_backpressure", "create_namespace"}
         if "copy_from_namespace" in body:
@@ -1221,31 +1248,82 @@ class Store:
             raise ValueError("Branch destination encryption must match its source")
         if branching or not defaults.encrypted:
             defaults = defaults._replace(key_name=origin.key_name, salt=origin.salt)
+        untyped = db.execute("SELECT field FROM untyped_arrays WHERE name=?", (source,)).fetchall()
+        depth = db.execute("SELECT depth FROM branches WHERE name=?", (source,)).fetchone()
+        filled = db.execute("SELECT 1 FROM docs WHERE name=? LIMIT 1", (source,)).fetchone()
+        return CopyPlan(
+            source,
+            branching,
+            info,
+            origin,
+            defaults,
+            [field for (field,) in untyped],
+            1 + (depth[0] if depth else 0),
+            filled is not None,
+        )
 
-        pin = db.execute("SELECT workers FROM pins WHERE name=?", (name,)).fetchone()
-        db.execute("DELETE FROM namespaces WHERE name=?", (name,))
+    @staticmethod
+    def create_copy(db, name, plan):
+        """Create the namespace of a CopyPlan, without documents, layout and index."""
         stamp = now()
-        has_documents = db.execute("SELECT 1 FROM docs WHERE name=? LIMIT 1", (source,)).fetchone()
         db.execute(
             """INSERT INTO namespaces(name,schema_json,metric,created,updated,read_only,last_write_at)
             VALUES(?,?,?,?,?,?,?)""",
             (
                 name,
-                json.dumps(info["wanted_schema"]),
-                info["metric"],
+                json.dumps(plan.info["wanted_schema"]),
+                plan.info["metric"],
                 stamp,
                 stamp,
-                info["read_only"],
-                stamp if has_documents else None,
+                plan.info["read_only"],
+                stamp if plan.filled else None,
             ),
         )
-        destination = create_layout(db, name, body, self.keys, defaults)
-        db.execute(
-            "INSERT INTO untyped_arrays SELECT ?,field FROM untyped_arrays WHERE name=?", (name, source)
+        db.executemany(
+            "INSERT INTO untyped_arrays(name,field) VALUES(?,?)",
+            [(name, field) for field in plan.untyped],
         )
+        if plan.branching:
+            db.execute("INSERT INTO branches VALUES(?,?,?)", (name, plan.source, plan.depth))
+
+    def encoded(self, db, plan):
+        """(id, encoded document, logical size, billed bytes) of what a copy stores."""
+        schema = plan.info["wanted_schema"]
+        encoders = [self._encoder(schema, binary) for binary in (False, True)]
+        opened = Codec(plan.origin, self.keys).open
+        sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?"
+        for key, body in checked(db.execute(sql, (plan.source,))):
+            data = opened(key, body)
+            row = bodies.decode(data)
+            raw = encoders[bodies.is_binary(data)](row)
+            yield row["id"], raw, logical_size(row, schema), logical_size(row, schema, discounted=True)
+
+    @staticmethod
+    def copy_response(plan, documents, written):
+        """The write response of a copy of so many documents and billed bytes, or of a branch."""
+        if plan.branching:
+            documents = written = 0
+        return {
+            "status": "OK",
+            "message": f"namespace {'branch successful' if plan.branching else 'cloned successfully'}",
+            "rows_affected": documents,
+            "billing": {"billable_logical_bytes_written": written},
+        }
+
+    def copy(self, db, name, body):
+        """Copy or branch a namespace into an empty destination; return the write response.
+
+        copying.run() does the same for a large one, in more than one transaction.
+        """
+        body, plan = normalize_copy(body), self.plan_copy(db, name, body)
+        source, origin = plan.source, plan.origin
+        pin = db.execute("SELECT workers FROM pins WHERE name=?", (name,)).fetchone()
+        db.execute("DELETE FROM namespaces WHERE name=?", (name,))
+        self.create_copy(db, name, plan)
+        destination = create_layout(db, name, body, self.keys, plan.defaults)
         if pin is not None:
             db.execute("INSERT INTO pins(name,workers) VALUES(?,?)", (name, pin[0]))
-        if branching:
+        if plan.branching:
             if origin.shards == destination.shards:
                 db.execute(
                     """INSERT INTO docs(name,key,pid,shard,logical)
@@ -1259,42 +1337,20 @@ class Store:
                     SELECT ?,key,pid,reef_shard(key,?),logical FROM docs WHERE name=?""",
                     (name, destination.shards, source),
                 )
-            db.execute(
-                """INSERT INTO branches VALUES(?,?,1+coalesce(
-                (SELECT depth FROM branches WHERE name=?),0))""",
-                (name, source, source),
-            )
             index.clone(self, db, source, name)
             builder.follow_sparse(self, db, name, source=source)
-            return {
-                "status": "OK",
-                "message": "namespace branch successful",
-                "rows_affected": 0,
-                "billing": {"billable_logical_bytes_written": 0},
-            }
+            return self.copy_response(plan, 0, 0)
         codec = Codec(destination, self.keys)
         keys, size = [], 0
-        encoders = [self._encoder(info["wanted_schema"], binary) for binary in (False, True)]
-        opened = Codec(origin, self.keys).open
-        sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?"
-        for key, body in checked(db.execute(sql, (source,))):
-            data = opened(key, body)
-            row = bodies.decode(data)
-            raw = encoders[bodies.is_binary(data)](row)
-            logical = logical_size(row, info["wanted_schema"])
-            self.insert(db, name, codec, row["id"], raw, logical)
-            keys.append(key)
-            size += logical_size(row, info["wanted_schema"], discounted=True)
+        for key, raw, logical, written in self.encoded(db, plan):
+            self.insert(db, name, codec, key, raw, logical)
+            keys.append(str(key))
+            size += written
         index.clone(self, db, source, name)
         builder.follow_sparse(self, db, name, source=source)
         if codec.cipher is None:
             bodies.refer(db, name, bodies.stored_references(db, name, keys))
-        return {
-            "status": "OK",
-            "message": "namespace cloned successfully",
-            "rows_affected": len(keys),
-            "billing": {"billable_logical_bytes_written": size},
-        }
+        return self.copy_response(plan, len(keys), size)
 
     def window(self, db, name, body):
         """(window start ms, bytes written in it), (None, 0) without a byte limit; raises Backpressure."""
@@ -1373,21 +1429,42 @@ class Store:
                 return False
             forget(db, name)
             finished = builder.drop(db, name, time.monotonic() + FIRST_DROP_SECONDS)
+        if not finished:
+            self.remove_rest(name)
+        return True
+
+    def remove_rest(self, name):
+        """Remove what is left of a deleted namespace or an unfinished copy, on the worker if there is one."""
         worker = self.worker
-        if finished:
-            return True
         if worker is not None and builder.DROP in worker._jobs:
             worker.submit(builder.DROP, name)
         else:
             builder.finish_drop(self, name, urgent=True)
-        return True
+
+    @contextmanager
+    def claimed(self, name):
+        """While this is open, its caller stores a copy into the name; raises BeingCopied if another does."""
+        with self._copied:
+            if name in self.copies:
+                raise BeingCopied
+            self.copies.add(name)
+        try:
+            yield
+        finally:
+            with self._copied:
+                self.copies.remove(name)
+                self._copied.notify_all()
 
     def finish_drop(self, name, due=None):
         """Remove what is left of a deleted namespace, so that its name can be used again.
 
-        Raises StillDropped if that takes until `due`, by default as long as a write may wait.
+        It waits for a copy into the name to end. Raises StillDropped if all that takes until `due`,
+        by default as long as a write may wait.
         """
         due = time.monotonic() + self.write_queue.wait if due is None else due
+        with self._copied:
+            if not self._copied.wait_for(lambda: name not in self.copies, due - time.monotonic()):
+                raise BeingCopied
         ended = builder.finish_drop(self, name, make_way=lambda: time.monotonic() >= due, urgent=True)
         if ended is not True:
             raise StillDropped
@@ -1423,8 +1500,12 @@ class Store:
             try:
                 snapshot = self._evaluate_filters(name, request, prepared)
                 result, due = None, time.monotonic() + self.write_queue.wait
+                copies = isinstance(request, dict) and request.keys() & COPY_FIELDS
                 while result is None:
                     try:
+                        if copies and (result := copying.run(self, name, request)) is not None:
+                            waited = 0.0
+                            break
                         with self.transaction(
                             write=True, name=name, shared=shares_commit(request)
                         ) as db:

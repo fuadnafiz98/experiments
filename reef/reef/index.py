@@ -386,6 +386,32 @@ def clone(store, db, source, name):
     request_maintenance(db, name)
 
 
+def adopt(db, snapshot, source, name, totals):
+    """Make stored index rows the index of a new copy, as clone() does; `totals` are those of track_size.
+
+    What else belongs to the index of the source is read from `snapshot`, a transaction of its own.
+    """
+    fields = index_meta.TABLES["index_meta"].removesuffix(",identity")
+    described = snapshot.execute(f"SELECT {fields} FROM index_meta WHERE name=?", (source,)).fetchone()
+    db.execute(
+        f"INSERT INTO index_meta(name,{fields},identity) VALUES(?,?,?,?,randomblob(16))",
+        (name, *described),
+    )
+    fields = "kind,stored,field,config,state,cursor"
+    found = snapshot.execute(
+        f"SELECT {fields} FROM field_sets JOIN index_meta USING(name) WHERE name=? AND target=identity",
+        (source,),
+    )
+    db.executemany(
+        f"""INSERT INTO field_sets(name,{fields},target)
+        SELECT name,?,?,?,?,?,?,identity FROM index_meta WHERE name=?""",
+        [(*one, name) for one in found],
+    )
+    request_sets(db, name)
+    track_size(db, name, totals)
+    request_maintenance(db, name)
+
+
 def backfill(store, stop=None):
     """Index every namespace that lacks an index, then measure documents of older releases."""
     _backfill_indexes(store, stop)

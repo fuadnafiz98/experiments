@@ -1,7 +1,7 @@
 """Durable asynchronous copies and recall evaluations. Completion and publication share a transaction.
 
-Progress is kept in memory, because a copy is one transaction and nobody could see its progress in
-the database before the end. DOCUMENT_WEIGHT is how many index rows take as long to copy as one
+Progress is kept in memory, because nobody could see the progress of a copy in the database before its
+last transaction. DOCUMENT_WEIGHT is how many index rows take as long to copy as one
 document.
 """
 
@@ -13,7 +13,7 @@ import threading
 import time
 from contextlib import contextmanager
 
-from . import index, metrics, recall
+from . import copying, index, metrics, recall
 from .admission import QueryBusy
 from .config import env_int
 from .deadline import QueryTimeout
@@ -263,8 +263,46 @@ def complete(store, token):
         _percent_done.pop(token, None)
 
 
+def _copy_in_steps(store, name, token, size):
+    """Run a pending copy of a large namespace; return whether it did, else _copy() has to."""
+    if size[0] <= copying.COPIED_AT_ONCE:
+        return False
+    total, started = size[0] * DOCUMENT_WEIGHT + size[1], time.monotonic()
+
+    def pending(db):
+        found = "SELECT result,body,lifetimes FROM operations JOIN pending USING(token) WHERE token=?"
+        if (row := db.execute(found, (token,)).fetchone()) is None:
+            raise LifetimeChanged("The operation has finished")
+        return row
+
+    def begin(db):
+        _check_lifetimes(db, pending(db)[2])
+
+    def finish(db, copied):
+        state = json.loads(pending(db)[0])
+        state.pop("progress", None)
+        copied["performance"] = {"server_total_ms": round(1000 * (time.monotonic() - started))}
+        state.update(status="finished", finish_time=now(), result={"success": copied})
+        _finish(db, token, encode(state))
+
+    def report(documents, rows):
+        _percent_done[token] = min(99, 100 * (documents * DOCUMENT_WEIGHT + rows) // total)
+
+    with store.transaction() as db:
+        try:
+            body = json.loads(pending(db)[1])
+        except LifetimeChanged:
+            return False
+    try:
+        return copying.run(store, name, body, begin, finish, report) is not None
+    except (ValueError, KeyUnavailable):
+        return False
+
+
 def _copy(store, name, token, size):
     """Run a pending copy of a namespace of `size`, as from _copy_size, and record its result."""
+    if _copy_in_steps(store, name, token, size):
+        return
     with store.transaction(write=True, name=name, kind="copy") as db:
         row = db.execute(
             "SELECT name,result,body,lifetimes FROM operations JOIN pending USING(token) WHERE token=?",

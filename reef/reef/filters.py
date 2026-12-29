@@ -500,6 +500,42 @@ def _regex(pattern):
         raise ValueError("Invalid regular expression") from exc
 
 
+_PLAIN_TOKENIZERS = {"whitespace", "word_v0", "word_v1", "word_v2", "word_v3", "word_v4"}
+
+
+def _phrase_possible(words, config):
+    """A quick test of a text that is false only if its tokens do not contain `words` in a row.
+
+    A token is a piece of the text in lower case, unless it was stemmed or folded. Between two tokens
+    in a row stand no letters or digits, except those of a token that was left out because it is
+    longer than max_token_length. The lower case of a sigma depends on the letters around it. The
+    older tokenizers skip a digit that is joined to certain characters outside ASCII.
+    """
+    tokenizer = config.get("tokenizer", "word_v4")
+    ascii_only = config.get("ascii_folding") or tokenizer in ("word_v0", "word_v1", "word_v2")
+    if (
+        "phrase-prefilter" in index_settings.disabled
+        or tokenizer not in _PLAIN_TOKENIZERS
+        or config.get("stemming")
+        or any("σ" in word or "ς" in word for word in words)
+    ):
+        return lambda part: True
+    cased, stopwords = config.get("case_sensitive"), config.get("remove_stopwords")
+    in_a_row = re.compile("[^A-Za-z0-9]*".join(map(re.escape, words)))
+    too_long = re.compile(rb"[^\t-\r ]{%d}" % (config.get("max_token_length", 39) + 1))
+
+    def possible(part):
+        if ascii_only and not part.isascii():
+            return True
+        text = part if cased else part.lower()
+        if stopwords:
+            return all(word in text for word in words)
+        encoded = part.encode(errors="surrogatepass")
+        return in_a_row.search(text) is not None or too_long.search(encoded) is not None
+
+    return possible
+
+
 def _token_test(op, expected, config, options, *, dynamic=False):
     prefix = options.get("last_as_prefix", False)
     if not isinstance(prefix, bool) or set(options) - {"last_as_prefix"}:
@@ -519,12 +555,15 @@ def _token_test(op, expected, config, options, *, dynamic=False):
         query = tokenize_phrase(expected, config)
         size = len(query)
         pretokenized = tokenizer == "pre_tokenized_array"
+        possible = _phrase_possible(query, config if isinstance(config, dict) else {})
 
         def contains_sequence(actual):
             if tokenizer in COMPOUND_TOKENIZERS:
                 return any(phrase_spans(analyze(part, config), query) for part in _strings(actual))
             parts = (actual,) if pretokenized else _strings(actual)
             for part in parts:
+                if not possible(part):
+                    continue
                 tokens = tokenize(part, config)
                 if any(tokens[start : start + size] == query for start in range(len(tokens) - size + 1)):
                     return True

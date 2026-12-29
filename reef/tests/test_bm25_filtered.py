@@ -233,7 +233,7 @@ FORMULAS = [
     ["Sum", [LEAF, ["Or", [["text", "Glob", "*sand"], ["text", "ContainsAllTokens", "kelp"]]]]],
 ]
 
-FROM_ARRAYS = FORMULAS[:2]
+FROM_ARRAYS = [*FORMULAS[:2], FORMULAS[5]]
 
 
 @pytest.fixture

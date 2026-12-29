@@ -11,13 +11,13 @@ This file compares Reef with the public turbopuffer documentation, item by item.
 | [Filters](#f-rows) | 121 | 116 | 3 | 0 | 2 |
 | [Full-text and hybrid search](#t-rows) | 178 | 165 | 5 | 1 | 7 |
 | [Vector search, recall, sharding, testing](#v-rows) | 119 | 90 | 11 | 0 | 18 |
-| [Schema, metadata, namespaces, pinning](#s-rows) | 272 | 231 | 17 | 1 | 23 |
+| [Schema, metadata, namespaces, pinning](#s-rows) | 272 | 232 | 16 | 1 | 23 |
 | [Embedding, reranking, export, branching, backups](#d-rows) | 192 | 122 | 46 | 1 | 23 |
 | [Service: API basics, errors, limits, security, roadmap](#a-rows) | 379 | 251 | 48 | 24 | 56 |
 | [Official SDKs (Python 3.5.0, TypeScript 2.16.0)](#k-rows) | 93 | 80 | 8 | 0 | 5 |
-| **Total** | **1847** | **1465** | **183** | **34** | **165** |
+| **Total** | **1847** | **1466** | **182** | **34** | **165** |
 
-Without the rows that cannot apply, 1465 of 1682 rows are done (87.1 %).
+Without the rows that cannot apply, 1466 of 1682 rows are done (87.2 %).
 
 How to read the status:
 
@@ -645,7 +645,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | F95 | ContainsAnyToken requires full_text_search | [filtering#param-ContainsAnyToken](https://turbopuffer.com/docs/filtering#param-ContainsAnyToken) | done | -> 400 'c requires full_text_search' |
 | F96 | ContainsAnyToken with last_as_prefix | [filtering#param-ContainsAnyToken](https://turbopuffer.com/docs/filtering#param-ContainsAnyToken) | done | Rechecked with the page's 'lazy wal' and with 'bear wal' -> all five docs; 'bear wal' without the option -> \[2\] |
 | F97 | ContainsAllTokens / ContainsAnyToken (with last_as_prefix) run on the full-text index | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | done | Rechecked at 30,000 docs: 'ordered-walk' 6-8 ms, counts 'count-index' 4-20 ms, including last_as_prefix |
-| F98 | ContainsTokenSequence narrows with the full-text index, then post-filters | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | partial | Correct rows; narrowed only when a word is rare. ContainsAllTokens on the same common words took 7 ms. On 30,000 documents: 'quick brownfox' 4 ms, 'walrus is lazy' and other common words 509 to 726 ms (scan). |
+| F98 | ContainsTokenSequence narrows with the full-text index, then post-filters | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | partial | Correct. Sorted pages take 11 to 14 ms on 40,000 documents instead of about 2,200, a count of a common phrase 350 ms, since Reef has no word positions in its index; a phrase inside a score formula still reads every document |
 | F99 | End-anchored suffix (\*.pdf) with Glob, IGlob or Regex | [filtering#choose-a-string-filter](https://turbopuffer.com/docs/filtering#choose-a-string-filter) | done | The index path is covered in the trigram rows |
 | F100 | Unanchored substring (\*term\*) with Glob, IGlob or Regex | [filtering#choose-a-string-filter](https://turbopuffer.com/docs/filtering#choose-a-string-filter) | done | The table lists 'glob or regex' for this group; Reef wants glob for Glob and regex for Regex, which is how the operator sections read |
 | F101 | Case-insensitive prefix: lowercase on write, then Glob | [filtering#choose-a-string-filter](https://turbopuffer.com/docs/filtering#choose-a-string-filter) | done | name_lower Glob turbo\* reads the attribute index |
@@ -1073,7 +1073,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | S84 | full_text_search.b (default 0.75, 0 to 1) | [schema](https://turbopuffer.com/docs/schema) | done | 0 and 1 -> 200; 1.1 -> 400; default 0.75 |
 | S85 | full_text_search.k3 (default 8.0, > 0) | [schema](https://turbopuffer.com/docs/schema) | done | 3.5 -> 200; 0 -> 400; default 8.0 |
 | S86 | sparse_knn object enables SparseKNN | [schema](https://turbopuffer.com/docs/schema) | done | SparseKNN {dim1:1.0} -> id 2 (0.5), id 1 (0.19995); without sparse_knn -> 400 'a must have sparse_knn enabled'. Speed: see the next row |
-| S87 | sparse_knn indexing gives fast SparseKNN queries | [schema](https://turbopuffer.com/docs/schema) | partial | A plain SparseKNN ranking uses an index: 26 to 34 ms instead of 2,674 on 100,000 documents. A formula that contains one (Sum, Max, Product, Saturate, Decay) reads every document |
+| S87 | sparse_knn indexing gives fast SparseKNN queries | [schema](https://turbopuffer.com/docs/schema) | done | Formulas with SparseKNN are ranked from the index: 29 to 49 ms on 40,000 documents instead of 471 to 602 |
 | S88 | sparse_knn only on {}f16 | [schema](https://turbopuffer.com/docs/schema) | done | On string -> 400 |
 | S89 | sparse_knn.distance_metric required, only dot_product | [schema](https://turbopuffer.com/docs/schema) | done | cosine_distance -> 400; {} -> 400 |
 | S90 | embed as a model name | [schema](https://turbopuffer.com/docs/schema) | partial | On a stock server only Reef's local hash model exists; hosted models need an operator endpoint (REEF_EMBED_\*) |
@@ -1268,9 +1268,9 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | --- | --- | --- | --- | --- |
 | D1 | POST /v2/namespaces/:ns with branch_from_namespace (string) | [branching](https://turbopuffer.com/docs/branching) | done | B1 {branch_from_namespace:"bs"} -> 200 {"message":"namespace branch successful","rows_affected":0,...}; unknown source -> 404, non-empty destination -> 400 |
 | D2 | SDK ns.branch_from(source_namespace=...) (object form) | [branching](https://turbopuffer.com/docs/branching) | done | Page's Python example run with SDK 3.5.0 (region= removed): branch shows 1,2,3, source 1,2; raw object form -> 200 |
-| D3 | Constant-time creation regardless of size | [branching](https://turbopuffer.com/docs/branching) | partial | Time grows with the number of rows, because a reference per document is written. 38, 81 and 879 ms for 400, 4,000 and 40,000 rows. |
+| D3 | Constant-time creation regardless of size | [branching](https://turbopuffer.com/docs/branching) | partial | Time still grows with the size: 39 to 43 s at 110,000 rows. It is stored in short steps, so that other writes wait at most about 0.4 s |
 | D4 | Branch latency p50 440 / p90 557 / p99 1034 ms | [branching](https://turbopuffer.com/docs/branching) | not applicable | Hosted performance figure, not an API contract |
-| D5 | Copy-on-write: storage shared with source | [branching](https://turbopuffer.com/docs/branching) | partial | Bodies are shared, but 430 to 659 bytes per row are written at once (id, a string of 60 to 200 characters, an int), against 791 to 907 for a full copy |
+| D5 | Copy-on-write: storage shared with source | [branching](https://turbopuffer.com/docs/branching) | partial | Bodies are shared, but the index rows of each document are copied, at once for up to 200 documents and in short steps for more: 430 to 659 bytes per row before the steps (id, a string of 60 to 200 characters, an int), against 791 to 907 for a full copy |
 | D6 | Fully independent: writes on branch or source do not affect the other | [branching](https://turbopuffer.com/docs/branching) | done | Upsert 3 in b1; upsert 9 and delete 1 in bs -> bs \[2,9\], b1 \[1,2,3\], b2 \[1,2\]; BM25 for 'new' finds id 3 only in b1 |
 | D7 | Branch from a branch (multi-level) | [branching](https://turbopuffer.com/docs/branching) | done | B2 branch_from b1 -> 200, rows 1,2; metadata carries branching {parent,depth} |
 | D8 | Unlimited child branches per namespace | [branching](https://turbopuffer.com/docs/branching) | done | Tested to 1,000 |

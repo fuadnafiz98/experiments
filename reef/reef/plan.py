@@ -22,6 +22,7 @@ PATHS = (
     "vector-exact",
     "vector-probe",
     "sparse-index",
+    "formula-index",
     "scan",
 )
 SCAN = "scan"
@@ -61,6 +62,10 @@ SWITCHES = {
     "count-predicate": _switch("counts the matches of a filter with one statement", "count-index"),
     "filter-memo": _switch("evaluates a filter that several queries of a request share once"),
     "float-equality": _switch("looks floats and datetimes up in the ordered index", *_FILTERED),
+    "formula-columns": _switch(
+        "scores attributes, distances and sparse vectors in a score formula from the index",
+        *("bm25-combined", "formula-index"),
+    ),
     "fuzzy-prefilter": _switch("rules strings out before the edit distance is computed"),
     "fuzzy-grams": _switch(
         "finds the strings that a Fuzzy can match by their trigrams",
@@ -87,11 +92,17 @@ SWITCHES = {
         "answers limit.per from longer and longer pages",
         *("ordered-walk", "bm25-stream", "bm25-filtered", "bm25-combined", "vector-exact"),
     ),
+    "phrase-prefilter": _switch("rules texts out before they are split into words"),
     "pinned-index": _switch("reads pinned namespaces through their index"),
     "rank-clause-candidates": _switch(
         "finds the matches of word conditions in a score formula in the index", SCAN, "candidates"
     ),
-    "sparse-index": _switch("ranks one sparse vector query from its postings", "sparse-index"),
+    "sparse-index": _switch(
+        "ranks sparse vector queries from their postings",
+        "bm25-combined",
+        "sparse-index",
+        "formula-index",
+    ),
     "stem-cache": _switch("remembers the stems of words"),
     "term-budget": _switch(
         "counts only postings that exist towards the limit", "bm25-filtered", "bm25-combined"
@@ -104,6 +115,10 @@ SWITCHES = {
     "vector-stubs": _switch(
         "reads documents of a vector search for the page only",
         *("vector-exact", "vector-probe", "candidates"),
+    ),
+    "walk-documents": _switch(
+        "tests what the index cannot answer of the filter of a sort on documents in order",
+        "ordered-walk",
     ),
     "walk-predicate": _switch("tests the filter of a sort in the index", "ordered-walk"),
     "walk-two-keys": _switch("reads a sort by two attributes in index order", "ordered-walk"),
@@ -133,7 +148,9 @@ class Record(NamedTuple):
 
 
 def text_path(part):
-    """The path of a part that text_index ranked from the postings."""
+    """The path of a part that text_index ranked."""
+    if not attributes._uses_corpus(part["rank_by"]):
+        return "formula-index"
     if text_index.combines(part["rank_by"]):
         return "bm25-combined"
     return "bm25-stream" if part.get("filters") is None else "bm25-filtered"
@@ -233,6 +250,12 @@ def describe(body, record, documents, budget):
             "tests the best in turn if the index cannot test the filter, and every one "
             f"if the first {budget} hold no full page"
         )
+    elif (
+        record.path == "ordered-walk"
+        and body.get("filters") is not None
+        and attributes.has_phrase(body["filters"])
+    ):
+        notes.append("tests phrases on documents in turn, or on every one if few match")
     elif record.path != "candidates" and isinstance(body.get("limit"), dict):
         if "per" in body["limit"]:
             notes.append(f"or every one, if its first {min(budget, 10_000)} rows hold no full page")

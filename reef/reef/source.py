@@ -2,7 +2,8 @@
 
 WALKED_PER_READ is how many index entries are read in the time of one document read by key.
 READ_COST and SCAN_COST are the costs of a document read by key and by a scan, in units of about 1
-us.
+us. A sort whose filter is tested on documents gives up after one in TESTED_SHARE of them if more than
+one in TESTED_MOST remain.
 """
 
 import json
@@ -27,7 +28,7 @@ from . import (
 from .bodies import without_members
 from .config import env_int, index_settings
 from .deadline import QueryTimeout, check, checked, scanning
-from .filters import compile_filter
+from .filters import candidate_safe, compile_filter
 from .index_meta import NUMERIC_FORMAT, logical_totals, read_meta
 from .layout import Codec, read_layout
 from .schema import _DENSE, is_vector_type, type_of, untyped_attributes
@@ -90,6 +91,9 @@ READ_COST = 8
 SCAN_COST = 4
 PER_DEPTH = 4
 PER_GROWTH = 4
+MIN_TESTED = 32
+TESTED_SHARE = 8
+TESTED_MOST = 2
 
 
 def _unites(expr):
@@ -630,10 +634,11 @@ class IndexedSource:
         if attributes.needs_corpus(part) or attributes._uses_corpus(part.get("rank_by")):
             return otherwise
         selected = self._predicate(part["filters"], schema)
-        if selected is None or selected.estimate > cap:
+        if selected is None or selected.estimate > cap and selected.residual is None:
             return otherwise
         rows, params = selected.members()
-        return bulk.keys(self.db, f"({rows}) AS matching WHERE 1", params)
+        keys = bulk.keys(self.db, f"({rows}) AS matching WHERE 1", params, limit=cap + 1)
+        return keys if len(keys) <= cap else otherwise
 
     @property
     def covered(self):
@@ -710,24 +715,97 @@ class IndexedSource:
                 selected := self._exact_predicate(expr, schema)
             ):
                 self._planned("ordered-walk")
-                spans, _ = self.ranges.spans(predicate.conjuncts(expr))
-                walked = next((one for one in spans if one.field == order.field), walked)
+                walked = self._walked(order, expr)
                 return walk.FilteredReader(self, selected).first_keys(order, needed, walked)
-            else:
-                allowed = self._exact_matches(expr, schema)
-                if allowed is None or needed * self.count > WALKED_PER_READ * len(allowed) ** 2:
-                    return None
+            elif (allowed := self._exact_matches(expr, schema)) is None:
+                return self._first_tested_keys(order, needed, expr, schema)
+            elif needed * self.count > WALKED_PER_READ * len(allowed) ** 2:
+                return None
         self._planned("ordered-walk")
         return self.ranges.first_keys(order, needed, walked, allowed)
 
+    def _walked(self, order, expr):
+        """The Span over the attribute of an Order in which all matches of a filter are."""
+        spans, _ = self.ranges.spans(predicate.conjuncts(expr))
+        whole = ordered.Span(order.field, missing=True)
+        return next((one for one in spans if one.field == order.field), whole)
+
+    def _first_tested_keys(self, order, needed, expr, schema):
+        """What _first_keys() returns for a filter that only documents can answer."""
+        if not self._testable(expr, schema):
+            return None
+        selected, walked = self._predicate(expr, schema), self._walked(order, expr)
+        if selected is not None and walk.selective(selected, self.count):
+            return None
+        reader = walk.FilteredReader(self, selected) if selected else self.ranges
+        return self._first_tested(
+            lambda count: reader.first_keys(order, count, walked), needed, expr, schema, selected
+        )
+
     def _first_by_two(self, sorts, needed, expr, schema):
         """Keys of the first `needed` matches of a sort by two attributes (see walk.two_sorts), or None."""
-        selected = None
-        if expr is not None and (selected := self._exact_predicate(expr, schema)) is None:
-            return None
-        self._planned("ordered-walk")
         uint_ids = type_of(schema.get("id")) == "uint"
+        selected = None if expr is None else self._exact_predicate(expr, schema)
+        if expr is not None and selected is None:
+            if not self._testable(expr, schema):
+                return None
+            found = self._predicate(expr, schema)
+            return self._first_tested(
+                lambda count: walk.first_by_two(self, sorts, count, uint_ids, found),
+                needed,
+                expr,
+                schema,
+                found,
+            )
+        self._planned("ordered-walk")
         return walk.first_by_two(self, sorts, needed, uint_ids, selected)
+
+    @staticmethod
+    def _testable(expr, schema):
+        """Whether a filter with a phrase may be tested on the documents in the order of a sort."""
+        if "walk-documents" in index_settings.disabled or "walk-predicate" in index_settings.disabled:
+            return False
+        return attributes.has_phrase(expr) and candidate_safe(expr, schema)
+
+    def _first_tested(self, leading, needed, expr, schema, selected):
+        """The first `needed` keys whose documents match a filter, or None if a scan is less work.
+
+        `leading` returns the first keys of the order, at least all that match among them, and
+        `selected` is the Predicate that they satisfy, or None. The documents are not kept, so they
+        do not count towards the memory of the query beyond one batch.
+        """
+        matches = compile_filter(expr, schema, allow_ref_new=False)
+        openings = tuple(unread_vectors({"filters": expr}, schema).values())
+        passed, tested, count, memory = [], 0, max(needed, MIN_TESTED), self.memory
+        most = self.count // TESTED_SHARE
+        while len(keys := leading(count)) > tested:
+            for batch in batched(keys[tested:], SIZE_BATCH):
+                passed += self._matching_documents(batch, matches, openings)
+                self.memory = memory
+                if len(passed) >= needed:
+                    break
+            tested = len(keys)
+            if len(passed) >= needed or tested < count:
+                break
+            if tested >= most:
+                left = counts.matching(self, selected) if selected else self.count
+                if left * TESTED_MOST > self.count:
+                    return None
+                most = count = self.count
+            count *= PER_GROWTH
+        self._planned("ordered-walk")
+        return passed[:needed]
+
+    def _matching_documents(self, keys, matches, openings):
+        """Those of at most SIZE_BATCH keys whose document passes a compiled filter, in their order."""
+        sql = f"""SELECT key,body FROM docs JOIN payloads USING(pid)
+            WHERE name=? AND key IN ({",".join("?" * len(keys))})"""
+        passed = {
+            key
+            for key, body in self.db.execute(sql, (self.name, *keys))
+            if matches(self._decode(self.codec.open(key, body), openings))
+        }
+        return [key for key in keys if key in passed]
 
     def _first_per_group(self, part, schema, metric):
         """What select() returns for BM25 or vector ranking with limit.per, or None to read documents.
@@ -1046,6 +1124,10 @@ class PlannedSource(IndexedSource):
 
     def _read_missing(self, name, keys):
         return {}
+
+    def _matching_documents(self, keys, matches, openings):
+        """All of the keys, because only the documents can tell."""
+        return keys
 
     def _values_of(self, name, keys, schema):
         """A value for each key; where only the document can tell it, one that no other document has."""

@@ -34,13 +34,15 @@ from .ranking import (
     BM25Corpus,
     BM25Field,
     BM25Union,
+    Inexact,
+    Numbers,
     _bm25_query,
     _score,
     bm25_page,
     bm25_term_scores,
     formula_scores,
     rank,
-    saturations,
+    reads_attribute,
 )
 from .schema import type_of
 from .text import RULES, revised, tokenize
@@ -213,8 +215,12 @@ class _Fallback(Exception):
 def _leaves(expr, depth=0, others=None):
     """The BM25 leaves of a formula, or _Fallback if it has clauses that are not combined in arrays.
 
-    The clauses that are filters or a Decay are added to the list `others`, or refused without one.
+    The other clauses that read documents are added to the list `others`. Without one, only formulas
+    of Sum, Max and Product are accepted, whose score is zero for a document without the words.
     """
+    if others is not None and type(expr) in (int, float):
+        _allow_columns()
+        return
     if (
         depth >= MAX_EXPRESSION_DEPTH
         or not isinstance(expr, (list, tuple))
@@ -235,22 +241,38 @@ def _leaves(expr, depth=0, others=None):
             raise _Fallback
     elif len(expr) in (3, 4) and expr[1] == "BM25" and op not in {"Dist", "Saturate", "Decay"}:
         yield expr
-    elif others is not None and (_dated(expr) or _filters(expr)):
+    elif others is None:
+        raise _Fallback
+    elif reads_attribute(expr) or op == "Dist" and len(expr) == 3 and reads_attribute(expr[1]):
+        _allow_columns()
+        others.append(expr)
+    elif len(expr) == 3 and (op == "Dist" or op in _CURVES and isinstance(expr[2], dict)):
+        _allow_columns()
+        yield from _leaves(expr[1], depth + 1, others)
+    elif len(expr) == 3 and expr[1] == "SparseKNN" and op not in _CURVES:
+        _allow_columns()
+        others.append(expr)
+    elif _filters(expr):
         others.append(expr)
     else:
         raise _Fallback
 
 
-def _dated(expr):
-    """Whether a clause has the shape of a Decay over the distance of an attribute to an origin."""
-    if expr[0] != "Decay" or len(expr) != 3 or not isinstance(expr[2], dict):
+_CURVES = {"Saturate", "Decay"}
+
+
+def _allow_columns():
+    """Raise _Fallback if formulas may combine nothing but BM25 leaves and filters."""
+    if "formula-columns" in index_settings.disabled:
+        raise _Fallback
+
+
+def _only_words(expr):
+    """Whether the score of a formula is zero for every document without one of its words."""
+    try:
+        return all(True for _ in _leaves(expr))
+    except _Fallback:
         return False
-    distance = expr[1]
-    if not isinstance(distance, (list, tuple)) or len(distance) != 3 or distance[0] != "Dist":
-        return False
-    value = distance[1]
-    shaped = isinstance(value, (list, tuple)) and len(value) == 2 and value[0] == "Attribute"
-    return shaped and isinstance(value[1], str)
 
 
 def _filters(expr):
@@ -773,48 +795,100 @@ class _Hits(NamedTuple):
     lengths: np.ndarray
 
 
-def _clause_values(source, clause, schema):
-    """(keys, their scores, the score of other documents) of a filter or Decay clause of a formula.
+class _Clause(NamedTuple):
+    """What a clause of a formula gives the documents under `keys`, and `rest`, which it gives others.
 
-    Raises _Fallback if the index does not hold what the clause reads, and ValueError if the clause
-    is invalid. Conditions on words are left to _matching_ids().
+    `whole` tells whether the numbers of the documents are integers in ranking._score.
     """
+
+    keys: list
+    scores: np.ndarray
+    rest: float
+    whole: bool = False
+
+
+def _column(source, field, schema):
+    """(keys, values) of the documents with a value of a number or datetime attribute, or _Fallback.
+
+    The values are a float64 array, or int64 milliseconds.
+    """
+    kind = type_of(schema.get(field))
+    if kind not in ("uint", "int", "float", "datetime") or source.ranges.kind(field) != kind:
+        raise _Fallback
+    keys, values = [], []
+    if kind == "float":
+        rows = source.db.execute(
+            "SELECT key,value FROM ordered WHERE name=? AND field=?", (source.name, field)
+        )
+        while page := rows.fetchmany(bulk.PAGE):
+            check()
+            keys.extend(key for key, _ in page)
+            values.extend(value for _, value in page)
+        return keys, np.array(values, dtype=np.float64)
+    entries, names = "ordered WHERE name=? AND field=?", ("value", "key")
+    for page, found in bulk.pages(source.db, entries, (source.name, field), names, order=names):
+        keys.extend(found)
+        values.extend(map(int, page) if kind == "uint" else page)
+    return keys, np.array(values, dtype=np.int64 if kind == "datetime" else np.float64)
+
+
+def _clause_values(source, clause, schema, columns):
+    """The _Clause of a clause that is no BM25 leaf; `columns` keeps the _column() of each attribute.
+
+    Raises _Fallback if the index does not hold what the clause reads. Conditions on words are left
+    to _matching_ids().
+    """
+    from . import sparse_index
     from .source import mentioned
 
-    _score([], clause, schema, [])
     if source.count > MAX_UNION_POSTINGS:
         raise _Fallback
-    if not _dated(clause):
+    op = clause[0]
+    if len(clause) == 3 and clause[1] == "SparseKNN" and op != "Dist":
+        if (found := sparse_index.nonzero_scores(source, op, clause[2])) is None:
+            raise _Fallback
+        return _Clause(*found, 0.0)
+    distance = op == "Dist" and len(clause) == 3
+    if not distance and not reads_attribute(clause):
         if not WORD_OPERATORS.isdisjoint(mentioned({"rank_by": clause})):
             raise _Fallback
         if (selected := source._exact_predicate(clause, schema)) is None:
             raise _Fallback
         rows, params = selected.members()
         (keys,) = bulk.columns(source.db, f"SELECT key FROM ({rows})", params, ["key"])
-        return keys, np.ones(len(keys)), 0.0
-    _, (_, (_, field), origin), options = clause
-    if type_of(schema.get(field)) != "datetime" or source.ranges.kind(field) != "datetime":
-        raise _Fallback
-    origin, keys, distances = _datetime(origin, field), [], []
-    entries, names = "ordered WHERE name=? AND field=?", ("value", "key")
-    pages = bulk.pages(source.db, entries, (source.name, field), names, order=names)
-    for values, found in checked(pages, interval=1):
-        keys.extend(found)
-        distances.extend(float(abs(value - origin)) for value in values)
-    (absent,) = saturations("Decay", options, [float(abs(origin))])
-    return keys, np.array(saturations("Decay", options, distances), dtype=np.float64), absent
+        return _Clause(keys, np.ones(len(keys)), 0.0)
+    field = clause[1][1] if distance else clause[1]
+    if field not in columns:
+        columns[field] = _column(source, field, schema)
+    keys, values = columns[field]
+    kind = type_of(schema.get(field))
+    if not distance:
+        return _Clause(keys, values, 0, whole=kind != "float")
+    origin = _datetime(clause[2], field) if kind == "datetime" else float(clause[2])
+    with np.errstate(over="ignore"):
+        distances = np.abs(values - origin).astype(np.float64)
+    if not np.isfinite(distances).all():
+        raise ValueError("expected finite number")
+    return _Clause(keys, distances, float(abs(origin)))
 
 
 def _score_formula(source, expr, words, schema, others=()):
     """(_Scored documents of a formula, BM25Corpus without documents).
 
     The clauses are BM25 leaves and the `others` that _leaves() found. The scores equal those of
-    _score bit for bit.
+    _score bit for bit. The arrays have one more slot, for every document that no clause knows. A
+    document in several batches of keys has the slot of the first, and the others stay empty.
     """
-    clauses = {id(clause): _clause_values(source, clause, schema) for clause in others}
     postings = _postings_of(source, words)
     corpus = _statistics_of(source, words, postings)
-    slot_of, keys, parts, hits_of = {}, [], [], {}
+    if others:
+        try:
+            _score([], expr, schema, corpus)
+        except ValueError:
+            raise _Fallback from None
+    columns = {}
+    clauses = {id(clause): _clause_values(source, clause, schema, columns) for clause in others}
+    slot_of, keys, parts, hits_of, slots_by_keys = {}, [], [], {}, {}
 
     def slots_of(batch):
         slots = np.fromiter(
@@ -826,41 +900,56 @@ def _score_formula(source, expr, words, schema, others=()):
     for field, prefix, terms, batch, frequencies, lengths in postings:
         check()
         slots = slots_of(batch)
-        columns = (np.array(column, dtype=np.int64) for column in (frequencies, lengths))
-        parts.append(_Hits(field, prefix, terms, slots, *columns))
+        arrays = (np.array(column, dtype=np.int64) for column in (frequencies, lengths))
+        parts.append(_Hits(field, prefix, terms, slots, *arrays))
         found = (field, None, terms[0]) if prefix is None else (field, prefix, None)
         hits_of.setdefault(found, []).append(parts[-1])
-
-    every = []
-    if any(rest for _, _, rest in clauses.values()):
-        every = slots_of(bulk.keys(source.db, "docs WHERE name=?", (source.name,)))
-    placed = {name: (slots_of(found), scores, rest) for name, (found, scores, rest) in clauses.items()}
+    for clause in clauses.values():
+        check()
+        if id(clause.keys) not in slots_by_keys:
+            slots_by_keys[id(clause.keys)] = slots_of(clause.keys)
+    size = len(keys) + 1
 
     def leaf_scores(leaf):
         check()
-        if (clause := placed.get(id(leaf))) is not None:
-            slots, scores, rest = clause
-            values = np.zeros(len(keys))
-            if rest:
-                values[every] = rest
-            values[slots] = scores
-            return values
+        if (clause := clauses.get(id(leaf))) is not None:
+            slots = slots_by_keys[id(clause.keys)]
+            values = np.full(size, clause.rest, dtype=np.float64)
+            values[slots] = clause.scores
+            whole = np.full(size, type(clause.rest) is int)
+            whole[slots] = clause.whole
+            return Numbers(values, whole if whole.any() else None)
         field, _, query, *options = leaf
         _, _, prefix, *_ = _bm25_query(field, query, schema, *options)
-        if not keys:
-            return np.zeros(0)
-        union = BM25Union(corpus, leaf, schema, len(keys), exact_part=True)
+        if not source.count:
+            return Numbers(np.zeros(size))
+        union = BM25Union(corpus, leaf, schema, size, exact_part=True)
         for term in union.terms:
             for hits in hits_of.get((field, None, term), ()):
-                columns = (hits.frequencies.astype(np.float64), hits.lengths.astype(np.float64))
-                union.add(term, hits.slots, *columns)
-        scores = union.scores(len(keys))
-        begins = np.zeros(len(keys))
+                arrays = (hits.frequencies.astype(np.float64), hits.lengths.astype(np.float64))
+                union.add(term, hits.slots, *arrays)
+        scores = union.scores(size)
+        begins = np.zeros(size)
         for hits in hits_of.get((field, prefix, None), ()) if prefix is not None else ():
             begins[hits.slots] = 1
-        return scores + begins
+        return Numbers(scores + begins)
 
-    return _Scored(keys, formula_scores(expr, leaf_scores), parts), corpus
+    try:
+        scores, rest = np.split(formula_scores(expr, size, leaf_scores), [size - 1])
+    except Inexact:
+        raise _Fallback from None
+    if rest[0]:
+        empty = np.ones(len(keys), dtype=bool)
+        empty[np.fromiter(slot_of.values(), dtype=np.int64, count=len(slot_of))] = False
+        scores[empty] = 0
+    if rest[0] and len(slot_of) < source.count:
+        if source.count > MAX_UNION_POSTINGS:
+            raise _Fallback
+        every = bulk.keys(source.db, "docs WHERE name=?", (source.name,))
+        unknown = [key for key in every if key not in slot_of]
+        keys += unknown
+        scores = np.concatenate([scores, np.repeat(rest, len(unknown))])
+    return _Scored(keys, scores, parts), corpus
 
 
 def _combined_page(source, query, schema, selected, kept=set):
@@ -902,7 +991,9 @@ def _select_unbounded(source, query, filters, part, schema):
         if selected.residual is not None:
             kept = _filter_test(source, part, schema)
     expr, words, needed, terms, _ = query
-    if any(found.prefixes for found in words.values()):
+    if not words:
+        path = "formula-columns"
+    elif any(found.prefixes for found in words.values()):
         path = "bm25-prefix"
     else:
         path = "bm25-filter-composite" if terms is None or selected is None else "bm25-filter"
@@ -1079,7 +1170,7 @@ def combines(rank_by):
 
 
 class _Query(NamedTuple):
-    """A ranking that combines BM25 leaves and `others`, filters and Decays, and the page it is for."""
+    """A ranking that combines BM25 leaves and `others`, see _leaves(), and the page it is for."""
 
     expr: list
     words: dict
@@ -1090,13 +1181,15 @@ class _Query(NamedTuple):
 
 def _parse(part, schema, budget):
     """The _Query of a part, or _Fallback."""
-    from .query import _parse_limit
+    from .query import FORMULAS, _parse_limit
 
     expr = part.get("rank_by")
     others = []
     words = _words(_leaves(expr, others=others), schema)
     if not words:
-        raise _Fallback
+        _allow_columns()
+        if not others or expr[0] not in FORMULAS or expr[1] in ("asc", "desc"):
+            raise _Fallback
     limit, offset, per = _parse_limit(part, schema, required=True)
     if per is not None:
         raise _Fallback
@@ -1113,7 +1206,7 @@ def _select_keys(source, part, schema, metric, budget, attribute_cap):
     """(stored keys, BM25Corpus) of documents among which are those of the page, or _Fallback."""
     query, filters = _parse(part, schema, budget), part.get("filters")
     try:
-        if query.others or any(found.prefixes for found in query.words.values()):
+        if not _only_words(query.expr) or any(found.prefixes for found in query.words.values()):
             raise _Fallback
         if filters is None:
             return _select_unfiltered(source, query, schema, metric, budget)

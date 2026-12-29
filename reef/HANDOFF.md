@@ -122,6 +122,7 @@ Every file of the package `reef/`:
 | `recall.py` | `/_debug/recall` |
 | `models.py` | Embedding and reranking, and `search()`, the entry point of a query |
 | `provider.py` | HTTP client for model providers, repeats, and the memory of received vectors |
+| `copying.py` | Copies and branches of large namespaces in short write transactions, hidden until the last |
 | `operations.py` | Copies and recalls in the background, resumed after a restart |
 | `backup.py` | `python -m reef.backup`: a checked copy of the database |
 | `chunkstore.py` | `python -m reef.chunkstore`: incremental backups |
