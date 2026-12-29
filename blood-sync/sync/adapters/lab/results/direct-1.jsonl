@@ -1,0 +1,1 @@
+{"direct":true,"transport":"tcp","grouped":true,"reuse":true,"readerP95":[152.42,150.7,129.98,94.7,82.4,80.05,107.83,124.67,119.44,109.41],"pairs":false,"committed":1000,"connections":100,"readerConnections":9900,"deliveries":100000,"scheduledMs":[70.56,131.42,151.52],"writerMs":[23.63,57.58,62.18],"maxLateMs":8.280164,"edgePeakKiB":278912,"nodePeakKiB":103036}

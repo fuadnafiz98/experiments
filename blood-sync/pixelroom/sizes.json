@@ -1,0 +1,34 @@
+{
+  "../browser/dist/index.js": {
+    "raw": 7735,
+    "gzip": 3442
+  },
+  "../browser/dist/react.js": {
+    "raw": 120,
+    "gzip": 124
+  },
+  "dist/app.js": {
+    "raw": 524411,
+    "gzip": 176800
+  },
+  "dist/app.css": {
+    "raw": 17886,
+    "gzip": 4927
+  },
+  "dist/studio.js": {
+    "raw": 250603,
+    "gzip": 77941
+  },
+  "dist/studio.css": {
+    "raw": 5066,
+    "gzip": 2008
+  },
+  "dist/index.html": {
+    "raw": 827,
+    "gzip": 506
+  },
+  "dist/inter.woff2": {
+    "raw": 49084,
+    "gzip": 49080
+  }
+}

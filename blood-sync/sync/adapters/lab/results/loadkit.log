@@ -1,0 +1,13 @@
+✔ separately launched workers agree on a common epoch and produce a complete merge (3623.354857ms)
+✔ one million identities across 100 socket workers without overlaps (2.563781ms)
+✔ last user in a partial batch and unbalanced shards (1.729116ms)
+✔ merge raw counts, reject duplicate, missing, mismatched and corrupt shards (71.365433ms)
+✔ errors and dropped offers cannot become successes (94.877819ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4016.050793

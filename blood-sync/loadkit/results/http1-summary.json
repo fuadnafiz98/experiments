@@ -1,0 +1,46 @@
+{
+  "passed": true,
+  "run": "http1",
+  "start": 1798336333312,
+  "hash": "5e9af263f77df12b20de4d8e0063a7104d530d61374807431a1b8872df2c4784",
+  "workers": 2,
+  "users": 1000,
+  "verifiedUsers": 1000,
+  "openedWebSockets": 0,
+  "unexpectedCloses": 0,
+  "unexpectedReplies": 0,
+  "elapsedMs": 2000,
+  "workerCpuMs": 1496,
+  "sumWorkerPeakMiB": 134.52,
+  "bytesSent": 131560,
+  "bytesReceived": 73560,
+  "errors": 0,
+  "phases": [
+    {
+      "name": "update",
+      "planned": 2000,
+      "attempted": 2000,
+      "verified": 2000,
+      "invalid": 0,
+      "timeouts": 0,
+      "transportErrors": 0,
+      "skipped": 0,
+      "requests": 2000,
+      "latencyMs": [
+        1,
+        15,
+        44
+      ],
+      "scheduledMs": [
+        1,
+        24,
+        46
+      ],
+      "lagMs": [
+        0,
+        5,
+        17
+      ]
+    }
+  ]
+}

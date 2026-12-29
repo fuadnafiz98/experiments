@@ -1,0 +1,18 @@
+
+> test
+> node test.mjs
+
+Same-origin upgrade, signed guest identity and app frame validation passed
+Change delivered immediately after hello passed
+Offline collision with two authenticated writers passed, including identical payloads
+Six transient refusals, one socket, byte-identical retries, one committed edit passed
+Bounded eight-receipt window, interrupted batch and multi-page recovery passed
+Out-of-range receipt rejected, durable pending write replayed once
+Cross-browser chat, reactions and canvas propagation passed
+Concurrent writes from tabs sharing an identity and IndexedDB passed
+IndexedDB pending writes survived reload and replayed once
+Browser network loss and automatic reconnect passed
+Dropped acknowledgment and durable replay passed
+Persistent identity, durable history and reconnect across server restart passed
+PASS concurrent offline inserts at the same offset, incremental typing and reload
+PASS concurrent first-claim race, two independent claims, desktop and mobile layouts

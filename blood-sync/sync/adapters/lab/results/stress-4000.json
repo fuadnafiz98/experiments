@@ -1,0 +1,1 @@
+{"users":4000,"chaos":true,"catchupBytes":16384,"replayed":800,"dispatchMs":90.7241439999998,"acks":4000,"ackP95Ms":729.9361740000004,"elapsedMs":16303.041119,"verifiedDeliveries":16000000,"winningColor":3999,"pulled":34112,"reads":563,"writeRetries":0,"retries":117,"overload":117,"slow":0,"combinedNodeCpuMs":20230.326,"combinedNodeMaxRssKiB":1198300}

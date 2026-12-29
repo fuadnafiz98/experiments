@@ -1,0 +1,27 @@
+{
+  "browserObserversPerBurst": 1,
+  "uniqueAuthenticatedUsers": 500,
+  "results": [
+    {
+      "app": "socket",
+      "clients": 500,
+      "acks": 500,
+      "dispatchMs": 8.140766999999869,
+      "browserMs": 3934.706267999999
+    },
+    {
+      "app": "notes",
+      "clients": 500,
+      "acks": 500,
+      "dispatchMs": 9.543171000001166,
+      "browserMs": 1113.772742000001
+    },
+    {
+      "app": "meadow",
+      "clients": 500,
+      "acks": 500,
+      "dispatchMs": 11.816172000002553,
+      "browserMs": 1651.6897700000009
+    }
+  ]
+}

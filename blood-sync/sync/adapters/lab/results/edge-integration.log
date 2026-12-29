@@ -1,0 +1,30 @@
+✔ TLS binding, role enforcement, tenant isolation, duplicate keys and revocation (179.651163ms)
+✔ restart after a lost receipt and rolled-back local page, reverse reconnect, generation mismatch (221.030956ms)
+✔ overlapping Yjs changes, binary presence and prediction across TLS (196.664339ms)
+✔ admission control, one outstanding page and resumed access (115.656119ms)
+✔ saturated queue rejects before storage (80.567981ms)
+✔ heartbeat scheduling releases closed sessions across reconnects (388.672407ms)
+✔ disk reserve can gate writes at dispatch without losing replay (61.563681ms)
+✔ bounded TCP admission rejects excess sockets and releases queued peers on drain (1.587441ms)
+✔ shared commits and sliced notices never cross room bindings (210.082054ms)
+✔ concurrent replay isolates tenants and cursors and recovers after failure (167.392256ms)
+✔ a later pull cannot join an earlier snapshot after a commit (90.164177ms)
+✔ supervised SQLite keeps another shard online, replays a lost receipt and caps restarts (1229.498903ms)
+✔ opt-in backlog pages stay bounded and shrink near the live head (187.373914ms)
+blood failure: sync.Error
+blood failure: sync.Error
+blood failure: sync.Error
+✔ supervisor refuses a replacement with an unapproved generation (1126.018887ms)
+✔ packed delivery keeps ordered frames and excludes late joiners (128.799443ms)
+ℹ tests 15
+ℹ suites 0
+ℹ pass 15
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4396.097551
+storage unhealthy, draining
+PASS provisioning, TLS, metrics, worker death, fail-closed exit, restart, replay, disk reserve, policy reload
+PASS remote driver protocol over loopback, dedicated credentials and metrics
+PASS 10 injected refusals, 10 retries, 30 receipts and 300 deliveries

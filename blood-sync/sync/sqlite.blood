@@ -1,0 +1,44 @@
+namespace sync
+
+
+pub extern service Sql {
+    fn version() -> i32 = "sqlite3_libversion_number"
+    fn open(path: std.ffi.CStr, create: i32, mut code: i32) -> Option<std.ffi.MutPtr<()>> = "room_sql_open"
+    fn close(db: std.ffi.MutPtr<()>) = "room_sql_close"
+    fn exec(db: std.ffi.MutPtr<()>, sql: std.ffi.CStr) -> i32 = "room_sql_exec"
+    fn prepare(db: std.ffi.MutPtr<()>, slot: u32, sql: std.ffi.CStr, mut code: i32) -> Option<std.ffi.MutPtr<()>> = "room_sql_prepare"
+    fn reset(stmt: std.ffi.MutPtr<()>) = "room_sql_reset"
+    fn bind_bytes(stmt: std.ffi.MutPtr<()>, index: i32, bytes: [u8]) -> i32 = "room_sql_blob"
+    fn bind_int(stmt: std.ffi.MutPtr<()>, index: i32, value: i64) -> i32 = "sqlite3_bind_int64"
+    fn step(stmt: std.ffi.MutPtr<()>) -> i32 = "sqlite3_step"
+    fn read_int(stmt: std.ffi.MutPtr<()>, column: i32) -> i64 = "sqlite3_column_int64"
+    fn blob_len(stmt: std.ffi.MutPtr<()>, column: i32) -> i32 = "sqlite3_column_bytes"
+    fn blob_equals(stmt: std.ffi.MutPtr<()>, column: i32, bytes: [u8]) -> i32 = "room_sql_equal"
+    fn copy_blob(stmt: std.ffi.MutPtr<()>, column: i32, mut out: [u8]) -> i32 = "room_sql_copy"
+}
+
+priv fn checked(code: i32) fails { Error } {
+    if code != 0 { fail Error.Storage(code) }
+}
+
+priv fn statement(db: std.ffi.MutPtr<()>, slot: u32, sql: std.ffi.CStr) -> std.ffi.MutPtr<()> needs { Sql } fails { Error } {
+    let code: i32 = 0
+    let result = Sql.prepare(db, slot, sql, mut code)
+    checked(code)?
+    let .Some(stmt) = result else { fail Error.Storage(21) }
+    stmt
+}
+
+priv fn has_row(stmt: std.ffi.MutPtr<()>) -> bool needs { Sql } fails { Error } {
+    let code = Sql.step(stmt)
+    match code {
+        100 => true
+        101 => false
+        _ => fail Error.Storage(code)
+    }
+}
+
+priv fn write_row(stmt: std.ffi.MutPtr<()>) needs { Sql } fails { Error } {
+    let code = Sql.step(stmt)
+    if code != 101 { fail Error.Storage(code) }
+}

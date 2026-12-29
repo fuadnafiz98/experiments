@@ -1,0 +1,10 @@
+{
+  "adapter":"mixed.mjs","mode":"shared","users":1000000,"workers":4,
+  "batch":100,"channels":16,"parallel":64,
+  "phases":[
+    {"name":"chat","rounds":1,"roundMs":5000},
+    {"name":"document","rounds":2,"roundMs":5000},
+    {"name":"game","rounds":2,"roundMs":5000},
+    {"name":"cursor","rounds":1,"roundMs":5000}
+  ]
+}

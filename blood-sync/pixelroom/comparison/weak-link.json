@@ -1,0 +1,60 @@
+[
+  {
+    "room": "updated",
+    "rttMs": 400,
+    "upKbps": 64,
+    "downKbps": 256,
+    "sockets": 3,
+    "upBytes": 4260,
+    "downBytes": 5947,
+    "refusals": 3,
+    "lostAcks": 1,
+    "maxLocalEditMs": 2.299999998882413,
+    "offlineMs": 30000.470056,
+    "recoveryMs": 8940.360475000001,
+    "snapshot": {
+      "value": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "status": "synced",
+      "cursor": "8",
+      "pending": 0
+    }
+  },
+  {
+    "room": "baseline",
+    "rttMs": 400,
+    "upKbps": 64,
+    "downKbps": 256,
+    "sockets": 6,
+    "upBytes": 5814,
+    "downBytes": 7642,
+    "refusals": 3,
+    "lostAcks": 1,
+    "maxLocalEditMs": 1.700000001117587,
+    "offlineMs": 30001.610796,
+    "recoveryMs": 12684.846350000003,
+    "snapshot": {
+      "value": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "status": "synced",
+      "cursor": "8",
+      "pending": 0
+    }
+  }
+]

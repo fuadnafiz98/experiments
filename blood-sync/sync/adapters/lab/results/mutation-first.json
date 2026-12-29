@@ -1,0 +1,232 @@
+{
+  "total": 32,
+  "killed": 28,
+  "survivors": [
+    "reverse outbox order",
+    "allow unknown compression flags",
+    "omit lowest coordinate",
+    "reverse tie break"
+  ],
+  "results": [
+    {
+      "file": "service/client.mjs",
+      "name": "accept zero receipt",
+      "suite": "fuzz",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: The input did not match the regular expression /receipt/. Input:"
+    },
+    {
+      "file": "service/client.mjs",
+      "name": "accept another request",
+      "suite": "fuzz",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: The input did not match the regular expression /receipt/. Input:"
+    },
+    {
+      "file": "service/client.mjs",
+      "name": "ignore receipt sequence",
+      "suite": "fuzz",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: The input did not match the regular expression /receipt/. Input:"
+    },
+    {
+      "file": "service/client.mjs",
+      "name": "ignore receipt kind",
+      "suite": "fuzz",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: The input did not match the regular expression /receipt/. Input:"
+    },
+    {
+      "file": "service/client.mjs",
+      "name": "allow foreign binding",
+      "suite": "fuzz",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: The input did not match the regular expression /resync/. Input:"
+    },
+    {
+      "file": "service/client.mjs",
+      "name": "accept noncanonical cursor",
+      "suite": "fuzz",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: Missing expected exception."
+    },
+    {
+      "file": "service/client.mjs",
+      "name": "accept noncanonical head",
+      "suite": "fuzz",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: Missing expected exception."
+    },
+    {
+      "file": "service/client.mjs",
+      "name": "accept gaps",
+      "suite": "fuzz",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: Missing expected exception."
+    },
+    {
+      "file": "service/client.mjs",
+      "name": "omit span check",
+      "suite": "fuzz",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: Missing expected exception."
+    },
+    {
+      "file": "service/client.mjs",
+      "name": "allow page past head",
+      "suite": "fuzz",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: Missing expected exception."
+    },
+    {
+      "file": "service/client.mjs",
+      "name": "accept stalled page",
+      "suite": "fuzz",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: Missing expected exception."
+    },
+    {
+      "file": "service/client.mjs",
+      "name": "commit partial page",
+      "suite": "fuzz",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:"
+    },
+    {
+      "file": "service/client.mjs",
+      "name": "skip cursor advancement",
+      "suite": "fuzz",
+      "killed": true,
+      "diagnostic": "Error: UNIQUE constraint failed: log.seq"
+    },
+    {
+      "file": "service/client.mjs",
+      "name": "reverse outbox order",
+      "suite": "sim",
+      "killed": false
+    },
+    {
+      "file": "service/client.mjs",
+      "name": "delete other queued edits",
+      "suite": "sim",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:"
+    },
+    {
+      "file": "service/client.mjs",
+      "name": "skip pagination",
+      "suite": "sim",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:"
+    },
+    {
+      "file": "service/client.mjs",
+      "name": "reverse replay order",
+      "suite": "sim",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:"
+    },
+    {
+      "file": "service/gateway.mjs",
+      "name": "accept noncanonical base64",
+      "suite": "fuzz",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: Missing expected exception."
+    },
+    {
+      "file": "service/gateway.mjs",
+      "name": "allow empty body",
+      "suite": "fuzz",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: Missing expected exception."
+    },
+    {
+      "file": "service/gateway.mjs",
+      "name": "skip decoded size cap",
+      "suite": "fuzz",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: Missing expected exception."
+    },
+    {
+      "file": "rooms.mjs",
+      "name": "skip payload size cap",
+      "suite": "fuzz",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: Missing expected exception."
+    },
+    {
+      "file": "rooms.mjs",
+      "name": "allow unknown compression flags",
+      "suite": "fuzz",
+      "killed": false
+    },
+    {
+      "file": "rooms.mjs",
+      "name": "invert replay bit",
+      "suite": "sim",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:"
+    },
+    {
+      "file": "motion.mjs",
+      "name": "omit lowest coordinate",
+      "suite": "fuzz",
+      "killed": false
+    },
+    {
+      "file": "motion.mjs",
+      "name": "allow coercion",
+      "suite": "fuzz",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: Missing expected exception."
+    },
+    {
+      "file": "motion.mjs",
+      "name": "exclude boundary neighbors",
+      "suite": "fuzz",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:"
+    },
+    {
+      "file": "motion.mjs",
+      "name": "reverse tie break",
+      "suite": "fuzz",
+      "killed": false
+    },
+    {
+      "file": "motion.mjs",
+      "name": "ignore visibility limit",
+      "suite": "fuzz",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:"
+    },
+    {
+      "file": "motion.mjs",
+      "name": "accept trailing bytes",
+      "suite": "fuzz",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: Missing expected exception."
+    },
+    {
+      "file": "motion.mjs",
+      "name": "allow duplicate ticks",
+      "suite": "fuzz",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:"
+    },
+    {
+      "file": "motion.mjs",
+      "name": "reverse x delta",
+      "suite": "fuzz",
+      "killed": true,
+      "diagnostic": "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:"
+    },
+    {
+      "file": "motion.mjs",
+      "name": "keep departed players",
+      "suite": "fuzz",
+      "killed": true,
+      "diagnostic": "RangeError: invalid motion data"
+    }
+  ]
+}

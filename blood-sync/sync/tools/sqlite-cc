@@ -1,0 +1,7 @@
+#!/bin/sh
+# Copy this wrapper next to the pinned sqlite3.h and libsqlite3.a.
+set -eu
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+test -s "$dir/sqlite3.h" && test -s "$dir/libsqlite3.a" || exit 1
+if command -v clang-19 >/dev/null 2>&1; then compiler=clang-19; else compiler=clang; fi
+exec "$compiler" -Qunused-arguments -I"$dir" -L"$dir" "$@"

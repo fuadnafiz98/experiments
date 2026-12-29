@@ -1,0 +1,1 @@
+{"seed":482017,"rounds":5000,"counts":{"invalidReceipts":6,"invalidRejected":20024,"spatialQueries":5000,"codecs":5000,"bitflip_stale":43,"motion":5000,"bitflip_applied":2822,"bitflip_resync":1300,"bitflip_rejected":835,"validPagesAfterRejection":5000}}

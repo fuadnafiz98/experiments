@@ -61,3 +61,9 @@ Compare PageIndex with dense and hybrid RAG, inspect source citations, and run a
 ![Page Index Playground showing the five-document benchmark and side-by-side evidence](docs/screenshots/page-index-playground.png)
 
 ![Document RAG Workbench comparing four retrievers on a six-file calculation](docs/screenshots/page-index-workbench.png)
+
+## [Blood Sync](blood-sync/)
+
+Try collaborative editing and a multiplayer game backed by a durable room log, then measure delivery latency with the [10,000-connection lab](blood-sync/HANDOFF.md).
+
+![Two-pane Pixelroom journal with a synced document and connected writer](blood-sync/studio.png)

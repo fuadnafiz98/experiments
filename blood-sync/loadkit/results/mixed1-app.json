@@ -1,0 +1,9 @@
+{
+  "peakUsers": 1000000,
+  "peakSockets": 64,
+  "verified": 6000000,
+  "peakRss": 302919680,
+  "roomCount": 10000,
+  "minVersion": 6,
+  "maxVersion": 6
+}

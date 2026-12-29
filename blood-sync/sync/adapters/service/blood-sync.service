@@ -1,0 +1,27 @@
+[Unit]
+Description=Blood Sync TLS gateway
+After=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=8
+
+[Service]
+User=blood-sync
+WorkingDirectory=/opt/blood-sync/sync/adapters/service
+Environment=MALLOC_ARENA_MAX=2
+ExecStart=/usr/bin/node --max-old-space-size=160 --max-semi-space-size=4 server.mjs /etc/blood-sync/server.json
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=25
+LimitNOFILE=32768
+CPUQuota=200%
+MemoryAccounting=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/blood-sync
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

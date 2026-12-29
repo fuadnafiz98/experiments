@@ -1,0 +1,91 @@
+{
+  "heartbeatPeers": 10,
+  "oldestPageMs": 0,
+  "opened": 10000,
+  "denied": 0,
+  "revoked": 0,
+  "offered": 10000,
+  "admitted": 10000,
+  "committed": 10000,
+  "replayed": 0,
+  "rejected": 0,
+  "conflicts": 0,
+  "slow": 0,
+  "pulled": 0,
+  "applied": 0,
+  "notified": 964000,
+  "storageErrors": 0,
+  "liveSent": 0,
+  "liveDropped": 0,
+  "sentBytes": 168896880,
+  "overload": 0,
+  "connections": 10,
+  "queued": 0,
+  "output": 0,
+  "waiting": 0,
+  "oldestMs": 0,
+  "rss": 614555648,
+  "commitMs": [
+    [
+      "1",
+      5612
+    ],
+    [
+      "2",
+      3188
+    ],
+    [
+      "5",
+      658
+    ],
+    [
+      "10",
+      309
+    ],
+    [
+      "20",
+      177
+    ],
+    [
+      "50",
+      55
+    ],
+    [
+      "100",
+      1
+    ],
+    [
+      "200",
+      0
+    ],
+    [
+      "500",
+      0
+    ],
+    [
+      "1000",
+      0
+    ],
+    [
+      "2500",
+      0
+    ],
+    [
+      "5000",
+      0
+    ],
+    [
+      "15000",
+      0
+    ],
+    [
+      "Infinity",
+      0
+    ]
+  ],
+  "peak": 614514688,
+  "cpu": {
+    "user": 44812149,
+    "system": 6992043
+  }
+}
