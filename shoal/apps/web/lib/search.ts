@@ -15,7 +15,7 @@ import { fuse, interleave, mergeByScore, type Ranked, secondPlace } from "./rank
 import { meets } from "./app-query";
 import { evidenceFor, nothingNotice, onlyNearest, type Rarity, sumOf, weakNotice, weightOf } from "./closeness";
 import { idsAtOnce, isWaiting, type Match, matchesOf, mostRows, type Query, readableNow, scopedFusion, scopedQuery, scopedRerank, type Viewer, within } from "./scoped";
-import { readingWithVectors } from "./providers";
+import { readingForReranking, readingWithVectors, rerankModel } from "./providers";
 import { dayAfter, understand, withoutGuesses } from "./search-box";
 import { sideBySide } from "./reef";
 import * as store from "./store";
@@ -29,7 +29,6 @@ const orderedAgain = 300;
 const fusedTogether = 400;
 const idsPerFilter = 1_000;
 const rerankedResults = 50;
-const rerankModel = "local/lexical-v1";
 const spareRows = 20;
 const coveragePower = 3;
 const comparedMatches = 300;
@@ -358,21 +357,30 @@ function namespacesOf(viewer: Viewer, scope: SearchScope, ids: string[]): Map<st
 
 interface Reranked { ranked: Ranked[]; ms: number; from: Map<string, { from: number; score: number }> }
 
-async function rerank(calls: ReefCall[], viewer: Viewer, scope: SearchScope, ranked: Ranked[], text: string): Promise<Reranked> {
+const notReranked = "The best results could not be compared once more, because the reranking model did not answer. They are in their first order.";
+
+async function rerank(calls: ReefCall[], reader: Viewer, scope: SearchScope, ranked: Ranked[], text: string): Promise<Reranked | null> {
+  const viewer = readingForReranking(reader);
   const first = ranked.slice(0, rerankedResults);
   const scores = new Map<string, number>();
   const before = calls.length;
-  for (const [namespace, ids] of namespacesOf(viewer, scope, first.map(({ id }) => id))) {
-    const query: Query = { rank_by: [timeAttribute[scope], "desc"], limit: ids.length, filters: onlyIds(ids) };
-    for (const { id, score } of await scopedRerank(calls, viewer, namespace, query, { model: rerankModel, query: text, attribute: textAttribute[scope] })) scores.set(id, score);
+  if (viewer.channelIds.length) try {
+    for (const [namespace, ids] of namespacesOf(viewer, scope, first.map(({ id }) => id))) {
+      const query: Query = { rank_by: [timeAttribute[scope], "desc"], limit: ids.length, filters: onlyIds(ids) };
+      for (const { id, score } of await scopedRerank(calls, viewer, namespace, query, { model: rerankModel(), query: text, attribute: textAttribute[scope] })) scores.set(id, score);
+    }
+  } catch (error) {
+    if (error instanceof APIError && [429, 502, 504].includes(error.status ?? 0)) return null;
+    throw error;
   }
   const places = placesOf(first);
+  const from = new Map([...scores].map(([id, score]) => [id, { from: places.get(id)!, score }]));
   let last = Math.max(0, ...scores.values());
   for (const { id } of first) { if (!scores.has(id)) scores.set(id, last); last = scores.get(id)!; }
   return {
     ranked: [...first.sort((a, b) => (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0) || places.get(a.id)! - places.get(b.id)!), ...ranked.slice(rerankedResults)],
     ms: Math.round(calls.slice(before).reduce((sum, call) => sum + call.clientMs, 0) * 10) / 10,
-    from: new Map([...scores].map(([id, score]) => [id, { from: places.get(id)!, score }])),
+    from,
   };
 }
 
@@ -712,7 +720,8 @@ async function searchNow(db: DatabaseSync, viewer: Viewer, original: FilteredReq
     ranked = onlyFirst(reader, scope, request, page.ranked);
     why = page.why;
   }
-  const again = request.rerank && matches && text && request.sort === "relevance" && ranked.length ? await rerank(calls, reader, scope, ranked, text) : null;
+  const compares = request.rerank && matches && text && request.sort === "relevance" && ranked.length;
+  const again = compares ? await rerank(calls, reader, scope, ranked, text) : null;
   if (again) ranked = again.ranked;
 
   const at = after && matches && byTime ? ranked.findIndex(({ id, score }) => isAfter(id, score, after, direction)) : offset;
@@ -746,12 +755,13 @@ async function searchNow(db: DatabaseSync, viewer: Viewer, original: FilteredReq
     ...(forPage && why && !byTime ? { why: { words: wordsFound(text, texts.get(id) ?? ""), ...why(id), reranked: again?.from.get(id) ?? null } } : {}),
   });
   const hits = toHits(db, reader, scope, page, { distances: matches?.distances ?? new Map(), marker, extra });
-  return {
+  const answer: SearchResponse = {
     hits, degraded, ...(unsupported ? { fit: "weak" as const, notices: [weakNotice(text, matches!.rarity, unsupported.slice(0, 10))] } : requiresText(request.conditions) && !matches?.distances.size ? { fit: null } : fitOf(db, scope, text, matches ?? (rows ? { ranked, distances: new Map(), rarity: { frequencies: new Map(), texts: 0 } } : null), isWeak)), total: counted && !basis?.capped ? counted.total : null, facets: counted?.facets ?? [], correctedQuery: corrected,
     threads: perThread && !matches?.capped && !basis?.capped ? perThread.threads : null, highlightedBy: marker.by, rerankMs: again?.ms ?? null,
     nextCursor: ranked.length > start + limit ? nextCursor(reader, scope, page.at(-1), byTime && !request.onePerThread, start + limit) : null,
     reef: calls, tookMs: Math.round(performance.now() - started),
   };
+  return compares && !again ? { ...answer, notices: [...answer.notices ?? [], notReranked] } : answer;
 }
 
 function nextCursor(viewer: Viewer, scope: SearchScope, last: Ranked | undefined, byTime: boolean, offset: number): string | null {

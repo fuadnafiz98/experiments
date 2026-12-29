@@ -16,6 +16,11 @@ export const embedsPrivateText = (): boolean => embeddingModel() === localEmbedd
 
 export const mayGoToProvider = (db: DatabaseSync, channelId: Id): boolean => sendsPrivateText() || publicChannelIds(db).has(channelId);
 
+const localRerankModel = "local/lexical-v1";
+
+/** The model that compares the best results once more: the local one of Reef, which sends nothing anywhere, or one that Reef is set up with. */
+export const rerankModel = (): string => process.env.SHOAL_RERANK_MODEL?.trim() || localRerankModel;
+
 const publicOnly = (viewer: Viewer): Viewer => {
   const open = publicChannelIds(viewer.db);
   return { ...viewer, channelIds: viewer.channelIds.filter(id => open.has(id)) };
@@ -26,3 +31,6 @@ export const readingForChatModel = (viewer: Viewer): Viewer => sendsPrivateText(
 
 /** Returns the same person, limited to the channels whose texts have a real vector. */
 export const readingWithVectors = (viewer: Viewer): Viewer => embedsPrivateText() ? viewer : publicOnly(viewer);
+
+/** Returns the same person, limited to the channels whose texts the reranking model may read. */
+export const readingForReranking = (viewer: Viewer): Viewer => rerankModel() === localRerankModel || sendsPrivateText() ? viewer : publicOnly(viewer);

@@ -109,6 +109,7 @@ Copy [.env.example](.env.example) to `apps/web/.env.local`. The web app, the scr
 | `OPENROUTER_API_KEY` | unset | Key for the chat models. Without it Shoal runs in demo mode: a scripted agent and no model calls |
 | `SHOAL_CHAT_MODELS` | five free models, listed in `apps/web/lib/model.ts` | OpenRouter models that support tool calling, separated by commas. The first is used, the others take over when it is busy or broken. Free models have a daily limit |
 | `SHOAL_CHAT_URL` | unset: OpenRouter | Address of another OpenAI-compatible chat server, up to `/v1`, such as Ollama or `llama-server`. Needs `SHOAL_CHAT_MODELS`, and turns on the live agent without `OPENROUTER_API_KEY` |
+| `SHOAL_RERANK_MODEL` | `local/lexical-v1` | Model that compares the best 50 results once more when a search asks for it. Another one must be known to Reef, through `REEF_RERANK_URL` and `REEF_RERANK_MODEL` in the same file, and reads no private text unless `SHOAL_PRIVATE_TEXT_TO_PROVIDERS` allows it |
 | `SHOAL_CHAT_KEY` | unset | Key for the server at `SHOAL_CHAT_URL`. The OpenRouter key is never sent there |
 | `SHOAL_ANSWER_SECONDS` | `120` | The longest an answer may take |
 | `SHOAL_DEMO_FALLBACK` | unset | `1` lets the scripted agent answer when no model does. Such answers say so |
@@ -200,7 +201,19 @@ Measured on 2026-12-28 on a laptop with an 8 GB GPU that other programs used too
 
 The ranking and the limits for "close" were set with the paid model, which favours it. Indexing 24,729 documents took 8 minutes.
 
-The agent on `qwen3.5:4b` answered 23 of 24 sampled questions; one ran into the time limit of 120 seconds. By the strict rules of the evaluation 16 of 23 answers are correct, and 16 of 17 cite their source. Four of the seven wrong ones say that they found nothing, which is right, but then describe unrelated results, which the rules refuse. No private fact reached somebody outside its channel. An answer took 9.8 seconds at the median and 88 seconds at the 95th percentile, and its first word 4.9 seconds. The sample is small. Details are in `eval/RESULTS-local.md`.
+Reranking the best 50 results with `Qwen3-Reranker-0.6B` (`SHOAL_RERANK_MODEL`) on the same index, measured on 2026-12-29:
+
+| Hybrid search, thing or its conversation | Not reranked | Reranked |
+| --- | --- | --- |
+| 60 things described without one of their words: first | 25 | 33 |
+| Among the first five | 42 | 42 |
+| 103 questions with two typing errors: first | 47 | 62 |
+| Among the first five | 71 | 82 |
+| Median time of a search | 56 ms | 476 ms |
+
+The agent on `qwen3.5:4b`, with all layers on the GPU, answered all 166 questions of the evaluation on 2026-12-29. By its strict rules 139 answers (84%) are correct, and 130 of 135 cite their source. No private fact reached somebody outside its channel. Of the 27 wrong ones, 15 say that they found nothing, which is right, but then describe unrelated results, which the rules refuse. An answer took 2.2 seconds at the median and 6.9 seconds at the 95th percentile, and its first word 1.2 seconds. For this run private text was allowed to go to the local models, with `SHOAL_PRIVATE_TEXT_TO_PROVIDERS=1`. Without it a member of a private channel gets no answer about it from the agent, which the evaluation counts as wrong. Details are in `eval/RESULTS-all-local.md`.
+
+`llama-server` keeps up to 8 GB of earlier prompts in memory. In a container with less, start it with `--cache-ram 1024`, or it is stopped in the middle of an answer.
 
 ## When you are not sure what you are looking for
 

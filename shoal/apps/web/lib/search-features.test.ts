@@ -25,14 +25,15 @@ const sample = [...inThread, ...others];
 
 let answers: (query: RecordedQuery) => { id: string; $dist: number }[] = () => [];
 let failure: { status: number; error: string } | undefined;
+let unranked: { status: number; error: string } | undefined;
 let fake: Awaited<ReturnType<typeof startFakeReef>>;
-before(async () => { fake = await startFakeReef({ rows: query => answers(query), failure: ({ query }) => query.compute_attributes ? failure : undefined }); });
+before(async () => { fake = await startFakeReef({ rows: query => answers(query), failure: ({ query }) => query.compute_attributes ? failure : query.rerank_by && !Array.isArray(query.rerank_by) ? unranked : undefined }); });
 after(() => fake.stop());
 beforeEach(() => {
   fake.queries.length = 0; fake.fusions.length = 0;
   answers = ({ namespace }) => namespace.endsWith("2025") ? sample.map(({ id }, index) => ({ id, $dist: 10 - index })) : [];
 });
-afterEach(() => { failure = undefined; });
+afterEach(() => { failure = undefined; unranked = undefined; });
 
 const request: SearchRequest = { query: "sensor", scope: "messages", mode: "hybrid", sort: "relevance", from: "2025-01-01", to: "2025-12-31" };
 const ask = (change: Partial<SearchRequest> = {}, forPage = true) => searchTyped(db, viewer(), { ...request, ...change }, { facets: true, correct: true, wordsInstead: true, forPage });
@@ -140,6 +141,35 @@ test("reranking compares the first results again and keeps ties in place", async
   assert.deepEqual(hits[0]!.why!.reranked, { from: 5, score: 1 });
   assert.equal(typeof rerankMs, "number");
   assert.equal((await ask()).rerankMs, null);
+});
+
+test("an external reranking model reads no private text unless a setting allows it", async () => {
+  const secret = company.groundTruth.find(item => item.category === "private fact")!;
+  const hidden = store.message(db, secret.sources[0]!)!.channelId;
+  assert.ok(!store.publicChannelIds(db).has(hidden));
+  const member = store.message(db, secret.sources[0]!)!.authorId;
+  const asMember = async () => { fake.queries.length = 0; await searchTyped(db, viewerFor(db, member), { ...request, rerank: true }, { facets: false, correct: true }); return JSON.stringify(written("rerank_by").map(({ query }) => query)); };
+  assert.ok((await asMember()).includes(`"${hidden}"`));
+  try {
+    process.env.SHOAL_RERANK_MODEL = "some/reranker";
+    const asked = await asMember();
+    assert.ok(asked.includes("some/reranker"));
+    assert.ok(!asked.includes(`"${hidden}"`));
+    process.env.SHOAL_PRIVATE_TEXT_TO_PROVIDERS = "1";
+    assert.ok((await asMember()).includes(`"${hidden}"`));
+  } finally {
+    delete process.env.SHOAL_RERANK_MODEL;
+    delete process.env.SHOAL_PRIVATE_TEXT_TO_PROVIDERS;
+  }
+});
+
+test("a search answers in its first order when the reranking model fails", async () => {
+  const plain = await ask();
+  unranked = { status: 502, error: "Model request failed" };
+  const { hits, rerankMs, notices } = await ask({ rerank: true });
+  assert.deepEqual(hits.map(({ id }) => id), plain.hits.map(({ id }) => id));
+  assert.equal(rerankMs, null);
+  assert.match(notices!.at(-1)!, /could not be compared once more/);
 });
 
 test("marks come from Reef only where its text is the app's text, and otherwise Shoal says that it marked itself", async () => {

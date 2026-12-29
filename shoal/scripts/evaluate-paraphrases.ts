@@ -23,7 +23,7 @@ const targetSeed = 7;
 const modes: SearchMode[] = ["text", "semantic", "hybrid"];
 
 loadEnvironment();
-const { values } = parseArgs({ options: { label: { type: "string", default: "neural" } } });
+const { values } = parseArgs({ options: { label: { type: "string", default: "neural" }, rerank: { type: "boolean", default: false } } });
 const db = openDatabase();
 const folder = path.resolve(import.meta.dirname, "../eval");
 const queries = new Map((JSON.parse(readFileSync(path.join(folder, "paraphrases.json"), "utf8")) as { scope: SearchScope; id: string; query: string }[]).map(item => [withoutPassage(item), item.query]));
@@ -57,7 +57,7 @@ for (const scope of ["messages", "threads", "memory", "documents"] as const) {
   for (const truth of questions) {
     for (const mode of modes) {
       const query = `${truth.question} ${Array.from({ length: 10 }, () => ".!?,;"[Math.floor(Math.random() * 5)]).join("")}`;
-      const response = await search(db, viewerFor(db, viewerId), { query, scope, mode, sort: "relevance", limit: 20 }, { facets: false, correct: false });
+      const response = await search(db, viewerFor(db, viewerId), { query, scope, mode, sort: "relevance", rerank: values.rerank, limit: 20 }, { facets: false, correct: false });
       times.push({ scope, mode, ms: response.tookMs, ...embeddingOf(response.reef) });
     }
   }
@@ -80,7 +80,7 @@ function withoutPassage({ scope, id }: { scope: SearchScope; id: string }): stri
 
 async function searchAll(set: SearchOutcome["set"], viewer: string, scope: SearchScope, id: string, query: string, isTarget: (hit: SearchHit) => boolean, isOfThread: (hit: SearchHit) => boolean): Promise<void> {
   for (const mode of modes) {
-    const response = await search(db, viewerFor(db, viewer), { query, scope, mode, sort: "relevance", limit: 10 }, { facets: false, correct: true });
+    const response = await search(db, viewerFor(db, viewer), { query, scope, mode, sort: "relevance", rerank: values.rerank, limit: 10 }, { facets: false, correct: true });
     const rankOf = (test: (hit: SearchHit) => boolean) => (response.hits.findIndex(test) + 1) || null;
     outcomes.push({ set, scope, id, query, mode, rank: rankOf(hit => isTarget(hit) || isOfThread(hit)), exactRank: rankOf(isTarget), ms: response.tookMs, ...embeddingOf(response.reef) });
   }
