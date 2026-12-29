@@ -145,3 +145,28 @@ pub fn liquid_step(mut swing: [f32], dt: f32, rate: f32, fade: f32) -> f32 { gra
 
 @export("blood_graphics_liquid_surface")
 pub fn liquid_surface(table: [f32], swing: [f32], mut out: [f32]) { graphics.liquid.surface(table, swing, mut out) }
+
+@export("blood_graphics_skin_build")
+pub fn skin_build(kind: u32, state: [f32], mut home: [f32], mut frame: [f32], mut grid: [u32], mut cubes: [u32], mut faces: [u32], mut alive: [u32], mut counts: [u32]) {
+    graphics.skin.build(kind, state, mut home, mut frame, mut grid, mut cubes, mut faces, mut alive, mut counts)
+}
+
+@export("blood_graphics_skin_wrap")
+pub fn skin_wrap(kind: u32, state: [f32], mut home: [f32], mut frame: [f32], mut sums: [f32], pairs: [u32], bonds: [f32], grid: [u32], cubes: [u32], faces: [u32], mut alive: [u32], mut out: [f32], mut chips: [f32], mut counts: [u32]) -> u32 {
+    graphics.skin.wrap(kind, state, mut home, mut frame, mut sums, pairs, bonds, grid, cubes, faces, mut alive, mut out, mut chips, mut counts)
+}
+
+@export("blood_graphics_pieces_split")
+pub fn pieces_split(mut state: [f32], mut speed: [f32], pairs: [u32], mut bonds: [f32], mut parent: [u32], mut local: [f32], mut bodies: [f32], rate: f32) -> u32 {
+    graphics.pieces.split(mut state, mut speed, pairs, mut bonds, mut parent, mut local, mut bodies, rate)
+}
+
+@export("blood_graphics_pieces_step")
+pub fn pieces_step(mut state: [f32], mut speed: [f32], local: [f32], mut bodies: [f32], home: [f32], tools: [f32], level: f32, gravity: f32, raise: f32, dt: f32) -> f32 {
+    graphics.pieces.step(mut state, mut speed, local, mut bodies, home, tools, level, gravity, raise, dt)
+}
+
+@export("blood_graphics_pieces_knock")
+pub fn pieces_knock(state: [f32], mut speed: [f32], local: [f32], mut bodies: [f32], ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32, strength: f32) -> u32 {
+    graphics.pieces.knock(state, mut speed, local, mut bodies, ox, oy, oz, dx, dy, dz, strength)
+}

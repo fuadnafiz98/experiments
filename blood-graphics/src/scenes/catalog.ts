@@ -11,6 +11,9 @@ export type SceneInfo = { id: string; name: string; about: string; tap: string; 
 
 export const PALETTES = ["Natural", "Prism", "Neon", "Ember", "Aurora", "Acid"]
 
+/** The surroundings of a lit scene. */
+const room = (extra: boolean, value = 0): Setting => ({ kind: "choice", key: "room", label: "Room", options: ["Studio", "Workshop", "Daylight"], value, extra })
+
 export const SCENES: SceneInfo[] = [
   {
     id: "atoms",
@@ -27,19 +30,21 @@ export const SCENES: SceneInfo[] = [
       { kind: "toggle", key: "measure", label: "Measurements", value: 1, extra: true },
       { kind: "toggle", key: "cycle", label: "Cycle structures", value: 1, extra: true },
       { kind: "action", key: "again", label: "New crystal" },
+      room(true),
     ],
   },
   {
     id: "lab",
     name: "Test lab",
-    about: "Break metal the way a quality lab does. Every point is joined to its neighbours by bonds that stretch, yield and snap.",
+    about: "Break metal the way a quality lab does. The metal stretches, yields and tears, and the pieces fall and bounce.",
     tap: "Tap the specimen to strike it. Drag Load to pull by hand.",
     settings: [
       { kind: "choice", key: "test", label: "Test", options: TESTS, value: 0 },
       { kind: "choice", key: "metal", label: "Material", options: METALS.map((metal) => metal.name), value: 1 },
       { kind: "range", key: "load", label: "Load", min: 0, max: 100, step: 1, value: 0, unit: "%" },
-      { kind: "range", key: "temperature", label: "Temperature", min: 20, max: 600, step: 10, value: 20, unit: " °C" },
-      { kind: "choice", key: "view", label: "Show", options: ["Stress", "Damage", "Metal"], value: 0 },
+      { kind: "range", key: "temperature", label: "Heat", min: 20, max: 600, step: 10, value: 20, unit: " °C" },
+      { kind: "choice", key: "view", label: "Show", options: ["Metal", "Chrome", "Stress", "Damage", "Thermal", "X-ray"], value: 0 },
+      room(false, 1),
       { kind: "action", key: "again", label: "New specimen" },
       { kind: "toggle", key: "repeat", label: "Repeat", value: 1, extra: true },
     ],
@@ -57,6 +62,7 @@ export const SCENES: SceneInfo[] = [
       { kind: "range", key: "si", label: "Silicon", min: 0, max: 1.5, step: 0.05, value: 0.6, unit: "%" },
       { kind: "range", key: "celsius", label: "Oven", min: 120, max: 240, step: 5, value: 175, unit: " °C" },
       { kind: "action", key: "clear", label: "Remove my needles" },
+      room(true),
     ],
   },
   {
@@ -68,6 +74,7 @@ export const SCENES: SceneInfo[] = [
       { kind: "range", key: "length", label: "Length", min: 100, max: 300, step: 10, value: 180, unit: " mm" },
       { kind: "range", key: "thick", label: "Thickness", min: 4, max: 20, step: 1, value: 10, unit: " mm" },
       { kind: "toggle", key: "tune", label: "Play by itself", value: 0 },
+      room(true),
     ],
   },
   {

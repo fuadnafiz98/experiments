@@ -1,0 +1,380 @@
+/// The pieces of a broken specimen as rigid bodies that fall, turn, slide and bounce. Lengths are the
+/// units of the specimen and times are seconds on screen.
+///
+/// `bodies` holds 24 values per piece: centre, velocity, spin, turn as a quaternion, number of
+/// points, kind (0 free, 1 held, 2 held by the moving grip), the six values of the inverse
+/// inertia, and the time at rest. `local` holds the place of a point in its piece and the piece, or
+/// -1 for a chip, which moves alone.
+namespace graphics.pieces
+
+const SIZE: u64 = 24
+const LEAST: u32 = 12
+/// Bonds that a point needs to hold two pieces together. A whole point has 18.
+const FIRM: f32 = 9.0
+
+priv fn root(mut parent: [u32], from: u32) -> u32 {
+    let n = from
+    while parent[n.to_u64()] != n {
+        parent[n.to_u64()] = parent[parent[n.to_u64()].to_u64()]
+        n = parent[n.to_u64()]
+    }
+    n
+}
+
+/// Splits the specimen into pieces along its broken bonds. `rate` turns speeds per step into speeds per
+/// second. Returns the number of pieces, or 0 and no change while the specimen still holds together.
+@overflow(wrap)
+pub fn split(mut state: [f32], mut speed: [f32], pairs: [u32], mut bonds: [f32], mut parent: [u32], mut local: [f32], mut bodies: [f32], rate: f32) -> u32 {
+    let count = state.len() / 8
+    for i in 0..count { parent[i] = i.to_u32() }
+    for i in 0..bodies.len() { bodies[i] = 0.0 }
+    for i in 0..count { local[i * 4] = 0.0 }
+    for n in 0..pairs.len() {
+        if bonds[n * 4 + 1] < graphics.lab.BROKEN {
+            let i = (pairs[n] & 0xffff).to_u64()
+            let j = (pairs[n] >> 16).to_u64()
+            local[i * 4] = local[i * 4] + 1.0
+            local[j * 4] = local[j * 4] + 1.0
+        }
+    }
+    for n in 0..pairs.len() {
+        let i = pairs[n] & 0xffff
+        let j = pairs[n] >> 16
+        if bonds[n * 4 + 1] < graphics.lab.BROKEN && local[i.to_u64() * 4] >= FIRM && local[j.to_u64() * 4] >= FIRM {
+            let a = root(mut parent, i)
+            let b = root(mut parent, j)
+            if a < b { parent[b.to_u64()] = a } else { parent[a.to_u64()] = b }
+        }
+    }
+    for n in 0..pairs.len() {
+        let i = pairs[n] & 0xffff
+        let j = pairs[n] >> 16
+        if bonds[n * 4 + 1] < graphics.lab.BROKEN {
+            let weak = local[i.to_u64() * 4] < FIRM
+            if weak != (local[j.to_u64() * 4] < FIRM) {
+                let loose = if weak { i } else { j }
+                if parent[loose.to_u64()] == loose { parent[loose.to_u64()] = root(mut parent, if weak { j } else { i }) }
+            }
+        }
+    }
+    for i in 0..count { for k in 0..3u64 { local[i * 4 + k] = 0.0 } }
+    for i in 0..count {
+        let r = root(mut parent, i.to_u32()).to_u64()
+        local[r * 4] = local[r * 4] + 1.0
+        if state[i * 8 + 7] == 1.0 { local[r * 4 + 1] = 1.0 }
+        if state[i * 8 + 7] == 2.0 { local[r * 4 + 2] = 1.0 }
+    }
+    let largest: f32 = 0.0
+    let gripped = false
+    let several: u32 = 0
+    for i in 0..count {
+        largest = std.f32.max(largest, local[i * 4])
+        if local[i * 4] >= LEAST.to_f32() { several += 1 }
+        if local[i * 4 + 1] + local[i * 4 + 2] > 0.0 { gripped = true }
+        if local[i * 4 + 1] + local[i * 4 + 2] > 1.5 { return 0 }
+    }
+    if several < 2 || (!gripped && largest > count.to_f32() * 0.9) { return 0 }
+    for n in 0..pairs.len() {
+        if root(mut parent, pairs[n] & 0xffff) != root(mut parent, pairs[n] >> 16) { bonds[n * 4 + 1] = graphics.lab.BROKEN }
+    }
+    let made: u64 = 0
+    for i in 0..count {
+        local[i * 4 + 3] = -1.0
+        if parent[i] == i.to_u32() && local[i * 4] >= LEAST.to_f32() && (made + 1) * SIZE <= bodies.len() {
+            local[i * 4 + 3] = made.to_f32()
+            made += 1
+        }
+    }
+    for i in 0..count {
+        let which = local[root(mut parent, i.to_u32()).to_u64() * 4 + 3]
+        local[i * 4 + 3] = which
+        for k in 0..3u64 { speed[i * 4 + k] = speed[i * 4 + k] * rate }
+        if which < 0.0 {
+            if state[i * 8 + 7] == 0.0 { state[i * 8 + 7] = 3.0 }
+        } else {
+            let b = which.to_u64() * SIZE
+            for k in 0..3u64 {
+                bodies[b + k] = bodies[b + k] + state[i * 8 + k]
+                bodies[b + 3 + k] = bodies[b + 3 + k] + speed[i * 4 + k]
+            }
+            bodies[b + 13] = bodies[b + 13] + 1.0
+            bodies[b + 14] = std.f32.max(bodies[b + 14], state[i * 8 + 7])
+        }
+    }
+    for n in 0..made {
+        let b = n * SIZE
+        for k in 0..6u64 { bodies[b + k] = bodies[b + k] / bodies[b + 13] }
+        bodies[b + 12] = 1.0
+        if bodies[b + 14] > 0.0 { for k in 3..6u64 { bodies[b + k] = 0.0 } }
+    }
+    for i in 0..count {
+        if local[i * 4 + 3] >= 0.0 {
+            let b = local[i * 4 + 3].to_u64() * SIZE
+            let x = state[i * 8] - bodies[b]
+            let y = state[i * 8 + 1] - bodies[b + 1]
+            let z = state[i * 8 + 2] - bodies[b + 2]
+            local[i * 4] = x
+            local[i * 4 + 1] = y
+            local[i * 4 + 2] = z
+            let u = speed[i * 4]
+            let v = speed[i * 4 + 1]
+            let w = speed[i * 4 + 2]
+            bodies[b + 6] = bodies[b + 6] + y * w - z * v
+            bodies[b + 7] = bodies[b + 7] + z * u - x * w
+            bodies[b + 8] = bodies[b + 8] + x * v - y * u
+            bodies[b + 15] = bodies[b + 15] + y * y + z * z + 0.2
+            bodies[b + 16] = bodies[b + 16] + x * x + z * z + 0.2
+            bodies[b + 17] = bodies[b + 17] + x * x + y * y + 0.2
+            bodies[b + 18] = bodies[b + 18] - x * y
+            bodies[b + 19] = bodies[b + 19] - y * z
+            bodies[b + 20] = bodies[b + 20] - x * z
+        }
+    }
+    for n in 0..made {
+        let b = n * SIZE
+        let xx = bodies[b + 15]
+        let yy = bodies[b + 16]
+        let zz = bodies[b + 17]
+        let xy = bodies[b + 18]
+        let yz = bodies[b + 19]
+        let xz = bodies[b + 20]
+        let one = 1.0 / std.f32.max(xx * (yy * zz - yz * yz) - xy * (xy * zz - yz * xz) + xz * (xy * yz - yy * xz), 0.000_1)
+        bodies[b + 15] = (yy * zz - yz * yz) * one
+        bodies[b + 16] = (xx * zz - xz * xz) * one
+        bodies[b + 17] = (xx * yy - xy * xy) * one
+        bodies[b + 18] = (xz * yz - xy * zz) * one
+        bodies[b + 19] = (xy * xz - xx * yz) * one
+        bodies[b + 20] = (xy * yz - yy * xz) * one
+        let (x, y, z) = turned(bodies, b, bodies[b + 6], bodies[b + 7], bodies[b + 8])
+        bodies[b + 6] = if bodies[b + 14] > 0.0 { 0.0 } else { x }
+        bodies[b + 7] = if bodies[b + 14] > 0.0 { 0.0 } else { y }
+        bodies[b + 8] = if bodies[b + 14] > 0.0 { 0.0 } else { z }
+        limit(mut bodies, b + 3, 26.0)
+        limit(mut bodies, b + 6, 6.0)
+    }
+    made.to_u32()
+}
+
+/// Shortens the vector at `at` to a length of at most `most`.
+priv fn limit(mut bodies: [f32], at: u64, most: f32) {
+    let x = bodies[at]
+    let y = bodies[at + 1]
+    let z = bodies[at + 2]
+    let part = most / std.f32.max((x * x + y * y + z * z).sqrt(), most)
+    bodies[at] = x * part
+    bodies[at + 1] = y * part
+    bodies[at + 2] = z * part
+}
+
+/// Rotates a vector by the turn of a body, or back when `way` is -1.
+@overflow(wrap)
+@inline
+priv fn rotate(bodies: [f32], b: u64, x: f32, y: f32, z: f32, way: f32) -> (f32, f32, f32) {
+    let qx = bodies[b + 9] * way
+    let qy = bodies[b + 10] * way
+    let qz = bodies[b + 11] * way
+    let qw = bodies[b + 12]
+    let tx = 2.0 * (qy * z - qz * y)
+    let ty = 2.0 * (qz * x - qx * z)
+    let tz = 2.0 * (qx * y - qy * x)
+    (x + qw * tx + qy * tz - qz * ty, y + qw * ty + qz * tx - qx * tz, z + qw * tz + qx * ty - qy * tx)
+}
+
+/// The change of spin that a turning push causes.
+@overflow(wrap)
+priv fn turned(bodies: [f32], b: u64, x: f32, y: f32, z: f32) -> (f32, f32, f32) {
+    let (u, v, w) = rotate(bodies, b, x, y, z, -1.0)
+    let p = bodies[b + 15] * u + bodies[b + 18] * v + bodies[b + 20] * w
+    let q = bodies[b + 18] * u + bodies[b + 16] * v + bodies[b + 19] * w
+    let r = bodies[b + 20] * u + bodies[b + 19] * v + bodies[b + 17] * w
+    rotate(bodies, b, p, q, r, 1.0)
+}
+
+/// How deep a place is in the floor or a tool, and the way out.
+@overflow(wrap)
+priv fn inside(tools: [f32], level: f32, x: f32, y: f32, z: f32) -> (f32, f32, f32, f32, f32) {
+    let best = level - y
+    let nx: f32 = 0.0
+    let ny: f32 = 1.0
+    let nz: f32 = 0.0
+    let lift: f32 = 0.0
+    for t in 0..tools.len() / 8 {
+        let kind = tools[t * 8]
+        if kind == 1.0 || kind == 2.0 {
+            let dx = x - tools[t * 8 + 1]
+            let dy = y - tools[t * 8 + 2]
+            let dz = if kind == 2.0 { z - tools[t * 8 + 3] } else { 0.0 }
+            let away = (dx * dx + dy * dy + dz * dz + 0.000_1).sqrt()
+            let deep = tools[t * 8 + 4] - away
+            if deep > best && z.abs() < 7.0 {
+                best = deep
+                nx = dx / away
+                ny = dy / away
+                nz = dz / away
+                lift = tools[t * 8 + 6]
+            }
+        }
+        if kind == 4.0 {
+            let deep = tools[t * 8 + 2] - y
+            if deep > best && deep < 1.6 && x * x + z * z < tools[t * 8 + 4] * tools[t * 8 + 4] {
+                best = deep
+                nx = 0.0
+                ny = 1.0
+                nz = 0.0
+                lift = 0.0
+            }
+        }
+    }
+    (best, nx, ny, nz, lift)
+}
+
+/// Moves all pieces by `dt` seconds. Pieces held by the moving grip rise at `raise`. Returns the hardest knock as a speed, less for small pieces.
+@overflow(wrap)
+pub fn step(mut state: [f32], mut speed: [f32], local: [f32], mut bodies: [f32], home: [f32], tools: [f32], level: f32, gravity: f32, raise: f32, dt: f32) -> f32 {
+    let count = state.len() / 8
+    let knock: f32 = 0.0
+    for n in 0..bodies.len() / SIZE {
+        let b = n * SIZE
+        if bodies[b + 14] > 1.5 { bodies[b + 4] = raise }
+        if bodies[b + 13] > 0.0 && bodies[b + 14] == 0.0 && bodies[b + 21] < 0.6 {
+            bodies[b + 4] = bodies[b + 4] - gravity * dt
+            let x = bodies[b + 6] * dt * 0.5
+            let y = bodies[b + 7] * dt * 0.5
+            let z = bodies[b + 8] * dt * 0.5
+            let qx = bodies[b + 9]
+            let qy = bodies[b + 10]
+            let qz = bodies[b + 11]
+            let qw = bodies[b + 12]
+            let px = qx + x * qw + y * qz - z * qy
+            let py = qy + y * qw + z * qx - x * qz
+            let pz = qz + z * qw + x * qy - y * qx
+            let pw = qw - x * qx - y * qy - z * qz
+            let size = 1.0 / (px * px + py * py + pz * pz + pw * pw).sqrt()
+            bodies[b + 9] = px * size
+            bodies[b + 10] = py * size
+            bodies[b + 11] = pz * size
+            bodies[b + 12] = pw * size
+        }
+        if bodies[b + 21] < 0.6 { for k in 0..3u64 { bodies[b + k] = bodies[b + k] + bodies[b + 3 + k] * dt } }
+        bodies[b + 22] = 0.0
+        bodies[b + 23] = 0.0
+    }
+    for i in 0..count {
+        let s = i * 8
+        state[s + 3] = state[s + 3] * 0.985
+        state[s + 6] = state[s + 6] * 0.97
+        if local[i * 4 + 3] >= 0.0 {
+            let b = local[i * 4 + 3].to_u64() * SIZE
+            let (rx, ry, rz) = rotate(bodies, b, local[i * 4], local[i * 4 + 1], local[i * 4 + 2], 1.0)
+            state[s] = bodies[b] + rx
+            state[s + 1] = bodies[b + 1] + ry
+            state[s + 2] = bodies[b + 2] + rz
+            if home[s + 6] > 0.0 && bodies[b + 14] == 0.0 && bodies[b + 21] < 0.6 {
+                let (deep, nx, ny, nz, lift) = inside(tools, level, state[s], state[s + 1], state[s + 2])
+                if deep > 0.0 {
+                    bodies[b + 23] = 1.0
+                    if deep > bodies[b + 22] {
+                        let more = (deep - bodies[b + 22]) * 0.5
+                        bodies[b + 22] = deep
+                        bodies[b] = bodies[b] + nx * more
+                        bodies[b + 1] = bodies[b + 1] + ny * more
+                        bodies[b + 2] = bodies[b + 2] + nz * more
+                    }
+                    knock = std.f32.max(knock, strike(mut bodies, b, rx, ry, rz, nx, ny, nz, lift) * std.f32.min(bodies[b + 13] / 400.0, 1.0))
+                }
+            }
+        } else if state[s + 7] > 2.5 {
+            speed[i * 4 + 1] = speed[i * 4 + 1] - gravity * dt
+            for k in 0..3u64 { state[s + k] = state[s + k] + speed[i * 4 + k] * dt }
+            if state[s + 1] < level + 0.25 {
+                state[s + 1] = level + 0.25
+                speed[i * 4] = speed[i * 4] * 0.7
+                speed[i * 4 + 1] = if speed[i * 4 + 1] < -6.0 { speed[i * 4 + 1] * -0.35 } else { 0.0 }
+                speed[i * 4 + 2] = speed[i * 4 + 2] * 0.7
+            }
+        }
+    }
+    for n in 0..bodies.len() / SIZE {
+        let b = n * SIZE
+        if bodies[b + 14] == 0.0 && bodies[b + 23] > 0.0 && bodies[b + 21] < 0.6 {
+            for k in 6..9u64 { bodies[b + k] = bodies[b + k] * (1.0 - 1.6 * dt) }
+            let drift = bodies[b + 3] * bodies[b + 3] + bodies[b + 4] * bodies[b + 4] + bodies[b + 5] * bodies[b + 5]
+            let spin = bodies[b + 6] * bodies[b + 6] + bodies[b + 7] * bodies[b + 7] + bodies[b + 8] * bodies[b + 8]
+            bodies[b + 21] = if drift < 3.0 && spin < 0.05 { bodies[b + 21] + dt } else { 0.0 }
+        }
+    }
+    knock
+}
+
+/// Stops a contact point from moving inwards, with a bounce and friction. Returns the speed of the knock.
+@overflow(wrap)
+priv fn strike(mut bodies: [f32], b: u64, rx: f32, ry: f32, rz: f32, nx: f32, ny: f32, nz: f32, lift: f32) -> f32 {
+    let vx = bodies[b + 3] + bodies[b + 7] * rz - bodies[b + 8] * ry
+    let vy = bodies[b + 4] + bodies[b + 8] * rx - bodies[b + 6] * rz - lift
+    let vz = bodies[b + 5] + bodies[b + 6] * ry - bodies[b + 7] * rx
+    let into = vx * nx + vy * ny + vz * nz
+    if into >= 0.0 { return 0.0 }
+    let weight = 1.0 / bodies[b + 13]
+    let (ax, ay, az) = turned(bodies, b, ry * nz - rz * ny, rz * nx - rx * nz, rx * ny - ry * nx)
+    let give = weight + (ay * rz - az * ry) * nx + (az * rx - ax * rz) * ny + (ax * ry - ay * rx) * nz
+    let bounce: f32 = if into < -9.0 { 1.28 } else { 1.0 }
+    let push = 0.0 - into * bounce / give
+    let sx = vx - into * nx
+    let sy = vy - into * ny
+    let sz = vz - into * nz
+    let slip = (sx * sx + sy * sy + sz * sz + 0.000_001).sqrt()
+    let rub = std.f32.min(0.4 * push, slip / give * 0.7) / slip
+    let px = nx * push - sx * rub
+    let py = ny * push - sy * rub
+    let pz = nz * push - sz * rub
+    let (tx, ty, tz) = turned(bodies, b, ry * pz - rz * py, rz * px - rx * pz, rx * py - ry * px)
+    bodies[b + 3] = bodies[b + 3] + px * weight
+    bodies[b + 4] = bodies[b + 4] + py * weight
+    bodies[b + 5] = bodies[b + 5] + pz * weight
+    bodies[b + 6] = bodies[b + 6] + tx
+    bodies[b + 7] = bodies[b + 7] + ty
+    bodies[b + 8] = bodies[b + 8] + tz
+    0.0 - into
+}
+
+/// Knocks the first piece on the line through `o` along the unit vector `d`. Returns 1 when it hits one.
+@overflow(wrap)
+pub fn knock(state: [f32], mut speed: [f32], local: [f32], mut bodies: [f32], ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32, strength: f32) -> u32 {
+    let first: f32 = 1000.0
+    let found = state.len()
+    for i in 0..state.len() / 8 {
+        let rx = state[i * 8] - ox
+        let ry = state[i * 8 + 1] - oy
+        let rz = state[i * 8 + 2] - oz
+        let along = rx * dx + ry * dy + rz * dz
+        if rx * rx + ry * ry + rz * rz - along * along < 1.0 && along < first {
+            first = along
+            found = i
+        }
+    }
+    if found == state.len() { return 0 }
+    if local[found * 4 + 3] < 0.0 {
+        speed[found * 4] = speed[found * 4] + dx * strength
+        speed[found * 4 + 1] = speed[found * 4 + 1] + strength * 0.5
+        speed[found * 4 + 2] = speed[found * 4 + 2] + dz * strength
+        return 1
+    }
+    let b = local[found * 4 + 3].to_u64() * SIZE
+    if bodies[b + 14] > 0.0 { return 1 }
+    let push = strength * std.f32.min(bodies[b + 13], 700.0)
+    let px = dx * push
+    let py = (dy + 0.7) * push
+    let pz = dz * push
+    let rx = state[found * 8] - bodies[b]
+    let ry = state[found * 8 + 1] - bodies[b + 1]
+    let rz = state[found * 8 + 2] - bodies[b + 2]
+    let (tx, ty, tz) = turned(bodies, b, ry * pz - rz * py, rz * px - rx * pz, rx * py - ry * px)
+    bodies[b + 3] = bodies[b + 3] + px / bodies[b + 13]
+    bodies[b + 4] = bodies[b + 4] + py / bodies[b + 13]
+    bodies[b + 5] = bodies[b + 5] + pz / bodies[b + 13]
+    bodies[b + 6] = bodies[b + 6] + tx
+    bodies[b + 7] = bodies[b + 7] + ty
+    bodies[b + 8] = bodies[b + 8] + tz
+    bodies[b + 21] = 0.0
+    1
+}

@@ -142,6 +142,31 @@ export class Device {
     }
   }
 
+  /** A buffer of floats that changes often, split into attributes of the given sizes. */
+  stream(sizes: number[], each = 0) {
+    const { gl } = this
+    const array = gl.createVertexArray()
+    const buffer = gl.createBuffer()
+    const stride = sizes.reduce((sum, size) => sum + size, 0) * 4
+    gl.bindVertexArray(array)
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
+    let offset = 0
+    sizes.forEach((size, i) => {
+      gl.enableVertexAttribArray(i)
+      gl.vertexAttribPointer(i, size, gl.FLOAT, false, stride, offset)
+      gl.vertexAttribDivisor(i, each)
+      offset += size * 4
+    })
+    gl.bindVertexArray(this.empty)
+    return {
+      write: (values: Float32Array) => {
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
+        gl.bufferData(gl.ARRAY_BUFFER, values, gl.STREAM_DRAW)
+      },
+      bind: () => gl.bindVertexArray(array),
+    }
+  }
+
   fill() {
     const { gl } = this
     gl.bindVertexArray(this.empty)

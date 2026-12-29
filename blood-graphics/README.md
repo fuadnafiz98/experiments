@@ -5,7 +5,7 @@ Twelve real-time 3D scenes for the web. The simulations are written in [Blood](h
 | Scene | Blood computes | Shaders draw |
 | --- | --- | --- |
 | Atoms | The forces between up to 2,500 aluminium and magnesium atoms and their motion | Metal spheres or dots coloured by element and speed, with measurements |
-| Test lab | Pull, crush, bend, twist, dent, impact and fatigue tests on a specimen of up to 5,000 points and 38,000 bonds | Metal points coloured by stress or damage, and the tools |
+| Test lab | Pull, crush, bend, twist, dent, impact and fatigue tests on a specimen of up to 5,000 points and 38,000 bonds | A closed metal surface worked out from the points, with torn faces, chips and tools. It can be shown as machined metal, chrome, stress, damage, a thermal image or an X-ray |
 | Al-Mg-Si | Dislocation lines that bow out between needles | A slipping crystal with Mg5Si6 needles |
 | Chimes | The ring of ten bars, each a pure element | Bars that bend in their three lowest modes, 400 times slower than real |
 | Dendrites | A phase-field model of a freezing melt | Crystal, thermal and neon views |
@@ -23,9 +23,11 @@ The name at the top opens a gallery of the scenes. The panel at the bottom shows
 
 ## Light and colour
 
-- Atoms, Test lab, Al-Mg-Si and Chimes stand in a studio with one broad key light, a soft shadow map, a reflecting floor, contact shadows and faint light rays. `src/engine/light.ts` holds all of it. The set-up follows the lighting notes of [Bloodshot](https://github.com/anomalyco/bloodshot). No code was copied from it.
+- Atoms, Test lab, Al-Mg-Si and Chimes stand in a room with one broad key light, a shadow map whose edges are sharp near the contact and soft further away, a reflecting floor, contact shadows and faint light rays. `src/engine/light.ts` holds all of it. The set-up follows the lighting notes of [Bloodshot](https://github.com/anomalyco/bloodshot). No code was copied from it.
 - The rays, contact shadows and shadow edges use fewer samples when the resolution drops, and the reflection is left out at the lowest one.
+- The rooms are a studio, a workshop with lamps, windows and a concrete floor, and daylight. Each one has its own floor, background and reflections.
 - Dendrites and Gyroid trace their own shadows.
+- The last pass smooths jagged edges.
 - Every scene has its own colours, called Natural, in `src/engine/tints.ts`. The other colours apply to all scenes.
 - The picture goes through an AgX film curve.
 - The pictures of the gallery are in `src/previews`.
@@ -85,6 +87,9 @@ The controls show when the site was last built, in the time zone of the visitor.
 - The floating drop swings at the rates of Rayleigh (1879) and fades by the viscosity rates of Lamb, from handbook surface tension, density and viscosity. This holds for small swings. A poked drop here swings a little further than that, and its speed is slowed down as shown.
 - The dendrite model follows Kobayashi, *Modeling and numerical simulations of dendritic crystal growth* (1993), with a smooth curve in place of the arctangent. Its shapes are qualitative, and its temperatures have no unit.
 - The test lab uses handbook strength and stretch for six metals. Three values for each metal are set so that a simulated pull test breaks near them, and tests allow 15% on strength and 35% on stretch. Yielding keeps the volume, so a pulled bar thins and necks and a crushed cylinder widens. The other tests follow from the same bonds and are qualitative. Crushing gets extra hardening, because a regular grid of points weakens as it flattens. Elastic stretch is about ten times larger than in real metal, so that it can be seen. One unit stands for one millimetre.
+- The surface of a specimen (`kernels/skin.blood`) is the boundary of the tetrahedra and octahedra between its points, so a crack uncovers new faces. Tests check that it is closed and matches the volume of the shape within 3%. Crushing keeps the volume within 8%.
+- When a specimen gives way, its parts become rigid bodies (`kernels/pieces.blood`) that fall, bounce, slide and come to rest on the floor and the supports. They do not collide with each other. Gravity is about 160 times weaker than real, to suit the slow motion. Once twisted and tired bars give way, a flat crack is made to grow from the surface to the middle at the most damaged height.
+- The thermal image shows where the metal has yielded, because that work turns into heat. It is not a calculated temperature. The X-ray shows the thickness of metal behind each pixel.
 - Dislocation lines have line tension and push each other apart. The width of a line and the bump over it are enlarged.
 - The wave in the gyroid is a drawn pulse that moves the metal and fades with distance. It is not a solution of the equations of elasticity.
 - The effect of temperature follows handbook values for aged 6061 and is applied to every metal except glass.

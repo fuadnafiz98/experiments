@@ -201,7 +201,7 @@ export class Engine {
         device.gl.disable(device.gl.DEPTH_TEST)
         this.backdrop.use({
           uRight: camera.right, uUp: camera.up, uBack: camera.back,
-          uLens: [camera.tangent * camera.aspect, camera.tangent], uTint: this.tint, uTime: this.time, uGlow: glow, uShift: camera.shift,
+          uLens: [camera.tangent * camera.aspect, camera.tangent], uTint: this.tint, uTime: this.time, uGlow: glow, uRoom: this.light.room, uShift: camera.shift,
         }).texture("uNoise", 0, this.noise)
         device.fill()
       },
@@ -279,7 +279,7 @@ export class Engine {
     gl.depthMask(true)
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
     this.labels = []
-    this.light.start(this.camera, this.tint, this.output, Math.max(0, Math.min(1, (this.pace.level.scale - 0.45) / 0.4)))
+    this.light.start(this.camera, this.tint, this.output, Math.max(0, Math.min(1, (this.pace.level.scale - 0.45) / 0.4)), this.values[this.current].room ?? 0)
     scene.draw(frame)
     this.light.finish(this.depth)
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.output.frame)

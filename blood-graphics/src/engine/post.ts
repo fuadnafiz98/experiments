@@ -46,6 +46,7 @@ uniform float uFade, uTime, uStrength;
 /* https://iolite-engine.com/blog_posts/minimal_agx_implementation */
 const mat3 INTO = mat3(0.842479062, 0.042328242, 0.042375655, 0.0784336, 0.878468636, 0.0784336, 0.079223745, 0.079166127, 0.879142974);
 const mat3 BACK = mat3(1.196879005, -0.052896852, -0.052971636, -0.098020881, 1.15190313, -0.09804345, -0.099029744, -0.098961177, 1.151073673);
+float luma(vec3 c) { float l = dot(c, vec3(0.299, 0.587, 0.114)); return sqrt(l / (1.0 + l)); }
 vec3 film(vec3 c) {
   vec3 x = clamp((log2(max(INTO * c, vec3(1e-10))) + 12.47393) / 16.5, 0.0, 1.0);
   vec3 x2 = x * x;
@@ -55,10 +56,23 @@ vec3 film(vec3 c) {
   c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.55);
   return clamp(BACK * c, 0.0, 1.0);
 }
+vec3 smoothed() {
+  vec2 s = 1.0 / vec2(textureSize(uImage, 0));
+  vec3 m = texture(uImage, vUv).rgb;
+  float a = luma(texture(uImage, vUv + vec2(-0.5, -0.5) * s).rgb), b = luma(texture(uImage, vUv + vec2(0.5, -0.5) * s).rgb);
+  float c = luma(texture(uImage, vUv + vec2(-0.5, 0.5) * s).rgb), d = luma(texture(uImage, vUv + vec2(0.5, 0.5) * s).rgb);
+  float low = min(min(a, b), min(c, d)), high = max(max(a, b), max(c, d));
+  if (high - low < max(0.03, high * 0.12)) return m;
+  vec2 way = vec2(c + d - a - b, a + c - b - d);
+  way = clamp(way / (min(abs(way.x), abs(way.y)) + 0.03 * (a + b + c + d) + 0.004), -6.0, 6.0) * s;
+  vec3 near = 0.5 * (texture(uImage, vUv - way * 0.1667).rgb + texture(uImage, vUv + way * 0.1667).rgb);
+  vec3 far = near * 0.5 + 0.25 * (texture(uImage, vUv - way * 0.5).rgb + texture(uImage, vUv + way * 0.5).rgb);
+  float l = luma(far);
+  return l < low || l > high ? near : far;
+}
 void main() {
   vec2 p = vUv - 0.5;
-  vec2 shift = p * dot(p, p) * 0.004;
-  vec3 c = vec3(texture(uImage, vUv + shift).r, texture(uImage, vUv).g, texture(uImage, vUv - shift).b);
+  vec3 c = smoothed();
   c += texture(uBloom, vUv).rgb * uStrength;
   c *= 1.0 - dot(p, p) * 0.75;
   c = film(c * uFade * 1.25);

@@ -4,7 +4,7 @@ import { test } from "node:test"
 import { age, METALS, softening } from "../src/scenes/alloys.ts"
 import { bending } from "../src/scenes/modes.ts"
 import { ELEMENTS, pitch, speed } from "../src/scenes/elements.ts"
-import { BEND, CRUSH, FATIGUE, IMPACT, PULL, Rig, TESTS } from "../src/scenes/rig.ts"
+import { BEND, CORNER, CRUSH, DENT, FATIGUE, FLOOR, IMPACT, PULL, Rig, TESTS, TWIST } from "../src/scenes/rig.ts"
 
 const module = await WebAssembly.compile(await readFile(new URL("../src/engine/kernels.wasm", import.meta.url)))
 
@@ -37,7 +37,7 @@ for (const [i, metal] of METALS.slice(0, 6).entries())
     const rig = run(PULL, i)
     assert.ok(rig.failed)
     assert.ok(Math.abs(rig.peak / metal.peak - 1) < 0.15, `peak ${rig.peak.toFixed(0)} for ${metal.peak} MPa`)
-    assert.ok(Math.abs(rig.reach / metal.stretch - 1) < 0.35, `stretch ${rig.reach.toFixed(1)} for ${metal.stretch}%`)
+    assert.ok(Math.abs(rig.gave / metal.stretch - 1) < 0.35, `stretch ${rig.gave.toFixed(1)} for ${metal.stretch}%`)
   })
 
 test("a pulled bar gets thinner as it gets longer and necks before it breaks", () => {
@@ -78,7 +78,7 @@ test("a crushed cylinder gets wider", () => {
 
 test("glass shatters almost without stretching", () => {
   const rig = run(PULL, 6)
-  assert.ok(rig.failed && rig.reach < 3, String(rig.reach))
+  assert.ok(rig.failed && rig.gave < 3, String(rig.gave))
 })
 
 test("hot metal is weaker", () => {
@@ -199,3 +199,56 @@ test("a bar bends in shapes that suit its ends", () => {
   }
   assert.ok(Math.abs(bending(0.2242, 0)) < 0.01)
 })
+
+const volume = (rig) => {
+  const at = rig.surface
+  let sum = 0
+  for (let i = 0; i < rig.corners; i += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => at.subarray((i + k) * CORNER, (i + k) * CORNER + 3))
+    sum += (a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6
+  }
+  return Math.abs(sum)
+}
+
+test("the surface of a specimen is closed and encloses its exact shape", () => {
+  const exact = { [CRUSH]: Math.PI * 6.3 ** 2 * 16, [BEND]: 42 * 5.8 * 7.2, [DENT]: Math.PI * 10.5 ** 2 * 8.6 }
+  for (let kind = 0; kind < TESTS.length; kind++) {
+    const rig = new Rig(machine())
+    rig.begin(kind, 0)
+    const edges = new Map()
+    const name = (i) => Array.from(rig.surface.subarray(i * CORNER, i * CORNER + 3), (value) => Math.round(value * 1000) + 0).join()
+    for (let i = 0; i < rig.corners; i += 3)
+      for (let k = 0; k < 3; k++) {
+        const [a, b] = [name(i + k), name(i + ((k + 1) % 3))]
+        if (a === b) continue
+        const [key, way] = a < b ? [a + "/" + b, 1] : [b + "/" + a, -1]
+        edges.set(key, (edges.get(key) ?? 0) + way)
+      }
+    assert.ok([...edges.values()].every((sum) => sum === 0), `${TESTS[kind]} has a gap`)
+    if (exact[kind]) assert.ok(Math.abs(volume(rig) / exact[kind] - 1) < 0.03, `${TESTS[kind]} ${volume(rig) / exact[kind]}`)
+  }
+})
+
+test("crushing keeps the volume of the metal", () => {
+  const rig = new Rig(machine())
+  rig.begin(CRUSH, 0)
+  const first = volume(rig)
+  while (rig.reach < 18) rig.step(8, 20, null)
+  rig.wrap()
+  assert.ok(Math.abs(volume(rig) / first - 1) < 0.08, String(volume(rig) / first))
+})
+
+for (const [kind, metal] of [[PULL, 1], [BEND, 6], [TWIST, 1], [FATIGUE, 1], [IMPACT, 1]])
+  test(`${TESTS[kind]} breaks the ${METALS[metal].name} specimen into pieces that come to rest on the floor`, () => {
+    const rig = run(kind, metal, 20, 2600, kind === IMPACT ? 1 : 5)
+    for (let i = 0; i < 60 && !rig.pieces; i++) rig.step(kind === IMPACT ? 1 : 5, 20, null)
+    assert.ok(rig.pieces >= 2, String(rig.pieces))
+    for (let i = 0; i < 500; i++) rig.step(kind === IMPACT ? 1 : 5, 20, null)
+    const before = rig.points.slice(0, rig.count * 8)
+    for (let i = 0; i < 30; i++) rig.step(kind === IMPACT ? 1 : 5, 20, null)
+    const after = rig.points
+    for (let i = 0; i < rig.count; i++) {
+      assert.ok(after[i * 8 + 1] > FLOOR[kind] - 0.7, `a point is at ${after[i * 8 + 1]}`)
+      assert.ok(Math.hypot(...[0, 1, 2].map((k) => after[i * 8 + k] - before[i * 8 + k])) < 0.25, "a piece still moves")
+    }
+  })

@@ -1,6 +1,6 @@
 import type { Camera } from "./camera"
 import type { Device, Program, Target } from "./gl"
-import { HEAD, PALETTE, SCREEN } from "./glsl"
+import { HEAD, PALETTE, RANDOM, SCREEN } from "./glsl"
 import { multiply, normalize, type Vec3 } from "./math"
 
 const SIZE = 1024
@@ -8,9 +8,10 @@ const SIZE = 1024
 /** One broad key light with soft shadows, a coloured rim light and a dim room. Needs `PALETTE`. */
 export const LIGHT = `
 uniform highp sampler2DShadow uShadow;
+uniform highp sampler2D uBlockers;
 uniform mat4 uShadowMatrix;
 uniform vec3 uSun, uUpward, uRim;
-uniform float uReach, uQuality;
+uniform float uReach, uQuality, uRoom;
 const vec3 KEY = vec3(1.0, 0.94, 0.86);
 float dither() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
 float sunlight(vec3 p, vec3 n) {
@@ -18,21 +19,67 @@ float sunlight(vec3 p, vec3 n) {
   if (any(lessThan(q, vec3(0.01))) || any(greaterThan(q, vec3(0.99)))) return 1.0;
   float turn = dither() * 6.2831853;
   float sum = 0.0;
+  float wide = 0.0035;
+  if (uQuality > 0.05) {
+    float gap = 0.0, met = 0.0;
+    for (int i = 0; i < 6; i++) {
+      float r = sqrt((float(i) + 0.5) / 6.0) * 0.022;
+      float a = turn + float(i) * 2.39996323;
+      float z = textureLod(uBlockers, q.xy + vec2(cos(a), sin(a)) * r, 0.0).r;
+      if (z < q.z - 0.002) { gap += q.z - z; met += 1.0; }
+    }
+    if (met < 0.5) return 1.0;
+    wide = clamp(gap / met * 0.5, 0.0012, 0.022);
+  }
   float taps = floor(mix(3.0, 8.0, uQuality));
   for (int i = 0; i < 8; i++) {
     if (float(i) >= taps) break;
-    float r = sqrt((float(i) + 0.5) / taps) * 0.0075;
+    float r = sqrt((float(i) + 0.5) / taps) * wide;
     float a = turn + float(i) * 2.39996323;
     sum += texture(uShadow, vec3(q.xy + vec2(cos(a), sin(a)) * r, q.z - 0.0015));
   }
   return sum / taps;
 }
-vec3 studio(vec3 r) {
+float panel(vec3 r, vec3 towards, vec2 size, float soft) {
+  float ahead = dot(r, towards);
+  if (ahead <= 0.05) return 0.0;
+  vec3 side = normalize(cross(uUpward, towards));
+  vec2 q = abs(vec2(dot(r, side), dot(r, cross(towards, side))) / ahead);
+  vec2 edge = smoothstep(size + soft, max(size - soft, 0.0), q);
+  return edge.x * edge.y;
+}
+vec3 studio(vec3 r, float rough) {
   float up = dot(r, uUpward);
-  vec3 c = tint(0.6 + up * 0.25) * (0.05 + 0.34 * smoothstep(-0.2, 0.9, up));
-  c += tint(0.88) * 1.8 * smoothstep(0.78, 0.94, dot(r, uRim));
+  float soft = 0.05 + rough * 0.9;
+  if (uRoom > 1.5) {
+    vec3 c = mix(vec3(0.34, 0.35, 0.37), vec3(0.95, 0.98, 1.0), smoothstep(-0.25, 0.8, up));
+    c *= mix(0.3, 1.0, smoothstep(0.0, 0.12 + rough * 0.5, abs(up + 0.02)));
+    c += KEY * 1.6 * panel(r, uSun, vec2(0.7, 0.5), soft) / (1.0 + rough);
+    c *= 1.0 - 0.85 * panel(r, normalize(uRim + uUpward * 0.1), vec2(0.22, 1.4), soft);
+    vec3 dark = normalize(uUpward * 0.1 - uRim);
+    return c * (1.0 - 0.8 * panel(r, dark, vec2(0.16, 1.2), soft));
+  }
+  if (uRoom > 0.5) {
+    vec3 c = mix(vec3(0.05, 0.036, 0.026), vec3(0.03, 0.036, 0.05), smoothstep(-0.3, 0.6, up)) * (1.0 + smoothstep(0.2, -0.6, up));
+    float ahead = dot(r, uRim);
+    vec3 side = normalize(cross(uUpward, uRim));
+    vec2 q = vec2(dot(r, side), up) / max(ahead, 0.05);
+    vec2 bars = smoothstep(vec2(-rough), vec2(0.08 + rough * 1.2), 1.0 - abs(fract(q * vec2(3.0, 2.6)) - 0.5) * 2.0);
+    c += vec3(0.62, 0.8, 1.0) * 2.0 * panel(r, normalize(uRim + uUpward * 0.35), vec2(0.62, 0.42), soft) * mix(bars.x * bars.y, 0.8, smoothstep(0.2, 0.6, rough)) / (1.0 + rough);
+    c += vec3(1.0, 0.62, 0.3) * 3.4 * panel(r, uSun, vec2(0.3, 0.3), soft) / (1.0 + rough * 1.6);
+    vec3 lamp = normalize(uSun * 0.35 - uRim * 0.8 + uUpward * 0.3);
+    return c + vec3(1.0, 0.5, 0.2) * 1.4 * panel(r, lamp, vec2(0.06, 0.7), soft);
+  }
+  vec3 c = tint(0.6 + up * 0.25) * (0.04 + 0.26 * smoothstep(-0.1, 0.95, up));
+  c *= mix(0.35, 1.0, smoothstep(0.0, 0.16 + rough * 0.6, abs(up + 0.04)));
+  c += KEY * 0.05 * smoothstep(0.0, -0.7, up);
+  c += KEY * 2.1 * panel(r, uSun, vec2(0.5, 0.36), soft) / (1.0 + rough * 1.4);
+  c += mix(vec3(1.0), tint(0.88), 0.7) * 1.7 * panel(r, uRim, vec2(0.12, 0.9), soft) / (1.0 + rough * 1.4);
+  vec3 fill = normalize(uUpward * 0.25 - uRim);
+  c += vec3(0.75, 0.85, 1.0) * 0.5 * panel(r, fill, vec2(0.1, 0.7), soft);
   return c;
 }
+vec3 studio(vec3 r) { return studio(r, 0.35); }
 vec3 surface(vec3 base, float rough, vec3 p, vec3 n, vec3 v) {
   float nl = max(dot(n, uSun), 0.0);
   float lit = nl > 0.0 ? sunlight(p, n) : 0.0;
@@ -43,8 +90,8 @@ vec3 surface(vec3 base, float rough, vec3 p, vec3 n, vec3 v) {
   float spread = a * a / (3.14159265 * d * d);
   float mask = 0.5 / max(mix(2.0 * nl * nv, nl + nv, a), 0.05);
   vec3 mirror = base + (1.0 - base) * pow(1.0 - nv, 5.0) * (1.0 - rough);
-  vec3 c = mirror * studio(reflect(-v, n)) + KEY * mirror * min(spread * mask, 6.0) * nl * lit * 2.2;
-  return c + base * (0.03 + 0.09 * (0.5 + 0.5 * dot(n, uUpward)) + KEY * 0.62 * nl * lit);
+  vec3 c = mirror * studio(reflect(-v, n), rough) + KEY * mirror * min(spread * mask, 6.0) * nl * lit * 1.8;
+  return c + base * (0.03 + 0.09 * (0.5 + 0.5 * dot(n, uUpward)) + KEY * 0.5 * nl * lit);
 }`
 
 const FLOOR_VERTEX = `${HEAD}
@@ -57,19 +104,42 @@ void main() {
   gl_Position = uMatrix * vec4(vWorld, 1.0);
 }`
 
-const FLOOR_FRAGMENT = `${HEAD}${PALETTE}${LIGHT}
+const FLOOR_FRAGMENT = `${HEAD}${PALETTE}${LIGHT}${RANDOM}
 in vec3 vWorld;
 out vec4 color;
 uniform vec3 uEye;
+float cloud(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(vec3(i, 1.0)), hash(vec3(i + vec2(1.0, 0.0), 1.0)), f.x), mix(hash(vec3(i + vec2(0.0, 1.0), 1.0)), hash(vec3(i + 1.0, 1.0)), f.x), f.y);
+}
 void main() {
   vec3 v = normalize(uEye - vWorld);
   float far = length(vWorld.xz) / uReach;
   float lit = sunlight(vWorld, vec3(0.0, 1.0, 0.0));
-  float pool = exp(-far * far * 0.75);
   float edge = pow(1.0 - max(v.y, 0.0), 4.0);
+  if (uRoom > 1.5) {
+    vec3 c = vec3(0.42, 0.43, 0.45) * mix(0.42, 1.0, lit);
+    float cover = smoothstep(3.6, 0.9, far);
+    color = vec4(c, (0.93 - 0.12 * edge) * cover);
+    return;
+  }
+  float pool = exp(-far * far * 0.75);
   vec3 c = vec3(0.006, 0.007, 0.01) + (KEY * 0.075 + tint(0.62) * 0.02) * pool * lit;
-  c += studio(reflect(-v, vec3(0.0, 1.0, 0.0))) * (0.03 + 0.2 * edge);
-  color = vec4(c, (0.86 - 0.4 * edge) * smoothstep(3.4, 1.4, far));
+  float gloss = 1.0;
+  if (uRoom > 0.5) {
+    vec2 q = vWorld.xz / uReach;
+    float fine = 1.0 - smoothstep(0.002, 0.012, length(fwidth(q)));
+    float stain = cloud(q * 3.0) * 0.5 + cloud(q * 8.0 + 7.0) * 0.3 + cloud(q * 21.0) * 0.2;
+    float grit = mix(0.5, cloud(q * 170.0) * 0.6 + cloud(q * 80.0) * 0.4, fine);
+    vec2 cell = abs(fract(q / 1.7 + 0.31) - 0.5);
+    float gap = smoothstep(0.494, 0.499, max(cell.x, cell.y));
+    vec3 base = mix(vec3(0.07, 0.062, 0.055), vec3(0.17, 0.155, 0.14), stain) * (0.72 + 0.56 * grit) * (1.0 - 0.8 * gap);
+    c = base * (vec3(1.0, 0.76, 0.5) * (0.05 + 1.35 * pool * lit) + vec3(0.03, 0.045, 0.07));
+    gloss = smoothstep(0.42, 0.66, stain) * (1.0 - gap);
+  }
+  c += studio(reflect(-v, vec3(0.0, 1.0, 0.0)), uRoom > 0.5 ? 0.3 : 0.2) * (0.03 + 0.2 * edge) * gloss;
+  color = vec4(c, mix(0.98, 0.86 - 0.4 * edge, gloss) * smoothstep(3.4, 1.4, far));
 }`
 
 const AIR = `${HEAD}${PALETTE}${LIGHT}
@@ -124,7 +194,7 @@ void main() {
     if (beam > 0.0) glow += beam * texture(uShadow, vec3(q.xy, q.z - 0.0015));
   }
   glow *= max(stop - start, 0.0) / (uReach * 2.9) / marks;
-  color = vec4((KEY * 0.7 + tint(0.62) * 0.3) * glow * uRays, open);
+  color = vec4((uRoom > 0.5 ? vec3(1.0, 0.68, 0.4) : KEY * 0.7 + tint(0.62) * 0.3) * glow * uRays, open);
 }`
 
 const JOIN = `${HEAD}
@@ -137,9 +207,8 @@ void main() {
   float z = away(vUv);
   vec4 sum = textureLod(uAir, vUv, 0.0) * 0.05;
   float total = 0.05;
-  for (int i = 0; i < 8; i++) {
-    float a = float(i) * 0.78539816 + 0.39;
-    vec2 at = vUv + vec2(cos(a), sin(a)) * uStep * ((i & 1) == 0 ? 1.2 : 2.6);
+  for (int i = 0; i < 9; i++) {
+    vec2 at = vUv + (vec2(float(i % 3), float(i / 3)) - 1.0) * uStep;
     float w = exp(-abs(away(at) - z) / z * 60.0);
     sum += textureLod(uAir, at, 0.0) * w;
     total += w;
@@ -155,11 +224,14 @@ export type Look = { view: Float32Array; matrix: Float32Array; eye: Vec3; space:
 export class Light {
   used = false
   private quality = 1
+  /** 0 for the studio, 1 for the workshop, 2 for daylight. */
+  room = 0
   private floorProgram: Program
   private air: Program
   private join: Program
   private map: WebGLTexture
   private frame: WebGLFramebuffer
+  private plain: WebGLSampler
   private half?: Target
   private reach = 1
   private level = 0
@@ -178,6 +250,10 @@ export class Light {
     this.join = device.program(SCREEN, JOIN)
     this.map = device.texture(SIZE, SIZE, gl.DEPTH_COMPONENT24, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE)
+    this.plain = gl.createSampler()
+    gl.samplerParameteri(this.plain, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+    gl.samplerParameteri(this.plain, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+    gl.bindSampler(4, this.plain)
     this.frame = gl.createFramebuffer()
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.frame)
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.map, 0)
@@ -189,8 +265,8 @@ export class Light {
     return [this.floorProgram, this.air, this.join]
   }
 
-  start(camera: Camera, tint: Float32Array, output: Target, quality: number) {
-    Object.assign(this, { camera, tint, output, quality, used: false })
+  start(camera: Camera, tint: Float32Array, output: Target, quality: number, room: number) {
+    Object.assign(this, { camera, tint, output, quality, room, used: false })
   }
 
   resize(width: number, height: number) {
@@ -243,13 +319,13 @@ export class Light {
       view: multiply(camera.view, flipped),
       matrix: multiply(camera.matrix, flipped),
       eye: [eye[0], eye[1] * flip + drop, eye[2]],
-      space: { uShadowMatrix: multiply(this.matrix, multiply(flipped, home)), uSun: turned(this.sun), uRim: turned(this.rim), uUpward: turned([0, 1, 0]), uReach: reach, uQuality: this.quality },
-      world: { uShadowMatrix: this.matrix, uSun: this.sun, uRim: this.rim, uUpward: [0, 1, 0], uReach: reach, uQuality: this.quality },
+      space: { uShadowMatrix: multiply(this.matrix, multiply(flipped, home)), uSun: turned(this.sun), uRim: turned(this.rim), uUpward: turned([0, 1, 0]), uReach: reach, uQuality: this.quality, uRoom: this.room },
+      world: { uShadowMatrix: this.matrix, uSun: this.sun, uRim: this.rim, uUpward: [0, 1, 0], uReach: reach, uQuality: this.quality, uRoom: this.room },
     }
   }
 
   bind(program: Program) {
-    return program.texture("uShadow", 3, this.map)
+    return program.texture("uShadow", 3, this.map).texture("uBlockers", 4, this.map)
   }
 
   /** Draws the mirror image first, then the floor over it. */
@@ -278,7 +354,7 @@ export class Light {
     gl.viewport(0, 0, half.width, half.height)
     this.bind(this.air.use({
       ...this.look().space, uTint: this.tint, uPlanes: planes, uLens: [camera.tangent * camera.aspect, camera.tangent], uShift: camera.shift,
-      uStep: [1 / output.width, 1 / output.height], uFar: camera.distance, uRays: this.rays, uTall: 0.5 / camera.tangent,
+      uStep: [1 / output.width, 1 / output.height], uFar: camera.distance, uRays: this.rays * (this.room > 1 ? 0 : this.room > 0 ? 1.7 : 1), uTall: 0.5 / camera.tangent,
     })).texture("uDepth", 0, depth)
     device.fill()
     gl.bindFramebuffer(gl.FRAMEBUFFER, output.open)
