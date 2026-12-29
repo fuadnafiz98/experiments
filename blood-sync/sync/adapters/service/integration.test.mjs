@@ -4,9 +4,11 @@ import {once} from 'node:events'
 import {join} from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {fixture,credential} from './fixture.mjs'
+import {digest,gateway} from './gateway.mjs'
 import {Session,Replica} from './client.mjs'
 import {changes,unpack} from '../rooms.mjs'
 import {Viewer,Broadcast,Cadence,Predictor} from '../motion.mjs'
+import {WebSocket} from 'ws'
 import * as Y from 'yjs'
 
 async function setup(t,opts){
@@ -323,4 +325,66 @@ test('packed delivery keeps ordered frames and excludes late joiners',async t=>{
   assert.deepEqual(late,['3'])
   assert.equal(app.stats().notified,7)
   assert.equal(app.stats().noticeBytes,0)
+})
+test('a push window keeps order, bounds requests in flight and shares commits',async t=>{
+  async function burst({url,ca,actors},n){
+    const ws=new WebSocket(url+'/v1/chat',{ca,headers:{Authorization:'Bearer '+actors[0].token}})
+    t.after(()=>ws.terminate())
+    const {g}=JSON.parse((await once(ws,'message'))[0]),replies=[]
+    const done=new Promise(resolve=>ws.on('message',raw=>{
+      const m=JSON.parse(raw)
+      if(m.op==='ack'||m.op==='error')replies.push([m.id,m.seq??m.error])
+      if(replies.length===n)resolve()
+    }))
+    for(let i=1;i<=n;i++)ws.send(JSON.stringify({v:1,g,room:'chat',op:'push',id:'w'+i,data:Buffer.from(String(i)).toString('base64')}))
+    await done
+    return Object.fromEntries(replies)
+  }
+  assert.deepEqual(await burst(await setup(t),2),{w1:'1',w2:'busy'})
+  const served=await setup(t,{window:4,gather:true,packed:true}),{app,store}=served
+  assert.deepEqual(await burst(served,6),{w1:'1',w2:'2',w3:'3',w4:'4',w5:'busy',w6:'busy'})
+  const page=await store.pull(digest(JSON.stringify(['one','chat'])))
+  assert.deepEqual(page.deltas.map(String),['1','2','3','4'])
+  assert.equal(app.stats().queued,0)
+  assert.throws(()=>gateway({window:0,entries:[]}),/invalid push window/)
+})
+test('a short linger puts edits that arrive close together in one durable commit',async t=>{
+  const {url,ca,actors,app,store}=await setup(t,{window:8,gather:true,linger:40})
+  const ws=new WebSocket(url+'/v1/chat',{ca,headers:{Authorization:'Bearer '+actors[0].token}})
+  t.after(()=>ws.terminate())
+  const {g}=JSON.parse((await once(ws,'message'))[0]),acks=[]
+  const done=new Promise(resolve=>ws.on('message',raw=>{const m=JSON.parse(raw);if(m.op==='ack'&&acks.push(m.seq)===5)resolve()}))
+  for(let i=1;i<=5;i++){
+    ws.send(JSON.stringify({v:1,g,room:'chat',op:'push',id:'l'+i,data:Buffer.from(String(i)).toString('base64')}))
+    await sleep(3)
+  }
+  await done
+  assert.deepEqual(acks,['1','2','3','4','5'])
+  assert.equal(app.stats().sharedCommits,1)
+  assert.deepEqual((await store.pull(digest(JSON.stringify(['one','chat'])))).deltas.map(String),['1','2','3','4','5'])
+  assert.throws(()=>gateway({linger:5,entries:[]}),/invalid linger/)
+  assert.throws(()=>gateway({gather:true,linger:51,entries:[]}),/invalid linger/)
+})
+test('an edge connection has the same checks, order and revocation as a socket',async t=>{
+  const actors=[credential('alice'),credential('guest',['chat'],'one',false),credential('late')]
+  const f=await fixture(actors,{gather:true,window:4,relayed:()=>true});t.after(()=>f.close())
+  const open=(i,room='chat')=>{
+    const got=[],state={closed:0},link=f.app.attach(actors[i].entry.hash,room,{reply:text=>got.push(JSON.parse(text)),close:()=>state.closed++})
+    const ask=body=>f.app.receive(link,JSON.stringify({v:1,room,g:got[0].g,...body}))
+    const until=async n=>{for(let k=0;k<300&&got.length<n;k++)await sleep(10);assert.equal(got.length,n)}
+    return {link,got,state,ask,until}
+  }
+  assert.equal(f.app.attach('nobody','chat',{}),null);assert.equal(f.app.attach(actors[0].entry.hash,'secret',{}),null)
+  const a=open(0),r=open(1);assert.equal(a.got[0].op,'hello')
+  const data=Buffer.from('hi').toString('base64')
+  a.ask({op:'push',id:'1',data});a.ask({op:'push',id:'2',data});await a.until(3)
+  assert.deepEqual(a.got.slice(1).map(m=>[m.op,m.id,m.seq]),[['ack','1','1'],['ack','2','2']])
+  a.ask({op:'push',id:'1',data});await a.until(4);assert.equal(a.got[3].replayed,true)
+  r.ask({op:'push',id:'1',data});await r.until(2);assert.equal(r.got[1].error,'forbidden')
+  r.ask({op:'pull',id:'p',after:'0'});await r.until(3);assert.equal(r.got[2].next,'2');assert.equal(r.got[2].deltas.length,2)
+  const bad=open(0);f.app.receive(bad.link,'{');assert.equal(bad.state.closed,1)
+  const live=open(0);live.ask({op:'live',data});assert.equal(live.state.closed,1)
+  const gone=open(2);gone.link.detach();gone.ask({op:'push',id:'9',data});await sleep(30);assert.equal(gone.got.length,1)
+  f.app.reload(actors.slice(1).map(x=>x.entry));assert.equal(a.state.closed,1);assert.equal(r.state.closed,0)
+  assert.equal(f.app.stats().connections,1)
 })

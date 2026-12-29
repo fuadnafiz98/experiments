@@ -24,14 +24,24 @@ export function binary(s,max=65536){
   if(!b.length||b.length>max||b.toString('base64')!==s)throw Error('encoding')
   return b
 }
-export function gateway({combine=false,packed=false,store,key,cert,entries,metricsToken,trace=()=>{},limit=16*1024*1024,capacity=12000,scheduler,catchupBytes=4096,writable=()=>true,telemetry=()=>({})}){
+class Link{
+  constructor(reply,close,links){this.reply=reply;this.shut=close;this.links=links;this.readyState=WebSocket.OPEN;this.session=null}
+  get bufferedAmount(){return 0}
+  send(text,options,done){if(this.readyState===WebSocket.OPEN)this.reply(text);done?.()}
+  detach(){this.readyState=WebSocket.CLOSED;this.links.delete(this.session)}
+  terminate(){if(this.readyState===WebSocket.OPEN){this.detach();this.shut()}}
+  close(){this.terminate()}
+}
+export function gateway({combine=false,packed=false,gather=false,linger=0,window=1,relayed=()=>false,store,key,cert,entries,metricsToken,trace=()=>{},limit=16*1024*1024,capacity=12000,scheduler,catchupBytes=4096,writable=()=>true,telemetry=()=>({})}){
   if(!Number.isInteger(catchupBytes)||catchupBytes<4096||catchupBytes>16384)throw Error('invalid catch-up page size')
+  if(!Number.isInteger(window)||window<1||window>32)throw Error('invalid push window')
+  if(!Number.isFinite(linger)||linger<0||linger>50||(linger&&!gather))throw Error('invalid linger')
   const defer=scheduler?.defer??setImmediate
   const wall=scheduler?.now??Date.now
   const every=scheduler?.every??setInterval
   const cancel=scheduler?.cancel??clearInterval
   let acl=policy(entries),draining=false,queued=0,output=0,waiting=0
-  const topics=new Map(),groups=new Map(),active=new Set()
+  const flying=new Set(),topics=new Map(),groups=new Map(),active=new Set(),links=new Set()
   const tenants=new Map(),buckets=Array.from({length:150},()=>new Set())
   let slot=0,noticeBytes=0,noticePeers=0
   const pendingFrames=new Map(),notices=[],reads=new Map()
@@ -45,7 +55,7 @@ export function gateway({combine=false,packed=false,store,key,cert,entries,metri
     for(const job of active)oldest=Math.max(oldest,performance.now()-job.start)
     let oldestPageMs=0
     for(const ws of wss.clients)if(ws.session?.page)oldestPageMs=Math.max(oldestPageMs,wall()-ws.session.pageAt)
-    return {...telemetry(),...gate.stats(),noticeBytes,noticePeers,heartbeatPeers:buckets.reduce((n,b)=>n+b.size,0),oldestPageMs,...counters,connections:wss.clients.size,queued,output,waiting,oldestMs:Math.round(oldest),
+    return {...telemetry(),...gate.stats(),noticeBytes,noticePeers,heartbeatPeers:buckets.reduce((n,b)=>n+b.size,0),oldestPageMs,...counters,connections:wss.clients.size+links.size,queued,output,waiting,oldestMs:Math.round(oldest),
       rss:process.memoryUsage().rss,commitMs:bounds.map((n,i)=>[String(n),times[i]])}
   }
   function auth(req){
@@ -157,7 +167,7 @@ export function gateway({combine=false,packed=false,store,key,cert,entries,metri
     const tenant=j.s.actor.tenant,remaining=tenants.get(tenant)-j.cost
     if(remaining)tenants.set(tenant,remaining)
     else tenants.delete(tenant)
-    queued-=j.cost;waiting--;j.s.busy=false;active.delete(j)
+    queued-=j.cost;waiting--;j.s.busy--;active.delete(j)
   }
   async function commit(jobs,depth=0){
     const batch=[]
@@ -206,7 +216,21 @@ export function gateway({combine=false,packed=false,store,key,cert,entries,metri
         else fresh.set(topic,{s:j.s,frame:{op:'event',after:String(ack.seq-1n),next:String(ack.seq),data:j.data.toString('base64')}})
       }
     }
-    for(const {s,frame} of fresh.values())fanout(s,frame)
+    for(const {s,frame} of fresh.values())if(!relayed(s.topic))fanout(s,frame)
+  }
+  async function flush(bucket){
+    const group=groups.get(bucket)
+    groups.delete(bucket)
+    if(gather)flying.add(bucket)
+    try{
+      for(let i=0;i<group.length;){
+        let bytes=0,first=i
+        while(i<group.length&&i-first<64&&bytes+group[i].data.length<=1048576)bytes+=group[i++].data.length
+        await commit(group.slice(first,i))
+      }
+    }finally{
+      if(gather){flying.delete(bucket);if(groups.has(bucket))defer(()=>flush(bucket))}
+    }
   }
   function enqueue(s,id,data){
     counters.offered++
@@ -216,20 +240,16 @@ export function gateway({combine=false,packed=false,store,key,cert,entries,metri
     if(noticeBytes>3145728||noticePeers>49152||queued+cost>limit||waiting>=12000||usage>4*1024*1024)return reject(s,id,'overload')
     tenants.set(s.actor.tenant,usage)
     const job={s,id,data,cost,key:scoped(s.actor.user,s.actor.device,id),trace:randomUUID(),start:performance.now()}
-    queued+=cost;waiting++;s.busy=true;active.add(job);counters.admitted++
+    queued+=cost;waiting++;s.busy++;active.add(job);counters.admitted++
     trace({trace:job.trace,stage:'admitted'})
     const bucket=store.appendRooms?s.route:s.topic
     let group=groups.get(bucket)
     if(!group){
       group=[];groups.set(bucket,group)
-      defer(async()=>{
-        groups.delete(bucket)
-        for(let i=0;i<group.length;){
-          let bytes=0,first=i
-          while(i<group.length&&i-first<64&&bytes+group[i].data.length<=1048576)bytes+=group[i++].data.length
-          await commit(group.slice(first,i))
-        }
-      })
+      if(!flying.has(bucket)){
+        if(linger){flying.add(bucket);setTimeout(()=>flush(bucket),linger)}
+        else defer(()=>flush(bucket))
+      }
     }
     group.push(job)
   }
@@ -249,7 +269,7 @@ export function gateway({combine=false,packed=false,store,key,cert,entries,metri
       fanout(s,{op:'live',source:s.source,data:data.toString('base64')},true);return
     }
     if(!valid(m.id))throw Error('id')
-    if(s.busy||s.page)return reject(s,m.id,'busy')
+    if(s.page||s.busy>=(m.op==='push'?window:1))return reject(s,m.id,'busy')
     if(m.op==='push'){
       if(!s.actor.write)return reject(s,m.id,'forbidden')
       enqueue(s,m.id,binary(m.data));return
@@ -266,7 +286,7 @@ export function gateway({combine=false,packed=false,store,key,cert,entries,metri
       reads.set(key,group)
       defer(()=>flushRead(key,group,s.topic,m.after))
     }else counters.sharedPulls++
-    s.busy=true
+    s.busy=window
     queued+=cost
     group.cost+=cost
     group.peers.push({s,id:m.id})
@@ -302,7 +322,7 @@ export function gateway({combine=false,packed=false,store,key,cert,entries,metri
         try{send(s,{...frame,id})}catch{s.ws.terminate()}
       }
     }finally{
-      for(const {s} of group.peers)s.busy=false
+      for(const {s} of group.peers)s.busy=0
       queued-=group.cost
     }
   }
@@ -331,7 +351,7 @@ export function gateway({combine=false,packed=false,store,key,cert,entries,metri
     const topic=scoped(actor.tenant,room),route=store.route(topic),g=store.generations[route]
     if(store.available?.(route)===false){socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');return}
     wss.handleUpgrade(req,socket,head,ws=>{
-      const s={ws,stream:socket,hash,actor,room,topic,route,g,ordinal:counters.opened+1,alive:true,tokens:60,last:wall(),source:randomUUID()}
+      const s={ws,stream:socket,hash,actor,room,topic,route,g,ordinal:counters.opened+1,alive:true,busy:0,tokens:60,last:wall(),source:randomUUID()}
       ws.session=s
       const bucket=buckets[s.ordinal%buckets.length]
       bucket.add(ws)
@@ -344,18 +364,39 @@ export function gateway({combine=false,packed=false,store,key,cert,entries,metri
       send(s,{op:'hello',tenant:actor.tenant,user:actor.user,device:actor.device})
     })
   })
+  function stale(s){return !authorized(s)||(s.page&&wall()-s.pageAt>30000)}
+  function attach(hash,room,{reply,close}){
+    const actor=acl.get(hash)
+    if(draining||links.size>=capacity||!actor||actor.expires<=wall()||!actor.rooms.has(room))return null
+    const topic=scoped(actor.tenant,room),route=store.route(topic)
+    if(!relayed(topic))throw Error('the edge does not deliver this topic')
+    const ws=new Link(reply,close,links)
+    const s={ws,stream:null,hash,actor,room,topic,route,g:store.generations[route],alive:true,busy:0,tokens:60,last:wall(),source:''}
+    ws.session=s;links.add(s);counters.opened++
+    send(s,{op:'hello',tenant:actor.tenant,user:actor.user,device:actor.device})
+    return ws
+  }
+  function receive(link,text){
+    if(link.readyState!==WebSocket.OPEN)return
+    try{
+      const m=JSON.parse(text)
+      if(m?.op==='live')throw Error('live messages go to the edge')
+      handle(link.session,m).catch(()=>link.terminate())
+    }catch{link.terminate()}
+  }
   const beat=every(()=>{
+    if(!slot)for(const s of links)if(stale(s))s.ws.terminate()
     // Distribute keepalives so one tick does not schedule 10,000 TLS writes.
     const bucket=buckets[slot]
     slot=(slot+1)%buckets.length
     for(const ws of bucket){
       const s=ws.session
-      if(!authorized(s)||!s.alive||(s.page&&wall()-s.pageAt>30000)){ws.terminate();continue}
+      if(stale(s)||!s.alive){ws.terminate();continue}
       s.alive=false;ws.ping()
     }
   },100)
   return {
-    server:listener,stats,
+    server:listener,stats,attach,receive,
     async listen(port=0,host='127.0.0.1'){listener.listen(port,host);await once(listener,'listening');return listener.address().port},
     reload(entries){
       const next=policy(entries)
@@ -366,6 +407,7 @@ export function gateway({combine=false,packed=false,store,key,cert,entries,metri
       }
       acl=next
       for(const ws of wss.clients)if(!authorized(ws.session)){counters.revoked++;ws.terminate()}
+      for(const s of links)if(!authorized(s)){counters.revoked++;s.ws.terminate()}
     },
     async stop(){
       draining=true;cancel(beat)
@@ -373,6 +415,7 @@ export function gateway({combine=false,packed=false,store,key,cert,entries,metri
       const until=Date.now()+5000
       while((queued||output||noticeBytes)&&Date.now()<until)await new Promise(r=>setTimeout(r,10))
       for(const ws of wss.clients)ws.terminate()
+      for(const s of links)s.ws.terminate()
       gate.destroy();wss.close()
     }
   }

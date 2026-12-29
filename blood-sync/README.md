@@ -4,6 +4,10 @@ An experimental durable room log, offline browser SDK and load lab. Read the [ag
 
 ![Pixelroom Studio](studio.png)
 
+The [fan-out edge](sync/adapters/lab/edge/INSTANCE.md) serves 10,000 connections under 100 ms p95 on one core over loopback, and at about 100 ms or less with a simulated 20 ms internet round trip. The [live wall](live-wall/README.md) shows it with hundreds of interactive screens.
+
+![Live wall with 512 interactive screens above server CPU, memory and throughput](live-wall/wall.png)
+
 ## Start locally
 
 Use Linux x86-64, Node 24, npm and OpenSSL. The checked-in native Blood worker uses glibc. Verify it before use. From the repository root run
