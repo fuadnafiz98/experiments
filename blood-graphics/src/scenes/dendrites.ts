@@ -1,0 +1,194 @@
+import type { Device, Program } from "../engine/gl"
+import { HEAD, PALETTE } from "../engine/glsl"
+import type { Block, Kernel } from "../engine/kernel"
+import type { Frame, Scene } from "./scene"
+
+const WIDTH = 480
+const HEIGHT = 288
+const SPAN = 1.6
+
+const RELIEF = `
+uniform sampler2D uField;
+uniform float uClock;
+float relief(vec4 f) {
+  float age = clamp((uClock - f.z) * 0.45, 0.0, 1.0);
+  float trunk = 0.45 + 0.55 * exp(-f.z * 0.9);
+  float solid = smoothstep(0.02, 0.98, f.x);
+  return solid * trunk * (0.55 + 0.45 * age) * 0.075;
+}`
+
+const VERTEX = `${HEAD}${RELIEF}
+uniform mat4 uMatrix;
+out vec2 vPlace;
+out vec3 vWorld;
+void main() {
+  vec2 grid = vec2(float(gl_VertexID >> 1), float(gl_InstanceID + (gl_VertexID & 1)));
+  vPlace = (grid + 0.5) / vec2(${WIDTH}.0, ${HEIGHT}.0);
+  float h = relief(textureLod(uField, vPlace, 0.0));
+  vWorld = vec3((vPlace.x - 0.5) * 2.0 * ${SPAN}, h, (vPlace.y - 0.5) * 2.0 * ${SPAN} * ${HEIGHT}.0 / ${WIDTH}.0);
+  gl_Position = uMatrix * vec4(vWorld, 1.0);
+}`
+
+const FRAGMENT = `${HEAD}${PALETTE}${RELIEF}
+in vec2 vPlace;
+in vec3 vWorld;
+out vec4 color;
+uniform sampler2D uNoise;
+uniform vec3 uEye;
+uniform float uTime, uMode;
+vec3 heat(float t) {
+  t = clamp(t, 0.0, 1.0);
+  vec3 c = mix(vec3(0.02, 0.0, 0.16), vec3(0.45, 0.0, 0.75), smoothstep(0.0, 0.25, t));
+  c = mix(c, vec3(1.3, 0.05, 0.25), smoothstep(0.2, 0.5, t));
+  c = mix(c, vec3(1.5, 0.42, 0.02), smoothstep(0.45, 0.75, t));
+  return mix(c, vec3(1.7, 1.25, 0.12), smoothstep(0.72, 1.0, t));
+}
+vec3 room(vec3 d) {
+  float band = 0.5 + 0.5 * sin(d.x * 3.4 + d.z * 2.1);
+  vec3 c = tint(0.1 + d.y * 0.45 + band * 0.3) * (0.25 + 0.75 * band);
+  c += vec3(1.5) * smoothstep(0.9, 0.99, dot(d, normalize(vec3(-0.45, 0.8, -0.35))));
+  c += tint(0.7) * 2.2 * smoothstep(0.86, 0.98, dot(d, normalize(vec3(0.7, 0.55, 0.2))));
+  return c;
+}
+void main() {
+  vec4 f = texture(uField, vPlace);
+  vec2 texel = 1.0 / vec2(${WIDTH}.0, ${HEIGHT}.0);
+  float cell = 2.0 * ${SPAN} / ${WIDTH}.0;
+  float hx = relief(texture(uField, vPlace + vec2(texel.x, 0.0))) - relief(texture(uField, vPlace - vec2(texel.x, 0.0)));
+  float hz = relief(texture(uField, vPlace + vec2(0.0, texel.y))) - relief(texture(uField, vPlace - vec2(0.0, texel.y)));
+  vec2 drift = vec2(uTime * 0.006, -uTime * 0.004);
+  float n1 = texture(uNoise, vPlace * vec2(1.7, 1.0) * 1.3 + drift).r;
+  float n2 = texture(uNoise, vPlace * vec2(1.7, 1.0) * 1.3 - drift * 1.7 + vec2(n1 * 0.12, 0.3)).g;
+  float solid = smoothstep(0.25, 0.75, f.x);
+  float front = 4.0 * f.x * (1.0 - f.x);
+  vec2 at = vPlace * vec2(1.7, 1.0) * 0.8 + drift * 1.5;
+  float sx = texture(uNoise, at + vec2(0.02, 0.0)).r - texture(uNoise, at - vec2(0.02, 0.0)).r;
+  float sy = texture(uNoise, at + vec2(0.0, 0.02)).r - texture(uNoise, at - vec2(0.0, 0.02)).r;
+  vec2 wave = vec2(sx, sy) * 0.9 * (1.0 - solid);
+  vec3 n = normalize(vec3(-hx / (2.0 * cell) - wave.x, 1.0, -hz / (2.0 * cell) - wave.y));
+  vec3 v = normalize(uEye - vWorld);
+  vec3 r = reflect(-v, n);
+  float facing = max(dot(n, v), 0.0);
+  float fresnel = 0.35 + 0.65 * pow(1.0 - facing, 4.0);
+  vec3 c;
+  if (uMode < 0.5) {
+    float film = f.w * 1.9 + (1.0 - facing) * 0.75 + f.z * 0.22;
+    vec3 metal = tint(film);
+    vec3 crystal = metal * room(r) * (0.55 + fresnel) * 1.15 + metal * 0.1;
+    float vein = pow(1.0 - abs(n1 * 2.0 - 1.0), 5.0);
+    vec3 molten = tint(0.72 + n2 * 0.16 + vPlace.x * 0.22 + uTime * 0.01) * (0.05 + 0.24 * vein + 0.45 * f.y * f.y);
+    molten += room(r) * 0.03;
+    c = mix(molten, crystal, solid) + tint(f.w * 1.9 + 0.5) * front * (0.3 + 2.2 * f.y * f.y);
+  } else if (uMode < 1.5) {
+    float level = abs(fract(f.y * 14.0) - 0.5) * 2.0;
+    float shade = mix(1.0, pow(n.y, 3.0) * 0.8, solid);
+    c = heat(f.y * 0.86) * shade * (0.6 + 0.6 * smoothstep(0.75, 1.0, level) * (1.0 - solid)) + tint(f.w * 1.9) * front * 0.5;
+  } else {
+    float ring = 0.5 + 0.5 * cos(f.z * 42.0 - uTime * 2.0);
+    float slope = 1.0 - n.y;
+    c = tint(f.w * 1.6 + f.z * 0.35) * (front * 2.6 + pow(slope, 0.7) * 1.3 + solid * 0.16 * pow(ring, 6.0) * 5.0);
+    c += tint(0.3 + n2) * 0.015 * (1.0 - solid);
+  }
+  vec2 edge = smoothstep(vec2(0.012, 0.02), vec2(0.06, 0.1), min(vPlace, 1.0 - vPlace));
+  color = vec4(min(c, vec3(4.0)) * edge.x * edge.y, 1.0);
+}`
+
+export class Dendrites implements Scene {
+  orbit = { yaw: 0, pitch: 0.98, distance: 2.45, nearest: 0.9, farthest: 4.5, low: 0.3, high: 1.5, drift: 0.025, fov: 0.72 }
+  bloom = 0.32
+  settle = 300
+  programs: Program[]
+  private surface: Program
+  private state!: Block
+  private image!: Block
+  private texture!: WebGLTexture
+  private tick = 0
+  private solid = 0
+  private crystals = 0
+  private cost = 0.8
+  private waiting = 0
+  private leaving = false
+
+  constructor(private device: Device, private kernel: Kernel) {
+    this.surface = device.program(VERTEX, FRAGMENT)
+    this.programs = [this.surface]
+  }
+
+  enter() {
+    const { kernel, device } = this
+    if (this.state) return
+    this.state = kernel.reserve(WIDTH * HEIGHT * 8)
+    this.image = kernel.reserve(WIDTH * HEIGHT * 4)
+    this.texture = device.texture(WIDTH, HEIGHT, device.gl.RGBA16F, device.gl.LINEAR)
+  }
+
+  private restart(count: number) {
+    const { kernel } = this
+    this.tick = 0
+    this.waiting = 0
+    this.crystals = count
+    this.leaving = false
+    kernel.call("dendrites_clear", this.state, 1)
+    const turn = Math.random()
+    for (let i = 0; i < count; i++) {
+      const u = (turn + 0.5 + i * 0.7548776662) % 1
+      const v = (turn * 0.7 + 0.5 + i * 0.5698402909) % 1
+      kernel.call("dendrites_seed", this.state, 40 + u * (WIDTH - 80), 34 + v * (HEIGHT - 68), 3, Math.random() * 6.28)
+    }
+  }
+
+  act(key: string, frame: Frame) {
+    if (key === "restart") this.leave(frame)
+  }
+
+  private leave(frame: Frame) {
+    if (this.leaving) return
+    this.leaving = true
+    frame.fadeThen(() => this.restart(frame.settings.crystals))
+  }
+
+  click(frame: Frame) {
+    const { camera, pointer } = frame
+    const ray = camera.ray(pointer.x, pointer.y)
+    if (ray[1] > -0.01) return
+    const t = -camera.eye[1] / ray[1]
+    const x = ((camera.eye[0] + ray[0] * t) / (2 * SPAN) + 0.5) * WIDTH
+    const y = ((camera.eye[2] + ray[2] * t) / ((2 * SPAN * HEIGHT) / WIDTH) + 0.5) * HEIGHT
+    if (x < 8 || y < 8 || x > WIDTH - 8 || y > HEIGHT - 8) return
+    this.kernel.call("dendrites_seed", this.state, x, y, 3, Math.random() * 6.28)
+  }
+
+  update(frame: Frame) {
+    const { settings, dt } = frame
+    const { kernel, device } = this
+    if (!this.crystals) this.restart(settings.crystals)
+    if (this.crystals !== settings.crystals) this.leave(frame)
+    if (dt > 0) {
+      const steps = Math.max(1, Math.min(Math.round(settings.speed * dt * 60), Math.floor(8 / this.cost)))
+      const start = performance.now()
+      const folds = settings.metal ? 6 : 4
+      for (let i = 0; i < steps; i++)
+        kernel.call("dendrites_step", this.state, folds, (settings.cooling / 100) * 1.2, 0.1, this.tick++)
+      this.cost += ((performance.now() - start) / steps - this.cost) * 0.1
+      if (this.solid > 0.82 || this.tick > 9000) this.waiting += dt
+      if (this.waiting > 5) this.leave(frame)
+    }
+    this.solid = kernel.call("dendrites_image", this.state, this.image)
+    device.upload(this.texture, WIDTH, HEIGHT, device.gl.RGBA, device.gl.FLOAT, kernel.floats(this.image))
+  }
+
+  draw(frame: Frame) {
+    const { device } = this
+    const { gl } = device
+    const { camera } = frame
+    frame.backdrop(0.35)
+    gl.enable(gl.DEPTH_TEST)
+    this.surface.use({
+      uMatrix: camera.matrix, uEye: camera.eye, uTint: frame.tint, uTime: frame.time,
+      uClock: this.tick * 0.001, uMode: frame.settings.view,
+    })
+    this.surface.texture("uField", 0, this.texture).texture("uNoise", 1, frame.noise)
+    device.bare()
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, WIDTH * 2, HEIGHT - 1)
+  }
+}

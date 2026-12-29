@@ -1,0 +1,283 @@
+import { Atoms } from "../scenes/atoms"
+import { SCENES } from "../scenes/catalog"
+import { Dendrites } from "../scenes/dendrites"
+import { Flow } from "../scenes/flow"
+import { Gyroid } from "../scenes/gyroid"
+import { Hole } from "../scenes/hole"
+import { Liquid } from "../scenes/liquid"
+import { Orbitals } from "../scenes/orbitals"
+import type { Frame, Scene, SceneClass } from "../scenes/scene"
+import { Camera } from "./camera"
+import { Device, type Program, type Target } from "./gl"
+import { BACKDROP, SCREEN } from "./glsl"
+import type { Kernel } from "./kernel"
+import { clamp } from "./math"
+import type { Command, Mark, Report } from "./messages"
+import { Pace } from "./pace"
+import { Post } from "./post"
+
+const CLASSES: Record<string, SceneClass> = {
+  atoms: Atoms, dendrites: Dendrites, gyroid: Gyroid, orbitals: Orbitals, flow: Flow, liquid: Liquid, hole: Hole,
+}
+
+const TINTS = [
+  [[0.5, 0.45, 0.55], [0.5, 0.5, 0.45], [1, 1, 1], [0.0, 0.36, 0.68]],
+  [[0.55, 0.3, 0.7], [0.5, 0.45, 0.35], [1, 1, 1], [0.0, 0.52, 0.12]],
+  [[0.65, 0.35, 0.22], [0.42, 0.38, 0.3], [1, 1, 1], [0.0, 0.12, 0.42]],
+  [[0.32, 0.55, 0.55], [0.4, 0.45, 0.45], [1, 1, 1], [0.62, 0.05, 0.36]],
+  [[0.55, 0.6, 0.35], [0.5, 0.42, 0.5], [1, 1, 1], [0.25, 0.0, 0.6]],
+].map((rows) => new Float32Array(rows.flatMap((row) => [...row, 0])))
+
+const MOST_PIXELS = 2560 * 1600
+
+export class Engine {
+  private device: Device
+  private post: Post
+  private backdrop: Program
+  private noise: WebGLTexture
+  private camera = new Camera()
+  private scenes = new Map<string, Scene>()
+  private values: Record<string, Record<string, number>> = {}
+  private current = ""
+  private wanted = ""
+  private pending: (() => void) | null = null
+  private fade = 0
+  private output!: Target
+  private depth!: WebGLRenderbuffer
+  private tint = TINTS[0].slice()
+  private palette = 0
+  private pointer = { x: 0, y: 0, active: false }
+  private size = { width: 1, height: 1, ratio: 1 }
+  private playing = true
+  private inset = 0
+  private visible = true
+  private time = 0
+  private last = 0
+  private stale = true
+  private reported = 0
+  private started = false
+  private queue: string[] = []
+  private pace = new Pace()
+  private labels: Mark[] = []
+  private labelled = false
+  private settled = new Set<Scene>()
+
+  constructor(private canvas: OffscreenCanvas | HTMLCanvasElement, private kernel: Kernel, private send: (report: Report) => void) {
+    const gl = canvas.getContext("webgl2", {
+      alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "high-performance", desynchronized: false,
+    }) as WebGL2RenderingContext | null
+    if (!gl) throw new Error("WebGL 2 is unavailable")
+    this.device = new Device(gl)
+    this.post = new Post(this.device)
+    this.backdrop = this.device.program(SCREEN, BACKDROP)
+    for (const scene of SCENES) {
+      this.values[scene.id] = {}
+      for (const setting of scene.settings) if (setting.kind !== "action") this.values[scene.id][setting.key] = setting.value
+    }
+    const block = kernel.reserve(256 * 256 * 4, 1)
+    kernel.call("noise", block, 256)
+    this.noise = this.device.texture(256, 256, gl.RGBA8, gl.LINEAR, gl.REPEAT)
+    this.device.upload(this.noise, 256, 256, gl.RGBA, gl.UNSIGNED_BYTE, kernel.bytes(block))
+    canvas.addEventListener("webglcontextlost", (event) => {
+      event.preventDefault()
+      this.send({ type: "failed", message: "The graphics device was reset. Reload the page to continue." })
+    })
+  }
+
+  handle(command: Command) {
+    switch (command.type) {
+      case "resize":
+        this.size = command
+        this.stale = true
+        break
+      case "scene":
+        this.wanted = command.scene
+        this.make(command.scene)
+        break
+      case "set":
+        this.values[command.scene][command.key] = command.value
+        break
+      case "palette":
+        this.palette = command.value
+        break
+      case "act":
+        this.scenes.get(this.current)?.act?.(command.key, this.frame(0))
+        break
+      case "drag":
+        this.camera.drag(command.x, command.y)
+        break
+      case "hold":
+        this.camera.hold(command.held)
+        break
+      case "zoom":
+        this.camera.scale(command.amount)
+        break
+      case "point":
+        this.pointer = { x: command.x, y: command.y, active: command.active }
+        break
+      case "click":
+        this.scenes.get(this.current)?.click?.(this.frame(0))
+        break
+      case "inset":
+        this.inset = command.pixels
+        break
+      case "play":
+        this.playing = command.playing
+        break
+      case "visible":
+        this.visible = command.visible
+        this.last = 0
+        this.pace.skip()
+        if (this.visible && this.started) this.request()
+        break
+    }
+  }
+
+  start(scene: string) {
+    this.wanted = scene
+    this.make(scene)
+    this.queue = SCENES.map((item) => item.id).filter((id) => id !== scene)
+    this.started = true
+    this.request()
+  }
+
+  private make(id: string) {
+    let scene = this.scenes.get(id)
+    if (!scene) {
+      scene = new CLASSES[id](this.device, this.kernel)
+      this.scenes.set(id, scene)
+    }
+    return scene
+  }
+
+  private scheduled = false
+  private request() {
+    if (this.scheduled) return
+    this.scheduled = true
+    requestAnimationFrame((now) => {
+      this.scheduled = false
+      if (!this.visible) return
+      try {
+        this.tick(now)
+        this.request()
+      } catch (error) {
+        this.send({ type: "failed", message: String(error) })
+      }
+    })
+  }
+
+  private fit() {
+    const { width, height, ratio } = this.size
+    const limit = Math.sqrt(Math.min(1, MOST_PIXELS / (width * height * ratio * ratio)))
+    const scale = ratio * limit * this.pace.scale
+    const w = Math.max(2, Math.round(width * scale))
+    const h = Math.max(2, Math.round(height * scale))
+    this.stale = false
+    if (this.output?.width === w && this.output.height === h) return
+    const { gl } = this.device
+    this.canvas.width = w
+    this.canvas.height = h
+    this.output?.dispose()
+    gl.deleteRenderbuffer(this.depth ?? null)
+    this.depth = this.device.depth(w, h)
+    this.output = this.device.target(w, h, true, this.depth)
+    this.post.resize(w, h)
+  }
+
+  private frame(dt: number): Frame {
+    const { camera, device } = this
+    return {
+      time: this.time, dt, width: this.output.width, height: this.output.height,
+      ratio: this.output.width / this.size.width,
+      camera, pointer: this.pointer, tint: this.tint, noise: this.noise, output: this.output, depth: this.depth,
+      settings: this.values[this.current],
+      backdrop: (glow) => {
+        device.gl.disable(device.gl.DEPTH_TEST)
+        this.backdrop.use({
+          uRight: camera.right, uUp: camera.up, uBack: camera.back,
+          uLens: [camera.tangent * camera.aspect, camera.tangent], uTint: this.tint, uTime: this.time, uGlow: glow, uShift: camera.shift,
+        }).texture("uNoise", 0, this.noise)
+        device.fill()
+      },
+      fadeThen: (action) => (this.pending = action),
+      label: (text, at) => {
+        const m = camera.matrix
+        const w = m[3] * at[0] + m[7] * at[1] + m[11] * at[2] + m[15]
+        if (w <= 0) return
+        this.labels.push({
+          text,
+          x: 0.5 + (0.5 * (m[0] * at[0] + m[4] * at[1] + m[8] * at[2] + m[12])) / w,
+          y: 0.5 - (0.5 * (m[1] * at[0] + m[5] * at[1] + m[9] * at[2] + m[13])) / w,
+        })
+      },
+      report: (key, value) => {
+        this.values[this.current][key] = value
+        this.send({ type: "changed", scene: this.current, key, value })
+      },
+    }
+  }
+
+  private swap() {
+    const next = this.make(this.wanted)
+    if (![...next.programs, ...this.post.programs, this.backdrop].every((program) => program.ready)) return
+    this.current = this.wanted
+    next.enter()
+    this.camera.reset(next.orbit)
+    if (!this.playing && !this.settled.has(next)) {
+      this.camera.update(1, this.output.width / this.output.height, false)
+      const frame = this.frame(1 / 60)
+      for (let i = 0; i < (next.settle ?? 0); i++) next.update(frame)
+    }
+    this.settled.add(next)
+    this.pace.fresh()
+  }
+
+  private tick(now: number) {
+    const gap = this.last ? (now - this.last) / 1000 : 1 / 60
+    this.last = now
+    const step = Math.min(gap, 1 / 30)
+    if (this.pace.add(gap * 1000)) this.stale = true
+    if (this.stale) this.fit()
+    if (this.wanted !== this.current || this.pending) {
+      this.fade = this.current ? Math.max(0, this.fade - step * 5) : 0
+      if (this.fade === 0) {
+        if (this.wanted !== this.current) {
+          this.pending = null
+          this.swap()
+        } else {
+          this.pending?.()
+          this.pending = null
+        }
+      }
+    } else this.fade = Math.min(1, this.fade + step * 2.2)
+    if (!this.current) return
+    const goal = TINTS[this.palette]
+    for (let i = 0; i < 16; i++) this.tint[i] += (goal[i] - this.tint[i]) * Math.min(1, step * 5)
+    const dt = this.playing ? step : 0
+    this.time += dt
+    this.camera.inset = this.inset / this.size.width
+    this.camera.update(step, this.output.width / this.output.height, this.playing)
+    const scene = this.scenes.get(this.current)!
+    const frame = this.frame(dt)
+    const { gl } = this.device
+    this.kernel.spent = 0
+    scene.update(frame)
+    const spent = this.kernel.spent
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.output.frame)
+    gl.viewport(0, 0, this.output.width, this.output.height)
+    gl.depthMask(true)
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+    this.labels = []
+    scene.draw(frame)
+    if (this.labels.length || this.labelled) this.send({ type: "labels", labels: this.fade > 0.6 ? this.labels : [] })
+    this.labelled = this.labels.length > 0
+    this.post.run(this.output, this.output.width, this.output.height, this.fade * this.fade, this.time, scene.bloom)
+    this.pace.simulate(spent)
+    if (!this.reported) this.send({ type: "ready" })
+    if (now - this.reported > 500) {
+      this.reported = now
+      this.send({ type: "stats", rate: this.pace.rate, simulation: this.pace.simulation, scale: clamp(this.pace.scale, 0, 1) })
+      if (this.fade === 1 && this.queue.length) this.make(this.queue.shift()!)
+    }
+  }
+}

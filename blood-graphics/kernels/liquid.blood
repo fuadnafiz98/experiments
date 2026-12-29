@@ -1,0 +1,227 @@
+/// Drops of liquid metal: a small particle simulation and a surface mesh rebuilt every frame.
+namespace graphics.liquid
+
+pub const SIZE: u64 = 72
+pub const CELLS: u64 = 373248
+/// Values per drop: position, radius, velocity and a phase.
+pub const STRIDE: u64 = 8
+pub const LEVEL: f32 = 0.25
+const EXTENT: f32 = 1.6
+const REACH: f32 = 1.643
+
+/// Moves the drops. `pull` is the strength of the attraction to the pointer.
+@overflow(wrap)
+pub fn step(mut drops: [f32], dt: f32, time: f32, px: f32, py: f32, pz: f32, pull: f32) {
+    let count = drops.len() / STRIDE
+    for i in 0..count {
+        let a = i * STRIDE
+        let x = drops[a]
+        let y = drops[a + 1]
+        let z = drops[a + 2]
+        let r = drops[a + 3]
+        let phase = drops[a + 7]
+        let fx = 0.0 - 2.6 * x + 0.9 * (time * 0.7 + phase * 5.0).sin() - 0.8 * z
+        let fy = 0.0 - 3.4 * y + 1.5 * (time * 0.9 + phase * 9.0).sin()
+        let fz = 0.0 - 2.6 * z + 0.9 * (time * 0.6 + phase * 13.0).cos() + 0.8 * x
+        for j in 0..count {
+            if j != i {
+                let b = j * STRIDE
+                let dx = x - drops[b]
+                let dy = y - drops[b + 1]
+                let dz = z - drops[b + 2]
+                let d = (dx * dx + dy * dy + dz * dz + 0.0001).sqrt()
+                let rest = (r + drops[b + 3]) * 1.05
+                if d < rest {
+                    let push = 9.0 * (rest - d) / d
+                    fx += dx * push
+                    fy += dy * push
+                    fz += dz * push
+                }
+            }
+        }
+        let tx = px - x
+        let ty = py - y
+        let tz = pz - z
+        let near = pull / (0.25 + tx * tx + ty * ty + tz * tz)
+        let keep = std.f32.max(1.0 - 1.1 * dt, 0.0)
+        drops[a + 4] = (drops[a + 4] + (fx + tx * near) * dt) * keep
+        drops[a + 5] = (drops[a + 5] + (fy + ty * near) * dt) * keep
+        drops[a + 6] = (drops[a + 6] + (fz + tz * near) * dt) * keep
+    }
+    for i in 0..count {
+        let a = i * STRIDE
+        let limit = EXTENT - drops[a + 3] - 0.08
+        for k in 0..3u64 {
+            let p = drops[a + k] + drops[a + 4 + k] * dt
+            if p > limit { p = limit; drops[a + 4 + k] = drops[a + 4 + k] * -0.4 }
+            if p < 0.0 - limit { p = 0.0 - limit; drops[a + 4 + k] = drops[a + 4 + k] * -0.4 }
+            drops[a + k] = p
+        }
+    }
+}
+
+/// Adds every drop to the field. A drop stops contributing at `REACH` times its radius.
+@overflow(wrap)
+priv fn fill(drops: [f32], mut field: [f32]) {
+    let i: u64 = 0
+    while i < CELLS { graphics.store(graphics.splat(0.0), mut field, i); i += 4 }
+    let scale = (SIZE - 1).to_f32() / (2.0 * EXTENT)
+    let one = graphics.splat(1.0)
+    let zero = graphics.splat(0.0)
+    let ramp = std.simd.f32x4.from_array([0.0, 1.0, 2.0, 3.0])
+    for n in 0..drops.len() / STRIDE {
+        let a = n * STRIDE
+        let cx = (drops[a] + EXTENT) * scale
+        let cy = (drops[a + 1] + EXTENT) * scale
+        let cz = (drops[a + 2] + EXTENT) * scale
+        let reach = drops[a + 3] * REACH * scale
+        let inverse = graphics.splat(1.0 / (reach * reach))
+        let (x0, x1) = bounds(cx, reach)
+        let (y0, y1) = bounds(cy, reach)
+        let (z0, z1) = bounds(cz, reach)
+        for z in z0..z1 {
+            let dz = z.to_f32() - cz
+            for y in y0..y1 {
+                let dy = y.to_f32() - cy
+                let side = dy * dy + dz * dz
+                if side < reach * reach {
+                    let rest = graphics.splat(side)
+                    let row = (z * SIZE + y) * SIZE
+                    let x = x0 & ~3u64
+                    while x < x1 {
+                        let dx = ramp + graphics.splat(x.to_f32() - cx)
+                        let t = std.simd.f32x4.max(one - (dx * dx + rest) * inverse, zero)
+                        graphics.store(graphics.load(field, row + x) + t * t * t, mut field, row + x)
+                        x += 4
+                    }
+                }
+            }
+        }
+    }
+}
+
+@inline
+priv fn bounds(centre: f32, reach: f32) -> (u64, u64) {
+    let low = std.f32.max(centre - reach, 1.0).to_u64()
+    let high = std.f32.min(centre + reach + 1.0, (SIZE - 1).to_f32()).to_u64()
+    (low, std.num.max(low, high))
+}
+
+/// Builds the surface with naive surface nets. `counts` receives the vertex and index totals.
+@overflow(wrap)
+pub fn mesh(drops: [f32], mut field: [f32], mut cells: [u32], mut vertices: [f32], mut indices: [u32], mut counts: [u32]) {
+    fill(drops, mut field)
+    let level = graphics.splat(LEVEL)
+    let room = vertices.len() / 3
+    let spare = indices.len()
+    let vertex: u64 = 0
+    let index: u64 = 0
+    for z in 1..SIZE - 2 {
+        for y in 1..SIZE - 2 {
+            let row = (z * SIZE + y) * SIZE
+            let x: u64 = 0
+            while x < SIZE - 4 {
+                let at = row + x
+                let near = corners(field, at, level)
+                let far = corners(field, at + 1, level)
+                if (near.0 | far.0) != 0 && (near.1 & far.1) != 15 {
+                    for lane in 0..4u64 {
+                        let i = at + lane
+                        let mask = cell_mask(field, i)
+                        if mask != 0 && mask != 255 && x + lane > 0 && vertex < room && index + 18 <= spare {
+                            place(field, i, mask, x + lane, y, z, mut vertices, vertex)
+                            cells[i] = vertex.to_u32()
+                            vertex += 1
+                            let inside = (mask & 1) != 0
+                            if ((mask >> 1) & 1 != 0) != inside {
+                                quad(cells, mut indices, index, i, SIZE, SIZE * SIZE, inside)
+                                index += 6
+                            }
+                            if ((mask >> 2) & 1 != 0) != inside {
+                                quad(cells, mut indices, index, i, SIZE * SIZE, 1, inside)
+                                index += 6
+                            }
+                            if ((mask >> 4) & 1 != 0) != inside {
+                                quad(cells, mut indices, index, i, 1, SIZE, inside)
+                                index += 6
+                            }
+                        }
+                    }
+                }
+                x += 4
+            }
+        }
+    }
+    counts[0] = vertex.to_u32()
+    counts[1] = index.to_u32()
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn corners(field: [f32], at: u64, level: simd<f32, 4>) -> (u32, u32) {
+    let a = (graphics.load(field, at) > level).bitmask()
+    let b = (graphics.load(field, at + SIZE) > level).bitmask()
+    let c = (graphics.load(field, at + SIZE * SIZE) > level).bitmask()
+    let d = (graphics.load(field, at + SIZE * SIZE + SIZE) > level).bitmask()
+    (a | b | c | d, a & b & c & d)
+}
+
+@inline(always)
+priv fn bit(on: bool, value: u32) -> u32 { if on { value } else { 0 } }
+
+@inline
+@overflow(wrap)
+priv fn cell_mask(field: [f32], i: u64) -> u32 {
+    let up = i + SIZE
+    let back = i + SIZE * SIZE
+    let far = back + SIZE
+    bit(field[i] > LEVEL, 1) | bit(field[i + 1] > LEVEL, 2) | bit(field[up] > LEVEL, 4) | bit(field[up + 1] > LEVEL, 8) | bit(field[back] > LEVEL, 16) | bit(field[back + 1] > LEVEL, 32) | bit(field[far] > LEVEL, 64) | bit(field[far + 1] > LEVEL, 128)
+}
+
+/// Puts the vertex of one cell at the mean of its edge crossings.
+@overflow(wrap)
+priv fn place(field: [f32], i: u64, mask: u32, x: u64, y: u64, z: u64, mut vertices: [f32], vertex: u64) {
+    let sum: [f32; 3] = [0.0, 0.0, 0.0]
+    let hits: f32 = 0.0
+    for axis in 0..3u64 {
+        let along: u64 = 1 << axis
+        for corner in 0..8u64 {
+            if corner & along == 0 {
+                let other = corner | along
+                if ((mask >> corner.to_u32()) & 1) != ((mask >> other.to_u32()) & 1) {
+                    let a = field[i + offset(corner)]
+                    let b = field[i + offset(other)]
+                    let t = (LEVEL - a) / (b - a)
+                    for k in 0..3u64 {
+                        let start = ((corner >> k) & 1).to_f32()
+                        sum[k] += if k == axis { t } else { start }
+                    }
+                    hits += 1.0
+                }
+            }
+        }
+    }
+    let scale = 2.0 * EXTENT / (SIZE - 1).to_f32()
+    vertices[vertex * 3] = (x.to_f32() + sum[0] / hits) * scale - EXTENT
+    vertices[vertex * 3 + 1] = (y.to_f32() + sum[1] / hits) * scale - EXTENT
+    vertices[vertex * 3 + 2] = (z.to_f32() + sum[2] / hits) * scale - EXTENT
+}
+
+@inline
+@overflow(wrap)
+priv fn offset(corner: u64) -> u64 { (corner & 1) + ((corner >> 1) & 1) * SIZE + ((corner >> 2) & 1) * SIZE * SIZE }
+
+@inline
+@overflow(wrap)
+priv fn quad(cells: [u32], mut indices: [u32], at: u64, i: u64, b: u64, c: u64, outward: bool) {
+    let p = cells[i - b - c]
+    let q = cells[i - c]
+    let r = cells[i]
+    let s = cells[i - b]
+    indices[at] = p
+    indices[at + 1] = if outward { q } else { r }
+    indices[at + 2] = if outward { r } else { q }
+    indices[at + 3] = p
+    indices[at + 4] = if outward { r } else { s }
+    indices[at + 5] = if outward { s } else { r }
+}

@@ -1,0 +1,77 @@
+/// Electron states of the hydrogen atom, sampled on a cube. Lengths are in Bohr radii.
+namespace graphics.orbitals
+
+/// Fills the slices `first..last` of a `size` cubed grid that spans `-extent..extent`. Each cell
+/// gets the real and imaginary parts of the wavefunction, before normalization, for the state with
+/// quantum numbers `n`, `l` and `m`. `balance` mixes in the state with `-m`: `0` gives lobes and
+/// `1` gives a ring. Returns the largest magnitude in the slices.
+@overflow(wrap)
+pub fn bake(mut out: [f32], size: u32, first: u32, last: u32, extent: f32, n: u32, l: u32, m: u32, balance: f32) -> f32 {
+    let peak: f32 = 0.0
+    let scale = 2.0 * extent / size.to_f32()
+    for k in first..last {
+        let z = (k.to_f32() + 0.5) * scale - extent
+        for j in 0..size {
+            let y = (j.to_f32() + 0.5) * scale - extent
+            for i in 0..size {
+                let x = (i.to_f32() + 0.5) * scale - extent
+                let r = (x * x + y * y + z * z).sqrt()
+                let side = (x * x + z * z).sqrt()
+                let part = radial(r, n, l) * legendre(y / r, side / r, l, m)
+                let (c, s) = turns(x / side, z / side, m)
+                let at = ((k * size + j) * size + i).to_u64() * 2
+                out[at] = part * c
+                out[at + 1] = part * s * balance
+                let size_here = std.f32.max(part, 0.0 - part)
+                peak = std.f32.max(peak, size_here)
+            }
+        }
+    }
+    peak
+}
+
+/// The radial part: an exponential, a power and a Laguerre polynomial.
+@overflow(wrap)
+pub fn radial(r: f32, n: u32, l: u32) -> f32 {
+    let rho = 2.0 * r / n.to_f32()
+    let order = (2 * l + 1).to_f32()
+    let before: f32 = 0.0
+    let now: f32 = 1.0
+    for k in 0..n - l - 1 {
+        let q = k.to_f32()
+        let after = ((2.0 * q + 1.0 + order - rho) * now - (q + order) * before) / (q + 1.0)
+        before = now
+        now = after
+    }
+    let power: f32 = 1.0
+    for _ in 0..l { power *= rho }
+    (-0.5 * rho).exp() * power * now
+}
+
+/// The associated Legendre polynomial of degree `l` and order `m` at the cosine `c` and sine `s`.
+@overflow(wrap)
+pub fn legendre(c: f32, s: f32, l: u32, m: u32) -> f32 {
+    let now: f32 = 1.0
+    for k in 0..m { now *= 0.0 - (2 * k + 1).to_f32() * s }
+    let before: f32 = 0.0
+    for k in m..l {
+        let after = ((2 * k + 1).to_f32() * c * now - (k + m).to_f32() * before) / (k + 1 - m).to_f32()
+        before = now
+        now = after
+    }
+    now
+}
+
+/// Cosine and sine of `m` times the angle whose cosine and sine are `c` and `s`.
+@overflow(wrap)
+@inline
+priv fn turns(c: f32, s: f32, m: u32) -> (f32, f32) {
+    let a: f32 = 1.0
+    let b: f32 = 0.0
+    for _ in 0..m {
+        let next = a * c - b * s
+        b = a * s + b * c
+        a = next
+    }
+    (a, b)
+}

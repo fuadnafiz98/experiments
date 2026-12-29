@@ -1,0 +1,127 @@
+/// Particles that follow a chaotic flow. Positions are kept near `-1..1` for every shape.
+namespace graphics.attractor
+
+/// Scatters particles in a ball.
+@overflow(wrap)
+pub fn scatter(mut x: [f32], mut y: [f32], mut z: [f32]) {
+    for i in 0..x.len() {
+        let key = i.to_u32() * 3
+        let height = graphics.hash01(key + 1) * 2.0 - 1.0
+        let angle = graphics.hash01(key + 2) * std.f32.TAU
+        let radius = graphics.hash01(key + 3).cbrt() * 0.9
+        let ring = (1.0 - height * height).sqrt() * radius
+        x[i] = ring * angle.cos()
+        y[i] = height * radius
+        z[i] = ring * angle.sin()
+    }
+}
+
+/// Advances every particle by `dt` seconds. `xy` and `zs` receive packed 16-bit position and speed.
+pub fn step(shape: u32, mut x: [f32], mut y: [f32], mut z: [f32], mut xy: [u32], mut zs: [u32], dt: f32) {
+    match shape {
+        0 => flow(mut x, mut y, mut z, mut xy, mut zs, dt * 0.55, 1.35, 0.0, 0.0, 0.72) { a, b, c => aizawa(a, b, c) }
+        1 => flow(mut x, mut y, mut z, mut xy, mut zs, dt * 2.4, 4.2, 0.0, 0.0, 0.0) { a, b, c => thomas(a, b, c) }
+        2 => flow(mut x, mut y, mut z, mut xy, mut zs, dt * 0.26, 10.4, -3.0, -3.0, -3.0) { a, b, c => halvorsen(a, b, c) }
+        3 => flow(mut x, mut y, mut z, mut xy, mut zs, dt * 0.24, 24.0, 0.0, 0.0, 25.0) { a, b, c => lorenz(a, b, c) }
+        _ => flow(mut x, mut y, mut z, mut xy, mut zs, dt * 0.3, 10.5, 0.0, 0.0, 0.0) { a, b, c => dadras(a, b, c) }
+    }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn flow(mut xs: [f32], mut ys: [f32], mut zs: [f32], mut packed_xy: [u32], mut packed_zs: [u32], dt: f32, scale: f32, ox: f32, oy: f32, oz: f32, rate: (simd<f32, 4>, simd<f32, 4>, simd<f32, 4>) -> (simd<f32, 4>, simd<f32, 4>, simd<f32, 4>)) {
+    let s = graphics.splat(scale)
+    let cx = graphics.splat(ox)
+    let cy = graphics.splat(oy)
+    let cz = graphics.splat(oz)
+    let whole = graphics.splat(dt / scale)
+    let half = graphics.splat(dt * 0.5)
+    let brisk = graphics.splat(0.55 * 0.26 / scale)
+    let limit = graphics.splat(1.9)
+    let floor = graphics.splat(-1.9)
+    let i: u64 = 0
+    while i + 4 <= xs.len() {
+        let x = graphics.load(xs, i)
+        let y = graphics.load(ys, i)
+        let z = graphics.load(zs, i)
+        let px = x * s + cx
+        let py = y * s + cy
+        let pz = z * s + cz
+        let bx = graphics.splat(0.0)
+        let by = bx
+        let bz = bx
+        for _ in 0..2u32 {
+            let (ax, ay, az) = rate(px + bx * half, py + by * half, pz + bz * half)
+            bx = ax
+            by = ay
+            bz = az
+        }
+        let nx = x + bx * whole
+        let ny = y + by * whole
+        let nz = z + bz * whole
+        let kept = (nx < limit) & (nx > floor) & (ny < limit) & (ny > floor) & (nz < limit) & (nz > floor)
+        let shrink = graphics.splat(0.3)
+        let fx = graphics.pick(kept, nx, y * shrink)
+        let fy = graphics.pick(kept, ny, z * shrink)
+        let fz = graphics.pick(kept, nz, x * shrink)
+        graphics.store(fx, mut xs, i)
+        graphics.store(fy, mut ys, i)
+        graphics.store(fz, mut zs, i)
+        let speed = std.simd.f32x4.min(std.simd.f32x4.sqrt(bx * bx + by * by + bz * bz) * brisk, graphics.splat(1.99))
+        std.simd.u32x4.store_slice(pack(fx, fy), mut packed_xy, i)
+        std.simd.u32x4.store_slice(pack(fz, speed), mut packed_zs, i)
+        i += 4
+    }
+}
+
+/// Two values in `-2..2` as signed 16-bit halves of one word.
+@inline(always)
+@overflow(wrap)
+priv fn pack(a: simd<f32, 4>, b: simd<f32, 4>) -> simd<u32, 4> {
+    let unit = graphics.splat(16383.0)
+    let bias = graphics.splat(32768.0)
+    let low = std.simd.f32x4.to_u32(a * unit + bias)
+    let high = std.simd.f32x4.to_u32(b * unit + bias)
+    (low | (high << std.simd.u32x4.splat(16))) ^ std.simd.u32x4.splat(0x8000_8000)
+}
+
+@inline(always)
+priv fn aizawa(x: simd<f32, 4>, y: simd<f32, 4>, z: simd<f32, 4>) -> (simd<f32, 4>, simd<f32, 4>, simd<f32, 4>) {
+    let lift = z - graphics.splat(0.7)
+    let spin = graphics.splat(3.5)
+    let round = x * x + y * y
+    let dz = graphics.splat(0.6) + graphics.splat(0.95) * z - z * z * z * graphics.splat(0.333_333_34) - round * (graphics.splat(1.0) + graphics.splat(0.25) * z) + graphics.splat(0.1) * z * x * x * x
+    (lift * x - spin * y, spin * x + lift * y, dz)
+}
+
+@inline(always)
+priv fn thomas(x: simd<f32, 4>, y: simd<f32, 4>, z: simd<f32, 4>) -> (simd<f32, 4>, simd<f32, 4>, simd<f32, 4>) {
+    let drag = graphics.splat(0.19)
+    (wave(y) - drag * x, wave(z) - drag * y, wave(x) - drag * z)
+}
+
+@inline(always)
+priv fn wave(a: simd<f32, 4>) -> simd<f32, 4> {
+    let (s, _) = graphics.sincos_turns(a * graphics.splat(0.159_154_94))
+    s
+}
+
+@inline(always)
+priv fn halvorsen(x: simd<f32, 4>, y: simd<f32, 4>, z: simd<f32, 4>) -> (simd<f32, 4>, simd<f32, 4>, simd<f32, 4>) {
+    let a = graphics.splat(-1.89)
+    let four = graphics.splat(4.0)
+    (a * x - four * (y + z) - y * y, a * y - four * (z + x) - z * z, a * z - four * (x + y) - x * x)
+}
+
+@inline(always)
+priv fn lorenz(x: simd<f32, 4>, y: simd<f32, 4>, z: simd<f32, 4>) -> (simd<f32, 4>, simd<f32, 4>, simd<f32, 4>) {
+    (graphics.splat(10.0) * (y - x), x * (graphics.splat(28.0) - z) - y, x * y - graphics.splat(2.666_666_7) * z)
+}
+
+@inline(always)
+priv fn dadras(x: simd<f32, 4>, y: simd<f32, 4>, z: simd<f32, 4>) -> (simd<f32, 4>, simd<f32, 4>, simd<f32, 4>) {
+    let dx = y - graphics.splat(3.0) * x + graphics.splat(2.7) * y * z
+    let dy = graphics.splat(1.7) * y - x * z + z
+    let dz = graphics.splat(2.0) * x * y - graphics.splat(9.0) * z
+    (dx, dy, dz)
+}

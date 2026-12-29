@@ -1,0 +1,31 @@
+{
+  "name": "blood-graphics",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "test": "node --test tests/kernels.test.mjs",
+    "typecheck": "tsc --noEmit",
+    "wasm": "cd kernels && blood build . --emit cdylib --target wasm32-unknown-unknown -o ../src/engine/kernels.wasm",
+    "deploy": "vite build && wrangler deploy"
+  },
+  "dependencies": {
+    "@workspace/ui": "file:../wag-coding-workspace/packages/ui",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "tailwindcss": "4.3.5",
+    "typescript": "^6.0.2",
+    "vite": "8.4.2",
+    "wrangler": "^4"
+  }
+}

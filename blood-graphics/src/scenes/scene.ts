@@ -1,0 +1,39 @@
+import type { Camera, Orbit } from "../engine/camera"
+import type { Device, Program, Target } from "../engine/gl"
+import type { Kernel } from "../engine/kernel"
+import type { Vec3 } from "../engine/math"
+
+export type Pointer = { x: number; y: number; active: boolean }
+
+export type Frame = {
+  time: number
+  dt: number
+  width: number
+  height: number
+  ratio: number
+  camera: Camera
+  pointer: Pointer
+  tint: Float32Array
+  noise: WebGLTexture
+  output: Target
+  depth: WebGLRenderbuffer
+  settings: Record<string, number>
+  backdrop: (glow: number) => void
+  fadeThen: (action: () => void) => void
+  label: (text: string, at: Vec3) => void
+  report: (key: string, value: number) => void
+}
+
+export interface Scene {
+  orbit: Orbit
+  bloom: number
+  settle?: number
+  programs: Program[]
+  enter(): void
+  update(frame: Frame): void
+  draw(frame: Frame): void
+  act?(key: string, frame: Frame): void
+  click?(frame: Frame): void
+}
+
+export type SceneClass = new (device: Device, kernel: Kernel) => Scene

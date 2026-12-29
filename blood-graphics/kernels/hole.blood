@@ -1,0 +1,80 @@
+/// Light paths around a black hole. Lengths are in Schwarzschild radii.
+namespace graphics.hole
+
+const CRITICAL_IMPACT: f32 = 2.598_076_2
+
+/// Angle from the centre, at a static camera, below which light falls into the hole.
+pub fn shadow_angle(distance: f32) -> f32 {
+    (CRITICAL_IMPACT * (1.0 - 1.0 / distance).sqrt() / distance).asin()
+}
+
+/// The angle that a table column stands for. Columns crowd towards the edge of the shadow.
+@inline
+pub fn column_angle(column: u32, width: u32, shadow: f32) -> f32 {
+    let half = width / 2
+    let n = half.to_f32()
+    if column < half {
+        let t = ((half - column).to_f32() - 0.5) / n
+        shadow * (1.0 - t * t)
+    } else {
+        let t = ((column - half).to_f32() + 0.5) / n
+        shadow + (std.f32.PI - shadow) * t * t
+    }
+}
+
+/// Fills `width * height` cells with `1 / r` along each light path, then one row with the total
+/// angle swept before escape, or `-1` when the hole captures the light.
+@overflow(wrap)
+pub fn table(mut out: [f32], width: u32, height: u32, distance: f32, sweep: f32) {
+    let shadow = shadow_angle(distance)
+    let step = sweep / (height - 1).to_f32()
+    let w = width.to_u64()
+    let rows = height.to_u64()
+    let u0 = 1.0 / distance
+    let lapse = (1.0 - u0).sqrt()
+    let h = graphics.splat(step)
+    let half = graphics.splat(step * 0.5)
+    let sixth = graphics.splat(step / 6.0)
+    let gone = graphics.splat(-0.12)
+    let fallen = graphics.splat(1.2)
+    let x: u64 = 0
+    while x < w {
+        let slopes: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+        for lane in 0..4u64 {
+            let a = column_angle((x + lane).to_u32(), width, shadow)
+            slopes[lane] = u0 * lapse * a.cos() / std.f32.max(a.sin(), 0.000_01)
+        }
+        let u = graphics.splat(u0)
+        let v = std.simd.f32x4.from_array(slopes)
+        let end = graphics.splat(-1.0)
+        for y in 0..rows {
+            graphics.store(u, mut out, y * w + x)
+            let k1 = bend(u)
+            let v2 = v + k1 * half
+            let k2 = bend(u + v * half)
+            let v3 = v + k2 * half
+            let k3 = bend(u + v2 * half)
+            let v4 = v + k3 * h
+            let k4 = bend(u + v3 * h)
+            let two = graphics.splat(2.0)
+            let next = u + (v + two * v2 + two * v3 + v4) * sixth
+            let turn = v + (k1 + two * k2 + two * k3 + k4) * sixth
+            let crossed = (next <= graphics.splat(0.0)) & (u > graphics.splat(0.0))
+            let fraction = u / std.simd.f32x4.max(u - next, graphics.splat(0.000_000_1))
+            end = graphics.pick(crossed, (graphics.splat(y.to_f32()) + fraction) * h, end)
+            let escaped = next <= graphics.splat(0.0)
+            let captured = next >= fallen
+            let done = escaped | captured
+            u = graphics.pick(escaped, gone, graphics.pick(captured, fallen, next))
+            v = graphics.pick(done, graphics.splat(0.0), turn)
+        }
+        graphics.store(end, mut out, rows * w + x)
+        x += 4
+    }
+}
+
+@inline(always)
+priv fn bend(u: simd<f32, 4>) -> simd<f32, 4> {
+    let live = (u < graphics.splat(1.2)) & (u > graphics.splat(-0.05))
+    graphics.pick(live, u * (graphics.splat(1.5) * u - graphics.splat(1.0)), graphics.splat(0.0))
+}

@@ -14,6 +14,14 @@ A team chat with search, a record of past decisions and an agent that answers wi
 
 ![The Shoal agent answering a question with its steps and sources](docs/screenshots/shoal-agent.png)
 
+## [Blood Graphics](blood-graphics/)
+
+Seven colourful real-time 3D scenes: metal crystals, dendrites, a gyroid, electron orbitals, chaotic flows, liquid metal and a black hole. The simulations are written in Blood, run as WebAssembly in a worker, and are drawn with WebGL 2 shaders.
+
+![An aluminium crystal of dotted atoms with its measurements](docs/screenshots/blood-graphics-atoms.jpg)
+
+![Magnesium dendrites growing in a melt](docs/screenshots/blood-graphics-dendrites.jpg)
+
 ## [Dither Garden](dither-orchid/)
 
 Play with a blooming orchid, a fluttering butterfly and a drifting jellyfish. Adjust the dither and playback speed, save a frame or [watch the film](dither-orchid/public/garden.mp4).

@@ -1,0 +1,156 @@
+export type GL = WebGL2RenderingContext
+type Value = number | boolean | readonly number[] | Float32Array
+
+export class Program {
+  private program: WebGLProgram
+  private shaders: WebGLShader[]
+  private places = new Map<string, WebGLUniformLocation | null>()
+  private checked = false
+
+  constructor(private gl: GL, private parallel: KHR_parallel_shader_compile | null, vertex: string, fragment: string) {
+    this.program = gl.createProgram()
+    this.shaders = [
+      [gl.VERTEX_SHADER, vertex] as const,
+      [gl.FRAGMENT_SHADER, fragment] as const,
+    ].map(([type, source]) => {
+      const shader = gl.createShader(type)!
+      gl.shaderSource(shader, source)
+      gl.compileShader(shader)
+      gl.attachShader(this.program, shader)
+      return shader
+    })
+    gl.linkProgram(this.program)
+  }
+
+  get ready() {
+    if (this.checked || !this.parallel) return true
+    return this.gl.getProgramParameter(this.program, this.parallel.COMPLETION_STATUS_KHR) as boolean
+  }
+
+  use(values: Record<string, Value> = {}) {
+    const { gl } = this
+    if (!this.checked) {
+      this.checked = true
+      if (!gl.getProgramParameter(this.program, gl.LINK_STATUS)) {
+        const log = this.shaders.map((shader) => gl.getShaderInfoLog(shader)).join("\n")
+        throw new Error(gl.getProgramInfoLog(this.program) + "\n" + log)
+      }
+    }
+    gl.useProgram(this.program)
+    for (const name in values) this.set(name, values[name])
+    return this
+  }
+
+  private set(name: string, value: Value) {
+    const { gl } = this
+    let place = this.places.get(name)
+    if (place === undefined) {
+      place = gl.getUniformLocation(this.program, name)
+      this.places.set(name, place)
+    }
+    if (!place) return
+    if (typeof value === "number") gl.uniform1f(place, value)
+    else if (typeof value === "boolean") gl.uniform1f(place, value ? 1 : 0)
+    else if (value.length === 2) gl.uniform2fv(place, value)
+    else if (value.length === 3) gl.uniform3fv(place, value)
+    else if (value.length === 16 && value instanceof Float32Array) gl.uniformMatrix4fv(place, false, value)
+    else gl.uniform4fv(place, value)
+  }
+
+  texture(name: string, unit: number, texture: WebGLTexture) {
+    return this.sampler(name, unit, this.gl.TEXTURE_2D, texture)
+  }
+
+  volume(name: string, unit: number, texture: WebGLTexture) {
+    return this.sampler(name, unit, this.gl.TEXTURE_3D, texture)
+  }
+
+  private sampler(name: string, unit: number, kind: number, texture: WebGLTexture) {
+    const { gl } = this
+    gl.activeTexture(gl.TEXTURE0 + unit)
+    gl.bindTexture(kind, texture)
+    let place = this.places.get(name)
+    if (place === undefined) {
+      place = gl.getUniformLocation(this.program, name)
+      this.places.set(name, place)
+    }
+    gl.uniform1i(place, unit)
+    return this
+  }
+}
+
+export type Target = { texture: WebGLTexture; frame: WebGLFramebuffer; width: number; height: number; dispose: () => void }
+
+export class Device {
+  parallel: KHR_parallel_shader_compile | null
+  hdr: boolean
+  private empty: WebGLVertexArrayObject
+
+  constructor(public gl: GL) {
+    this.parallel = gl.getExtension("KHR_parallel_shader_compile")
+    this.hdr = !!gl.getExtension("EXT_color_buffer_float") || !!gl.getExtension("EXT_color_buffer_half_float")
+    this.empty = gl.createVertexArray()
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+  }
+
+  program(vertex: string, fragment: string) {
+    return new Program(this.gl, this.parallel, vertex, fragment)
+  }
+
+  texture(width: number, height: number, format: number, filter: number, wrap: number = this.gl.CLAMP_TO_EDGE) {
+    const { gl } = this
+    const texture = gl.createTexture()
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    gl.texStorage2D(gl.TEXTURE_2D, 1, format, width, height)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap)
+    return texture
+  }
+
+  upload(texture: WebGLTexture, width: number, height: number, format: number, type: number, data: ArrayBufferView) {
+    const { gl } = this
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, format, type, data)
+  }
+
+  target(width: number, height: number, alpha: boolean, depth?: WebGLRenderbuffer): Target {
+    const { gl } = this
+    const format = this.hdr ? (alpha ? gl.RGBA16F : gl.R11F_G11F_B10F) : gl.RGBA8
+    const texture = this.texture(width, height, format, gl.LINEAR)
+    const frame = gl.createFramebuffer()
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0)
+    if (depth) gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth)
+    gl.clearColor(0, 0, 0, 0)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    return {
+      texture, frame, width, height,
+      dispose: () => {
+        gl.deleteTexture(texture)
+        gl.deleteFramebuffer(frame)
+      },
+    }
+  }
+
+  depth(width: number, height: number) {
+    const { gl } = this
+    const buffer = gl.createRenderbuffer()
+    gl.bindRenderbuffer(gl.RENDERBUFFER, buffer)
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height)
+    return buffer
+  }
+
+  fill() {
+    const { gl } = this
+    gl.bindVertexArray(this.empty)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+  }
+
+  bare() {
+    this.gl.bindVertexArray(this.empty)
+  }
+}

@@ -1,0 +1,244 @@
+/// Crystal structures of aluminium, magnesium and Mg17Al12, and the motion of their atoms.
+/// Lengths are in angstroms.
+namespace graphics.atoms
+
+/// Room for the largest crystal.
+pub const CAPACITY: u64 = 4800
+/// Values per atom in the state: position, element, velocity and size.
+pub const STRIDE: u64 = 8
+pub const GRID: u64 = 24
+const CELL: f32 = 3.6
+const MAGNESIUM: f32 = 1.0
+const ALUMINIUM: f32 = 0.0
+
+/// Writes `x, y, z, element` for each atom of a crystal cut to its habit, and returns the count.
+/// `0` is fcc aluminium, `1` is hcp magnesium and `2` is the Mg17Al12 phase.
+pub fn lattice(mut out: [f32], structure: u32) -> u32 {
+    match structure {
+        0 => aluminium(mut out)
+        1 => magnesium(mut out)
+        _ => mg17al12(mut out)
+    }
+}
+
+@inline
+priv fn size_of(x: f32) -> f32 { if x < 0.0 { 0.0 - x } else { x } }
+
+@inline
+@overflow(wrap)
+priv fn put(mut out: [f32], n: u32, x: f32, y: f32, z: f32, element: f32) -> u32 {
+    let at = n.to_u64() * 4
+    if at + 4 > out.len() { return n }
+    out[at] = x
+    out[at + 1] = y
+    out[at + 2] = z
+    out[at + 3] = element
+    n + 1
+}
+
+/// Fcc aluminium, a = 4.04958, cut to a cube.
+@overflow(wrap)
+priv fn aluminium(mut out: [f32]) -> u32 {
+    let half = 4.04958 / 2.0
+    let n: u32 = 0
+    for i in 0..21i32 {
+        for j in 0..21i32 {
+            for k in 0..21i32 {
+                if (i + j + k) & 1 == 0 {
+                    n = put(mut out, n, (i - 10).to_f32() * half, (j - 10).to_f32() * half, (k - 10).to_f32() * half, ALUMINIUM)
+                }
+            }
+        }
+    }
+    n
+}
+
+/// Hcp magnesium, a = 3.20927 and c = 5.21033, cut to a hexagonal prism.
+@overflow(wrap)
+priv fn magnesium(mut out: [f32]) -> u32 {
+    let a: f32 = 3.20927
+    let c: f32 = 5.21033
+    let rise: f32 = 0.866_025_4
+    let limit: f32 = 27.0
+    let n: u32 = 0
+    for i in 0..31i32 {
+        for layer in 0..15i32 {
+            for j in 0..31i32 {
+                let shift: f32 = if layer & 1 == 0 { 0.0 } else { 0.333_333_34 }
+                let u = (i - 15).to_f32() + shift
+                let v = (j - 15).to_f32() + shift
+                let x = a * (u + v * 0.5)
+                let z = a * rise * v
+                let y = c * 0.5 * (layer - 7).to_f32()
+                let p = size_of(z)
+                let q = size_of(x * rise + z * 0.5)
+                let r = size_of(x * rise - z * 0.5)
+                if std.f32.max(p, std.f32.max(q, r)) <= limit * rise { n = put(mut out, n, x, y, z, MAGNESIUM) }
+            }
+        }
+    }
+    n
+}
+
+/// Mg17Al12, space group I-43m, a = 10.544, cut to a rhombic dodecahedron.
+@overflow(wrap)
+priv fn mg17al12(mut out: [f32]) -> u32 {
+    let n: u32 = 0
+    for i in 0..7i32 {
+        for j in 0..7i32 {
+            for k in 0..7i32 {
+                for centre in 0..2i32 {
+                    let shift = centre.to_f32() * 0.5
+                    let x = (i - 3).to_f32() + shift
+                    let y = (j - 3).to_f32() + shift
+                    let z = (k - 3).to_f32() + shift
+                    n = cut(mut out, n, x, y, z, MAGNESIUM)
+                    n = orbit(mut out, n, x, y, z, 0.324, 0.324, false, MAGNESIUM)
+                    n = orbit(mut out, n, x, y, z, 0.3582, 0.0393, true, MAGNESIUM)
+                    n = orbit(mut out, n, x, y, z, 0.0954, 0.2725, true, ALUMINIUM)
+                }
+            }
+        }
+    }
+    n
+}
+
+/// Adds the positions equivalent to `(p, p, q)` around a lattice point.
+@overflow(wrap)
+priv fn orbit(mut out: [f32], first: u32, x: f32, y: f32, z: f32, p: f32, q: f32, turns: bool, element: f32) -> u32 {
+    let n = first
+    for s in 0..4u32 {
+        let a: f32 = if s == 1 || s == 2 { 0.0 - 1.0 } else { 1.0 }
+        let b: f32 = if s == 1 || s == 3 { 0.0 - 1.0 } else { 1.0 }
+        let c = a * b
+        n = cut(mut out, n, x + a * p, y + b * p, z + c * q, element)
+        if turns {
+            n = cut(mut out, n, x + c * q, y + a * p, z + b * p, element)
+            n = cut(mut out, n, x + b * p, y + c * q, z + a * p, element)
+        }
+    }
+    n
+}
+
+@inline
+priv fn cut(mut out: [f32], n: u32, x: f32, y: f32, z: f32, element: f32) -> u32 {
+    let p = size_of(x)
+    let q = size_of(y)
+    let r = size_of(z)
+    if std.f32.max(p + q, std.f32.max(q + r, r + p)) > 3.27 { return n }
+    put(mut out, n, x * 10.544, y * 10.544, z * 10.544, element)
+}
+
+@inline
+@overflow(wrap)
+priv fn slot(x: f32) -> u64 {
+    let c = x / CELL + (GRID / 2).to_f32()
+    std.f32.min(std.f32.max(c, 0.0), (GRID - 1).to_f32()).to_u64()
+}
+
+/// Moves every atom and lists the bonds shorter than `reach` as pairs of 16-bit indices.
+/// `target` holds a lattice from `lattice`, padded with size-zero atoms. `heat` sets the vibration
+/// and `melt` runs from `0` for a crystal to `1` for a liquid.
+@overflow(wrap)
+pub fn step(mut state: [f32], target: [f32], mut grid: [u32], mut next: [u32], mut bonds: [u32], dt: f32, time: f32, heat: f32, melt: f32, reach: f32) -> u32 {
+    let count = next.len()
+    let empty = std.u32.MAX
+    for i in 0..grid.len() { grid[i] = empty }
+    for i in 0..count {
+        let a = i * STRIDE
+        let here = (slot(state[a + 2]) * GRID + slot(state[a + 1])) * GRID + slot(state[a])
+        next[i] = grid[here]
+        grid[here] = i.to_u32()
+    }
+    let solid = (1.0 - melt) * (1.0 - melt)
+    let made: u64 = 0
+    let spread = reach * reach
+    for i in 0..count {
+        let a = i * STRIDE
+        let x = state[a]
+        let y = state[a + 1]
+        let z = state[a + 2]
+        if state[a + 7] > 0.3 {
+            let cx = slot(x)
+            let cy = slot(y)
+            let cz = slot(z)
+            for gz in lower(cz)..upper(cz) {
+                for gy in lower(cy)..upper(cy) {
+                    for gx in lower(cx)..upper(cx) {
+                        let j = grid[(gz * GRID + gy) * GRID + gx]
+                        while j != empty {
+                            let at = j.to_u64()
+                            if at > i {
+                                let b = at * STRIDE
+                                let dx = x - state[b]
+                                let dy = y - state[b + 1]
+                                let dz = z - state[b + 2]
+                                let d2 = dx * dx + dy * dy + dz * dz
+                                if d2 < spread && state[b + 7] > 0.3 {
+                                    if made < bonds.len() {
+                                        bonds[made] = i.to_u32() | (j << 16)
+                                        made += 1
+                                    }
+                                    if melt > 0.02 && d2 < 7.8 && d2 > 0.01 {
+                                        let push = melt * 34.0 * (2.8 / d2.sqrt() - 1.0) * dt
+                                        state[a + 4] += dx * push
+                                        state[a + 5] += dy * push
+                                        state[a + 6] += dz * push
+                                        state[b + 4] -= dx * push
+                                        state[b + 5] -= dy * push
+                                        state[b + 6] -= dz * push
+                                    }
+                                }
+                            }
+                            j = next[at]
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let stiff = 46.0 * solid
+    let drag = std.f32.max(1.0 - (2.2 + 7.0 * solid) * dt, 0.0)
+    let shake = heat * 26.0
+    for i in 0..count {
+        let a = i * STRIDE
+        let b = i * 4
+        let alive = target[b + 3] >= 0.0
+        let x = state[a]
+        let y = state[a + 1]
+        let z = state[a + 2]
+        let phase = graphics.hash01(i.to_u32() + 1) * 6.283_185_3
+        let radius = (x * x + y * y + z * z).sqrt()
+        let hold = melt * (0.5 + std.f32.max(radius - 21.0, 0.0) * 2.6) / (radius + 0.5)
+        let swirl = melt * 5.0
+        let fx = 0.0 - x * hold + swirl * (y * 0.16 + time * 0.8).sin() + shake * (time * 9.0 + phase * 3.0).sin()
+        let fy = 0.0 - y * hold + swirl * (z * 0.16 + time * 0.7).sin() + shake * (time * 10.0 + phase * 5.0).sin()
+        let fz = 0.0 - z * hold + swirl * (x * 0.16 + time * 0.9).sin() + shake * (time * 11.0 + phase * 7.0).sin()
+        if alive {
+            fx += (target[b] - x) * stiff
+            fy += (target[b + 1] - y) * stiff
+            fz += (target[b + 2] - z) * stiff
+            state[a + 3] += (target[b + 3] - state[a + 3]) * std.f32.min(dt * 3.0, 1.0)
+        }
+        state[a + 4] = limited((state[a + 4] + fx * dt) * drag)
+        state[a + 5] = limited((state[a + 5] + fy * dt) * drag)
+        state[a + 6] = limited((state[a + 6] + fz * dt) * drag)
+        state[a] = x + state[a + 4] * dt
+        state[a + 1] = y + state[a + 5] * dt
+        state[a + 2] = z + state[a + 6] * dt
+        let wanted: f32 = if alive { 1.0 } else { 0.0 }
+        state[a + 7] += (wanted - state[a + 7]) * std.f32.min(dt * 3.0, 1.0)
+    }
+    made.to_u32()
+}
+
+@inline
+priv fn limited(v: f32) -> f32 { std.f32.min(std.f32.max(v, 0.0 - 60.0), 60.0) }
+
+@inline
+@overflow(wrap)
+priv fn lower(c: u64) -> u64 { if c == 0 { 0 } else { c - 1 } }
+
+@inline
+@overflow(wrap)
+priv fn upper(c: u64) -> u64 { if c + 2 > GRID { GRID } else { c + 2 } }

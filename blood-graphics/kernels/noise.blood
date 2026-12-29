@@ -1,0 +1,56 @@
+/// Tiling cloud noise, sampled as a texture by several scenes.
+namespace graphics.noise
+
+/// Fills a `size * size` RGBA image: two layers of soft noise, ridged noise and white noise.
+@overflow(wrap)
+pub fn fill(mut out: [u8], size: u32) {
+    let n = size.to_u64()
+    for y in 0..n {
+        for x in 0..n {
+            let u = x.to_f32() / size.to_f32()
+            let v = y.to_f32() / size.to_f32()
+            let at = (y * n + x) * 4
+            out[at] = layers(u, v, 4, 11).to_u8()
+            out[at + 1] = layers(u, v, 8, 57).to_u8()
+            let ridge = (layers(u, v, 6, 91) - 127.5) * 2.0
+            out[at + 2] = (255.0 - std.f32.min(std.f32.max(ridge, 0.0 - ridge) * 2.0, 255.0)).to_u8()
+            out[at + 3] = (graphics.hash01(at.to_u32() + 7) * 255.0).to_u8()
+        }
+    }
+}
+
+@overflow(wrap)
+priv fn layers(u: f32, v: f32, period: u32, seed: u32) -> f32 {
+    let sum: f32 = 0.0
+    let gain: f32 = 0.5
+    let cells = period
+    for octave in 0..5u32 {
+        sum += value(u * cells.to_f32(), v * cells.to_f32(), cells, seed + octave * 131) * gain
+        gain *= 0.5
+        cells *= 2
+    }
+    std.f32.min(std.f32.max((sum - 0.484) * 1.7 + 0.5, 0.0), 1.0) * 255.0
+}
+
+@overflow(wrap)
+@inline
+priv fn value(x: f32, y: f32, period: u32, seed: u32) -> f32 {
+    let ix = x.to_u32()
+    let iy = y.to_u32()
+    let fx = x - ix.to_f32()
+    let fy = y - iy.to_f32()
+    let sx = fx * fx * (3.0 - 2.0 * fx)
+    let sy = fy * fy * (3.0 - 2.0 * fy)
+    let jx = (ix + 1) % period
+    let jy = (iy + 1) % period
+    let a = corner(ix, iy, seed)
+    let b = corner(jx, iy, seed)
+    let c = corner(ix, jy, seed)
+    let d = corner(jx, jy, seed)
+    let top = a + (b - a) * sx
+    top + (c + (d - c) * sx - top) * sy
+}
+
+@overflow(wrap)
+@inline
+priv fn corner(x: u32, y: u32, seed: u32) -> f32 { graphics.hash01(x + y * 1031 + seed * 65537) }

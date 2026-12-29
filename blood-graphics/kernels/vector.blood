@@ -1,0 +1,49 @@
+/// Short names for the four-lane `f32` operations shared by every kernel.
+namespace graphics
+
+@inline(always)
+pub fn splat(x: f32) -> simd<f32, 4> { std.simd.f32x4.splat(x) }
+
+@inline(always)
+pub fn load(xs: [f32], at: u64) -> simd<f32, 4> { std.simd.f32x4.load_slice(xs, at) }
+
+@inline(always)
+pub fn store(v: simd<f32, 4>, mut xs: [f32], at: u64) { std.simd.f32x4.store_slice(v, mut xs, at) }
+
+@inline(always)
+pub fn pick(m: simd<bool, 4>, t: simd<f32, 4>, f: simd<f32, 4>) -> simd<f32, 4> {
+    std.simd.f32x4.select(m, t, f)
+}
+
+/// Nearest whole number to each lane, for magnitudes below four million.
+@inline(always)
+pub fn nearest(v: simd<f32, 4>) -> simd<f32, 4> {
+    let magic = splat(12582912.0)
+    (v + magic) - magic
+}
+
+/// Sine and cosine of an angle in turns, accurate to about `1e-5`.
+@inline(always)
+pub fn sincos_turns(turns: simd<f32, 4>) -> (simd<f32, 4>, simd<f32, 4>) {
+    (sine_turns(turns), sine_turns(turns + splat(0.25)))
+}
+
+@inline(always)
+priv fn sine_turns(turns: simd<f32, 4>) -> simd<f32, 4> {
+    let r = turns - nearest(turns)
+    let folded = pick(r > splat(0.25), splat(0.5) - r, pick(r < splat(-0.25), splat(-0.5) - r, r))
+    let x = folded * splat(6.283_185_3)
+    let x2 = x * x
+    x * (splat(1.0) + x2 * (splat(-0.166_666_67) + x2 * (splat(0.008_333_331) + x2 * (splat(-0.000_198_409) + x2 * splat(0.000_002_752_6)))))
+}
+
+/// A well-mixed value in `0..1` from an integer key.
+@overflow(wrap)
+@inline
+pub fn hash01(key: u32) -> f32 {
+    let h: u32 = key * 0x9e37_79b9
+    h = (h ^ (h >> 16)) * 0x85eb_ca6b
+    h = (h ^ (h >> 13)) * 0xc2b2_ae35
+    h = h ^ (h >> 16)
+    (h >> 8).to_f32() * 0.000_000_059_604_645
+}

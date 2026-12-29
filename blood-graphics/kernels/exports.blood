@@ -1,0 +1,60 @@
+/// The functions that JavaScript calls. A slice arrives as a pointer and a length.
+namespace graphics
+
+@export("blood_graphics_noise")
+pub fn noise_fill(mut out: [u8], size: u32) { graphics.noise.fill(mut out, size) }
+
+@export("blood_graphics_hole_table")
+pub fn hole_table(mut out: [f32], width: u32, height: u32, distance: f32, sweep: f32) {
+    graphics.hole.table(mut out, width, height, distance, sweep)
+}
+
+@export("blood_graphics_hole_shadow")
+pub fn hole_shadow(distance: f32) -> f32 { graphics.hole.shadow_angle(distance) }
+
+@export("blood_graphics_liquid_step")
+pub fn liquid_step(mut drops: [f32], dt: f32, time: f32, px: f32, py: f32, pz: f32, pull: f32) {
+    graphics.liquid.step(mut drops, dt, time, px, py, pz, pull)
+}
+
+@export("blood_graphics_liquid_mesh")
+pub fn liquid_mesh(drops: [f32], mut field: [f32], mut cells: [u32], mut vertices: [f32], mut indices: [u32], mut counts: [u32]) {
+    graphics.liquid.mesh(drops, mut field, mut cells, mut vertices, mut indices, mut counts)
+}
+
+@export("blood_graphics_attractor_scatter")
+pub fn attractor_scatter(mut x: [f32], mut y: [f32], mut z: [f32]) { graphics.attractor.scatter(mut x, mut y, mut z) }
+
+@export("blood_graphics_attractor_step")
+pub fn attractor_step(shape: u32, mut x: [f32], mut y: [f32], mut z: [f32], mut xy: [u32], mut zs: [u32], dt: f32) {
+    graphics.attractor.step(shape, mut x, mut y, mut z, mut xy, mut zs, dt)
+}
+
+@export("blood_graphics_atoms_lattice")
+pub fn atoms_lattice(mut out: [f32], structure: u32) -> u32 { graphics.atoms.lattice(mut out, structure) }
+
+@export("blood_graphics_atoms_step")
+pub fn atoms_step(mut state: [f32], target: [f32], mut grid: [u32], mut next: [u32], mut bonds: [u32], dt: f32, time: f32, heat: f32, melt: f32, reach: f32) -> u32 {
+    graphics.atoms.step(mut state, target, mut grid, mut next, mut bonds, dt, time, heat, melt, reach)
+}
+
+@export("blood_graphics_dendrites_clear")
+pub fn dendrites_clear(mut state: [f32], undercooling: f32) { graphics.dendrites.clear(mut state, undercooling) }
+
+@export("blood_graphics_dendrites_seed")
+pub fn dendrites_seed(mut state: [f32], x: f32, y: f32, radius: f32, angle: f32) {
+    graphics.dendrites.seed(mut state, x, y, radius, angle)
+}
+
+@export("blood_graphics_dendrites_step")
+pub fn dendrites_step(mut state: [f32], folds: u32, cooling: f32, noise: f32, tick: u32) {
+    graphics.dendrites.step(mut state, folds, cooling, noise, tick)
+}
+
+@export("blood_graphics_dendrites_image")
+pub fn dendrites_image(state: [f32], mut out: [f32]) -> f32 { graphics.dendrites.image(state, mut out) }
+
+@export("blood_graphics_orbital_bake")
+pub fn orbital_bake(mut out: [f32], size: u32, first: u32, last: u32, extent: f32, n: u32, l: u32, m: u32, balance: f32) -> f32 {
+    graphics.orbitals.bake(mut out, size, first, last, extent, n, l, m, balance)
+}
