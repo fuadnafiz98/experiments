@@ -356,7 +356,7 @@ The rule of question 5 asks for 1.5 times the throughput in three of four mixes 
 
 Where the time of small tenants goes (samples of the thread that holds the interpreter lock, 1 and 8 clients alike): 45 % in the event loop, that is HTTP parsing, FastAPI, middleware and JSON; 34 to 36 % in the evaluation of the query, of it 8 to 11 % in the distances; the rest in admission, the transaction and handing work to threads. No single function has more than 7 %. With 8 clients throughput falls although the work is the same, so the loss is the change between threads.
 
-Not done at the gate: `delphi.py`, `readwise.py`, `atlassian.py` and the single searches of `linear.py`, the phase with two columns in a story script, the targets at full scale, and `benchmarks/concurrency_limit.py`.
+Not done at the gate: `delphi.py`, `readwise.py`, `atlassian.py` and the single searches of `linear.py` (done later, see [Full replays](#full-replays)), the phase with two columns in a story script, the targets at full scale, and `benchmarks/concurrency_limit.py`.
 
 ### Round U2: tenants do not disturb each other
 
@@ -784,24 +784,48 @@ Measured on 2026-12-28 with models served by `llama-server` (build 13741) on a l
 | `REEF_ANN_PROBES=32` | probes | 0.944 | 0.3 | 0.984 | 158 | 268 | 125 MB |
 | `REEF_ANN_PROBES=64` | probes | 0.971 | 0.5 | 0.994 | 295 | 363 | 104 MB |
 
-- **By default the trial of the probes refused them on this column, narrowly (0.925, it asks for 0.93), and every search read all vectors from disk.** The answers are exact and 33 times slower than from memory. With the synthetic copies of [Real embeddings](#real-embeddings) the trial had accepted the probes, so those figures said too much about real data.
+- **By default the trial of the probes refused them on this column, narrowly (0.925, it asks for 0.93), and every search read all vectors from disk.** The answers are exact and 33 times slower than from memory. A second load of the same rows trained other clusters, which passed the trial narrowly: 0.959 recall at 203 ms. A column so near the limit can go either way. With the synthetic copies of [Real embeddings](#real-embeddings) the trial had accepted the probes, so those figures said too much about real data.
 - Raising `REEF_VECTOR_CACHE_BYTES` above the size of the column (rows × dimensions × 4 bytes) is the first thing to do here too: exact, and faster than any number of probes tried.
 - No question lost all its rows with 32 or 64 probes. Two of 500 lost more than half with 32.
 - In the same memory setting, 100 questions gave hit@10 0.94 for BM25 (p50 105 ms) and 0.99 for hybrid (172 ms).
 
 **Limits of this run.** The labels of the 60 questions were chosen from what the paid model, BM25 and hybrid had found, which favours those; nobody has checked them. The Quora labels come from people, but the texts are short and the task is finding the same question, not an answer. 128 probes were not measured. All times are from a shared machine.
 
+## Full replays
+
+The four replays that were left ran on 2026-12-29 at the full size of the scripts, on a laptop in a container, one after the other. "Before" is the older measurement under [Measured on Reef](#measured-on-reef), from **another machine**, so the ratio is not only the work done since. Targets are those of rounds U1 and U2.
+
+| Story | What | Before | Now | Target |
+| --- | --- | --- | --- | --- |
+| Delphi | Vector search, 15,000 x 1,024 | 50 ms | 9.6 ms | 15 |
+| Delphi | Vector search, 104,000 x 1,024 | 182 ms | 25 ms | 60 |
+| Delphi | Whole question, p50 / p99 | 470 / 804 ms | 333 / 610 ms | |
+| Delphi | Delete 105 of 105,000 by filter | 1.4 s | 140 ms | **100, missed** |
+| Delphi | Mixed load, 1 / 4 / 8 / 16 clients | 7.6 / 4.8 / 4.3 / 2.9 per s | 14.7 / 15.4 / 10.9 / 10.9 per s | |
+| Readwise | Reader with 100,000 highlights, hybrid | 1,744 ms | 151 ms | 400 |
+| Readwise | Four vector searches at once on 120,000 | 21.2 s | 0.63 s | 2.5 s |
+| Atlassian | 120,000 chunks: vector / hybrid with permissions | 74 / 543 ms | 14 / 113 ms | |
+| Atlassian | Facets under permissions | 572 ms | 57 ms | 80 |
+| Atlassian | Longest write of others while a tenant of 120,000 is deleted | 503 three times | 212 ms, none refused | 250 |
+| Atlassian | Rows of that tenant gone after | 54 to 62 s | 167 s | **60, missed** |
+| Linear | Search over six tables of 40,000 / with permissions | 397 / 814 ms | 139 / 267 ms | |
+| Linear | 45,000 actions behind | 281 to 328 ms | 199 ms | |
+
+Recall was 1.0 wherever a replay measures it, every write was found at once, and no older edit replaced a newer one.
+
+Many clients remain the weak side: Atlassian's small tenants get 87 answers per second with one client and 50 with eight. With 16 to 32 clients some requests are refused with 429. Eight Linear users who search six tables at once and do not repeat refused requests got no complete answer at all; with the repeats of the SDK all succeed.
+
 ## State
 
 | Round | Lane | Item | State |
 | --- | --- | --- | --- |
-| U1 | A vectors | U1-A1 float32 first pass | partly, code complete; left: the target for 105,000 x 1,024: 76 ms on a shared machine instead of 60 (15,000 x 1,024: 15.3 of 15). To do at the gate: `delphi.py` |
-| U1 | A | U1-A2 path by cache fit | partly, code complete; left: two columns in turn: 1.6 times one alone instead of 1.5. A column in use now gives way to one that was searched 8 times since. To do at the gate: `readwise.py`, `atlassian.py`; the phase with two columns is not in a story script yet |
-| U1 | A | U1-A3 exact ranking of filter members and id lists | partly, code complete; left: the times: 10,000 ids cost 15 ms more than no filter instead of 10 (before the check of long lists became faster by about 2 ms for integers and 13 ms for UUIDs), 9 of 40 teams 6 ms instead of 5. `fal.py` ran at the gate at scale 0.25: hybrid with 1,000 ids 20 ms above no list instead of 43. Not run: `linear.py` for single searches |
+| U1 | A vectors | U1-A1 float32 first pass | done: `delphi.py` data, vector search 9.6 ms on 15,000 x 1,024 and 25 ms on 104,000, see [Full replays](#full-replays) |
+| U1 | A | U1-A2 path by cache fit | partly, code complete; left: two columns in turn: 1.6 times one alone instead of 1.5. A column in use now gives way to one that was searched 8 times since. `readwise.py` and `atlassian.py` meet their targets, see [Full replays](#full-replays). The phase with two columns is not in a story script yet |
+| U1 | A | U1-A3 exact ranking of filter members and id lists | partly, code complete; left: the times: 10,000 ids cost 15 ms more than no filter instead of 10 (before the check of long lists became faster by about 2 ms for integers and 13 ms for UUIDs), 9 of 40 teams 6 ms instead of 5. `fal.py` ran at the gate at scale 0.25: hybrid with 1,000 ids 20 ms above no list instead of 43. `linear.py`: single searches measured, see [Full replays](#full-replays) |
 | U1 | A | U1-A4 recall figures and plan label | done |
 | U1 | B writes | U1-B1 packed vector columns (K81, K82) | done |
 | U1 | B | U1-B2 logical bytes in the metadata | done |
-| U1 | B | U1-B3 filter writes through the index | partly, code complete; left: the target for 105 of 105,000 documents: 101 and 115 ms instead of 100, with a separate driver. To do at the gate: `delphi.py` |
+| U1 | B | U1-B3 filter writes through the index | partly, code complete; left: the target for 105 of 105,000 documents: 101 and 115 ms instead of 100, with a separate driver. `delphi.py`: 140 ms |
 | U1 | C access and errors | U1-C1 grants by exact name | done |
 | U1 | C | U1-C2 error forms | partly: done with the audit rows; left: A43: a query over its time limit is not repeated by SDKs unless `REEF_REFERENCE_STATUS=1` |
 | U1 | C | U1-C3 embeddings cut to the column | done |
@@ -810,7 +834,7 @@ Measured on 2026-12-28 with models served by `llama-server` (build 13741) on a l
 | U1 | audit | S137, W160 | done: a schema drop counts the documents that lost a value; the asynchronous copy route takes only `copy_from_namespace` |
 | U1 | audit | K74 | left as it is: the answer says `sse: false`, because Reef does not encrypt by default. The row is partial, as S194 |
 | U1 | audit | A42, A45, A51, A54, A55, A56, A58, A76 | done; A43 see U1-C2 |
-| U1 | gate | Full test pass; concurrency default decided from the measurement | partly: all checks pass and the rule for the default is not met, so it stays 8; left: `delphi.py`, `readwise.py`, `atlassian.py`, single searches of `linear.py`, two columns in a story script |
+| U1 | gate | Full test pass; concurrency default decided from the measurement | partly: all checks pass and the rule for the default is not met, so it stays 8; the replays ran on 2026-12-29, see [Full replays](#full-replays); left: two columns in a story script |
 | U2 | A lifecycle | U2-A1 delete in steps | partly: with 100,000 documents nothing gets 503, but the longest write beside the removal took 0.87 s and the removal 227 to 258 s, see the result of the gate. Left: steps of up to 0.5 s where 25 ms are the aim. At scale 0.2: a tenant of 24,000 chunks is deleted in 42 ms (9.6 to 15.9 s before); the longest write of another tenant meanwhile took 178 to 248 ms |
 | U2 | A | U2-A2 group commit | partly: built and checked by `Durability.tla`; single mails from 32 connections 1.18 times and small namespaces 1.26 times the rate before instead of 1.4, 25 mails/s beside four searching clients instead of 80. Left: one processor under the interpreter lock is the limit; merge the schema once for each request, let the holder of the write lock go before searches |
 | U2 | A | U2-A3 startup in one read; reclaim retry | done: 0.02 s at 6,003 namespaces, 0.7 s at 300,001 |
@@ -826,8 +850,8 @@ Measured on 2026-12-28 with models served by `llama-server` (build 13741) on a l
 | U2 | gate | Full test pass; load, noisy-neighbour and delete measurements | partly: all checks pass and the measurements are done. Two targets are not met: with 8 clients throughput is about half of that with one (L1), and beside the removal of 100,000 documents a write waits up to 0.87 s instead of 0.25 (U2-A1) |
 | U3 | A encrypted | U3-A1 encrypted namespaces from memory | open, needs answer 2 |
 | U3 | A | U3-A2 probed clusters from memory | open |
-| U3 | B copies and branches | U3-B1 copy and branch in steps; row D5 | open |
-| U3 | C models and memory | U3-C1 endpoints per model, documented names | open |
+| U3 | B copies and branches | U3-B1 copy and branch in steps; row D5 | done, see item 4.3 of [PLAN-PARITY.md](PLAN-PARITY.md): other writes wait 131 to 229 ms at 150,000 rows. Time still grows with the size |
+| U3 | C models and memory | U3-C1 endpoints per model, documented names | done, see round 1 of [PLAN-PARITY.md](PLAN-PARITY.md) |
 | U3 | C | U3-C2 memory after bursts | open |
 | U3 | C | U3-C3 cache fields | open |
 | U3 | gate | Full test pass; measurements | open |

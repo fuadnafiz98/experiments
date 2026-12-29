@@ -1,6 +1,6 @@
 # Handoff: Reef and Shoal, and the next step on a GPU machine
 
-Written 2026-12-28. Everything described here is on `master`. Nothing lives only in a side branch.
+Written 2026-12-28, brought up to date 2026-12-29. Everything described here is on `master`. Nothing lives only in a side branch.
 
 ## What this repository holds
 
@@ -30,20 +30,20 @@ One full pass on the final tree, in the default body format 2 and again in forma
 
 | Check | Result |
 | --- | --- |
-| Lint and format | clean, 414 files |
-| Whole Reef suite, format 2 (default) | 4,847 passed, 2 skipped, 0 failed |
-| Whole Reef suite, `REEF_BODY_FORMAT=1` | 4,847 passed, 2 skipped, 0 failed |
+| Lint and format | clean |
+| Whole Reef suite, format 2 (default) | 5,190 passed, 4 skipped, 0 failed |
+| Whole Reef suite, `REEF_BODY_FORMAT=1` | 5,191 passed, 3 skipped, 0 failed |
 | Lean and TLA+ models | 58 of 58 |
 | Refinement checks | pass |
 | Official SDK fixtures | 121 of 121 |
 | Locked answers | 207 of 207 |
 | Compatibility suite | 496 cases as recorded |
 | Differential tests, all modes | pass |
-| Shoal tests against this Reef | 373 passed, 1 skipped, typecheck clean |
+| Shoal tests against this Reef | 386 passed, 1 skipped, typecheck clean; 28 browser tests passed |
 
-API map: 1,436 of 1,682 applicable documented items done (85.4 %), 210 partial, 36 missing, 165 not applicable to a single instance.
+API map: 1,466 of 1,682 applicable documented items done (87.2 %), 182 partial, 34 missing, 165 not applicable to a single instance.
 
-Not run: the Node SDK comparison, any workload at full customer scale, GitHub's own run on the last commit. Shoal's browser tests and its video were not repeated after the last round.
+Not run: any workload at full customer scale, and Shoal's video.
 
 ## What the last rounds changed
 
@@ -69,6 +69,10 @@ Not run: the Node SDK comparison, any workload at full customer scale, GitHub's 
 - Audit log, off by default: `REEF_AUDIT_LOG=1` writes one JSON line per data request beside the database, with a short hash of the key and never the key or document contents.
 - A run with real embeddings (below).
 
+### Parity round, 2026-12-29
+
+Three audits, five rounds of work and the checks with local models: [PLAN-PARITY.md](PLAN-PARITY.md) has the results. A query without `rank_by` is accepted now.
+
 ## What is still open
 
 | Item | Detail |
@@ -81,7 +85,7 @@ Not run: the Node SDK comparison, any workload at full customer scale, GitHub's 
 | Fair share tail | In a skewed mix with 16 clients the slow tail is worse (Pylon p95 about 0.55 to 0.78 s) while the median is better. |
 | Shared commits | Single writes gained 1.18 to 1.26 times, target 1.4. |
 | Timed-out query | Still tells SDKs not to retry unless `REEF_REFERENCE_STATUS=1`. |
-| Not started | Round U3 (index for encrypted namespaces, branches in steps, an endpoint per model) and U4-C1 (word positions for phrase filters). No need was named. |
+| Not started | An index for encrypted namespaces (U3-A1) and word positions for phrase filters (U4-C1). No need was named. |
 | Branch cleanup | The session that wrote this could not delete branches on GitHub. Every branch other than `master` that this work created is merged and can be deleted there. |
 
 ## The real-embeddings run

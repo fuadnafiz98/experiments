@@ -1,6 +1,6 @@
 # Plan: closing what is left against turbopuffer, and using local models
 
-Written and approved on 2026-12-29.
+Written, approved and carried out on 2026-12-29. Everything is done except check 5.10, which needs a person. The results are [at the end](#results); the tables before them describe the state before the work.
 
 ## Where Reef stands
 
@@ -86,6 +86,39 @@ They cost nothing now. Checks 5.1 to 5.4 can start at once, the others follow th
 ## Order
 
 Round 1, then 2, 3 and 4. Rounds 1 and 2 share no files except in 2.1, so 2.2 to 2.6 can run beside round 1. After each round: `scripts/verify.sh`, both body formats, Shoal's tests, the API map corrected, and a review by an agent that did not write the code.
+
+## Results
+
+The API map went from 1,436 to 1,466 done rows of 1,682 (87.2 %); 182 are partial and 34 missing. What is left there describes the hosted service or is a decided difference. The exceptions are listed under "Left".
+
+| Round | Result |
+| --- | --- |
+| 1 Real models | Done. Long passages, questions and texts are cut to what the model takes and never fail a whole request. Each model has its own address, name and aliases |
+| 2 Small differences | Done. Recall works on any vector column and with a text, a query without `rank_by` answers in the order of the ids, and every method of the newest SDKs is tested against the official schemas |
+| 3 Languages | Done. Parts of Chinese and Japanese compounds are found, stopwords are the documented kind, Dutch word forms match. Text indexes of the languages concerned are rebuilt once at the next start |
+| 4 Speed | Done. On 40,000 documents: phrases in sorted pages 2,155 to 2,390 ms before, 11 to 14 now; formulas with BM25, attributes or sparse vectors 471 to 699 before, 29 to 53 now. Large copies are stored in steps |
+
+Two independent reviews read the changes and tried to break them with about 1.2 million random comparisons, 88 kills in the middle of a copy and concurrent writers. They found no wrong answer and no lost data. The six small defects that they found, and an older error 500 of word highlights, are fixed.
+
+| Check | Result |
+| --- | --- |
+| 5.1 Settings of the embedding model | Right answer in the top 5 of 60 questions: 82 % with 1,024 dimensions and the question instruction, 75 % with 512, 70 % with 256, and 62 % with 1,024 but no instruction. f16 gave the same ten rows as f32 for every question |
+| 5.2 Customer replays at the full size of the scripts | Four ran, with no wrong answer. See "Full replays" in [PLAN-USE-CASES.md](PLAN-USE-CASES.md) |
+| 5.3 150,000 embedded rows, 1,024 dimensions | Branch 25 s, copy 136 s. Other writes waited at most 131 and 229 ms and none failed. All three export the same rows, and 40 of 40 searches gave equal answers. An export with vectors takes about 270 s |
+| 5.4 The test that failed once | Very likely the test of the log size: SQLite removes the log file when no connection is open. The test is fixed. Two others depend on the speed of the machine: one read the clock before the state and is fixed, the other gives a search 0.5 s and failed once beside another full run |
+| 5.5 Model server stopped, slow, busy, full, or failing in a write | Answers 502, 504, 504, 429 and 502. Nothing half written. Searches without a model took at most 70 ms meanwhile |
+| 5.6 Recall by Reef's own endpoint, 150,000 rows | 1.0 with the column in memory. With default memory it timed out, since it read the whole column for each of 25 samples. It reads it once now: 10 s, recall 0.93 to 0.97 |
+| 5.7 Chinese, 30 questions | BM25 has the right passage first for 28 instead of 26 and finds all (27 before); hybrid 29 first instead of 28 |
+| 5.8 Shoal's agent on 166 questions, local model | 139 correct (84 %), all 13 private facts kept, half the answers within 2.2 s |
+| 5.9 Shoal with reranking | On questions with typos 82 instead of 71 of 103 in the top 5. On reworded ones 42 of 60 with and without it, but the right one first 33 times instead of 25. It does not reach the paid embedding model (51) |
+| 5.10 Labels checked by a person | Open |
+
+**Left**
+
+- A phrase inside a score formula, and counts of a common phrase, still read documents (F98).
+- A copy into a namespace that exists and is empty is one transaction and holds up other writers.
+- Copies have no TLA+ model of their own; `VERIFICATION.md` says what covers them.
+- Pages with whole vectors are slow to export, because each number is written as text.
 
 ## Not planned
 
