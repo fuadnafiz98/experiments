@@ -1,0 +1,26 @@
+shader tilt_shift(
+    float half_height = 0.2,
+    float aspect = 0.5625,
+    float shift_x = 0.0,
+    float shift_y = 0.0,
+    vector plane_normal = vector(0, 0, 1),
+    float plane_distance = 10.0,
+    float aperture = 0.1,
+    float ring = 0.25,
+    output point position = point(0),
+    output vector direction = vector(0, 0, 1),
+    output color throughput = color(1))
+{
+    point raster = camera_shader_raster_position();
+    vector pinhole = vector(
+        ((raster[0] - 0.5) * 2.0 * aspect + shift_x) * half_height,
+        ((raster[1] - 0.5) * 2.0 + shift_y) * half_height,
+        1.0);
+    vector sample = camera_shader_random_sample();
+    float radius = sqrt(sample[0]);
+    float angle = M_2PI * sample[1];
+    float facing = dot(pinhole, plane_normal);
+    position = point(radius * cos(angle), radius * sin(angle), 0) * aperture;
+    direction = normalize(pinhole - vector(position) * facing / plane_distance);
+    throughput = color(1.0 - ring + ring * 2.0 * radius * radius);
+}

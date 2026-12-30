@@ -20,6 +20,12 @@ Play with a blooming orchid, a fluttering butterfly and a drifting jellyfish. Ad
 
 ![Dither Garden playground with the orchid selected](docs/screenshots/dither-orchid.png)
 
+## [Miniature](miniature/)
+
+Build small worlds in 3D and photograph them through a simulated tilt-shift lens, so they look like model railways. It has a kit of reusable parts and three finished scenes to copy from.
+
+![Three rendered scenes: a tram terminal, a night city with blurred lights, and an orange railcar beside winter fields](docs/screenshots/miniature.jpg)
+
 ## [WAG Coding Workspace](wag-coding-workspace/)
 
 A web workspace for exploring a TypeScript project, asking a coding agent for edits, and reviewing changes before applying them. Agent access uses short-lived, scoped Workload Authorization Grants (WAG). It runs as a scripted demo or connects to free OpenRouter models for live responses. See the [deployment instructions](wag-coding-workspace/#publish-on-cloudflare-free) to share it.
