@@ -10,15 +10,17 @@ const RADIUS = 4.4
 const RING = 6
 
 export type Hole = { x: number; y: number; r: number; hold?: "xy" | "y"; pull?: [x: number, y: number] }
-export type Plan = { name: string; holes: Hole[]; more: [number, number][]; round: number; force: number }
+export type Plan = { name: string; holes: Hole[]; more: [number, number][]; round: number; force: number; gap?: [x: number, y: number, r: number] }
 
-/** Holes that are held or pulled, and further corners of the plate. `force` is the usual load in kN. */
+/** Holes that are held or pulled, and further corners of the plate. `force` is the usual load in kN, and `gap` is an opening that stays free. */
 export const PLANS: Plan[] = [
   { name: "Bridge", force: 15, round: 16, more: [[58, 92], [134, 92]], holes: [{ x: 20, y: 24, r: 7, hold: "xy" }, { x: 172, y: 24, r: 7, hold: "y" }, { x: 96, y: 24, r: 7, pull: [0, -1] }] },
   { name: "Wing rib", force: 5, round: 14, more: [], holes: [{ x: 24, y: 92, r: 7, hold: "xy" }, { x: 20, y: 24, r: 7, hold: "xy" }, { x: 172, y: 70, r: 7, pull: [0.2, -0.98] }] },
   { name: "Rocker", force: 2.5, round: 15, more: [], holes: [{ x: 30, y: 24, r: 9, hold: "xy" }, { x: 62, y: 92, r: 6.5, pull: [-0.95, 0.3] }, { x: 170, y: 40, r: 6.5, pull: [-0.25, 0.97] }] },
   { name: "Drive", force: 3.5, round: 13, more: [], holes: [{ x: 96, y: 56, r: 11, hold: "xy" }, { x: 56, y: 92, r: 6, pull: [-0.67, -0.74] }, { x: 136, y: 92, r: 6, pull: [-0.67, 0.74] }, { x: 136, y: 20, r: 6, pull: [0.67, 0.74] }, { x: 56, y: 20, r: 6, pull: [0.67, -0.74] }] },
   { name: "Carrier", force: 4, round: 13, more: [], holes: [{ x: 20, y: 34, r: 7, hold: "xy" }, { x: 84, y: 20, r: 7, hold: "xy" }, { x: 128, y: 92, r: 7, pull: [0.94, -0.34] }, { x: 172, y: 42, r: 7, pull: [-0.3, -0.95] }] },
+  { name: "Hanger", force: 9, round: 18, more: [], holes: [{ x: 96, y: 88, r: 8, hold: "xy" }, { x: 20, y: 26, r: 7, pull: [-0.35, -0.94] }, { x: 172, y: 26, r: 7, pull: [0.35, -0.94] }] },
+  { name: "Panel", force: 7, round: 14, more: [], gap: [96, 56, 17], holes: [{ x: 26, y: 20, r: 6.5, hold: "xy" }, { x: 26, y: 92, r: 6.5, hold: "xy" }, { x: 166, y: 92, r: 6.5, pull: [0.99, 0.13] }, { x: 166, y: 20, r: 6.5, pull: [-0.99, 0.13] }] },
 ]
 
 type Level = { nx: number; ny: number; stiff: Block; sx: Block; sy: Block; dx: Block; dy: Block; u: Block; v: Block; bu: Block; bv: Block; fu: Block; fv: Block }
@@ -50,7 +52,8 @@ export function outline(plan: Plan) {
       const t = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / long ** 2))
       near = Math.min(near, Math.hypot(x - ax - dx * t, y - ay - dy * t))
     })
-    return (far > 0 ? near : -near) - plan.round
+    const [gx, gy, gr] = plan.gap ?? [0, 0, -Infinity]
+    return Math.max((far > 0 ? near : -near) - plan.round, gr - Math.hypot(x - gx, y - gy))
   }
 }
 
@@ -295,7 +298,7 @@ export class Carving {
     this.fill()
     this.round++
     this.history.push(this.work)
-    this.settled = this.hard === 9 && Math.abs(this.share - wanted) < 0.004 && (this.change < 0.05 || this.round - this.again > 180)
+    this.settled = this.hard === 9 && Math.abs(this.share - wanted) < 0.004 && (Math.abs(this.work / (this.history[this.round - 13] ?? 1) - 1) < 0.003 || this.round - this.again > 180)
     yield
     this.see()
   }

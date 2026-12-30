@@ -61,7 +61,7 @@ export const SCENES: SceneInfo[] = [
   {
     id: "shape",
     name: "Shape finder",
-    about: "A full plate loses all the metal it does not need. The solver balances the forces on 21,504 small squares, takes metal from where it does little, and starts again. Engineers call this topology optimization.",
+    about: "A full plate loses all the metal it does not need. The solver balances the forces on 21,504 small squares, takes metal from where it does little, and starts again. Engineers call this topology optimization. Inspired by Flux by Gökay Aydoğan.",
     tap: "Tap beside a yellow arrow to turn its pull. The part grows into a new shape.",
     settings: [
       { kind: "choice", key: "plan", label: "Part", options: PLANS.map((plan) => plan.name), value: 0, place: "pictures" },

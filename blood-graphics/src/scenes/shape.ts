@@ -46,7 +46,7 @@ vec4 look(vec2 p) { return texture(uPicture, (p + 0.5) / vec2(${NX + 1}.0, ${NY 
 void main() {
   vec3 v = normalize(uEye - vWorld);
   vec3 n = normalize(vNormal);
-  vec4 here = look(vPlan);
+  vec4 here = look(vPlan - (uTop > 0.5 ? vec2(0.0) : vec2(vNormal.x, -vNormal.z) * 2.2));
   float ring = 0.0;
   vec3 streak = vec3(1.0, 0.0, 0.0);
   if (uTop > 0.5) {

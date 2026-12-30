@@ -1,12 +1,15 @@
 # Blood Graphics
 
-Thirty real-time scenes for the web. The simulations are written in [Blood](https://github.com/anomalyco/blood), compiled to WebAssembly with SIMD, and drawn with WebGL 2 shaders in a worker.
+Thirty-three real-time scenes for the web. The simulations are written in [Blood](https://github.com/anomalyco/blood), compiled to WebAssembly with SIMD, and drawn with WebGL 2 shaders in a worker.
 
 | Scene | Blood computes | Shaders draw |
 | --- | --- | --- |
 | Atoms | The forces between up to 2,500 aluminium and magnesium atoms and their motion | Metal spheres or dots coloured by element and speed, with measurements |
 | Test lab | Pull, crush, bend, twist, dent, impact and fatigue tests on a specimen of up to 5,000 points and 38,000 bonds | A smooth metal surface bent by cross-sections of the points, with torn faces, glass splinters and tools. It can be shown as machined metal, chrome, stress, damage, a thermal image or an X-ray |
 | Stress solver | Finite elements with yielding and hardening on a plate with a hole, slot or notch, or on a beam: up to 1,845 nodes, solved again at every step | The bent part with its elements, coloured by stress, pull or push, or plastic stretch |
+| Shape finder | The forces on 21,504 plate elements with a multigrid solver, and which of them can lose their metal, round after round | The carved plate with bright edges, coloured by stress or movement |
+| Crash stop | The 24 main ways in which a steel stop swings, from 3D finite elements, and the force between it and a parcel every 0.4 millionths of a second | The bending stop, enlarged and about 1,300 times slower, with a see-through parcel |
+| Part tester | A beam, wrench, bracket and wheel of up to 6,364 nodes in curved 3D elements | The bent part with its elements, coloured by stress or movement, over the outline of its first shape |
 | Milling | The planned path of a flat and a round tool, and the metal that they take from 57,600 heights | The block, the tools and the chips |
 | Wing | The pressure, friction, lift and drag of a wing with a flap, the lines of its wind, and a search for its best shape | The cut open wing with its joints, and glowing lines that change from orange to cyan as the air calms |
 | Rotor | How a shaft of 16 beam elements with discs and springy bearings shakes at any speed | The bending shaft, slowed down and enlarged |
@@ -34,7 +37,7 @@ Thirty real-time scenes for the web. The simulations are written in [Blood](http
 
 Tap or click a scene to act on it: strike a crystal, place a needle, play a bar or drop a black hole. In the fluid scenes and the bay, dragging stirs or paints. Elsewhere, drag to turn, scroll or pinch to zoom. The arrow keys, `+` and `-` do the same when the picture has focus. Every scene has its own page, such as `/dendrites`. Older links such as `/#dendrites` still work.
 
-The name at the top opens a gallery of the scenes. The buttons at the bottom show the main settings and their values: press one to open its choices above, and tap the scene to close them. The Test lab and the Stress solver arrange them around the specimen instead: heat on the left, load on the right, the material at the top right, pictures at the bottom, and the result at the top left. The smaller panels are see-through until you touch them. The button at the top right explains the scene and holds the other settings.
+The name at the top opens a gallery of the scenes. The buttons at the bottom show the main settings and their values: press one to open its choices above, and tap the scene to close them. The Test lab, the Stress solver and the three scenes of solid parts arrange them around the specimen instead: heat on the left, load on the right, the material at the top right, pictures at the bottom, and the result at the top left. The smaller panels are see-through until you touch them. The button at the top right explains the scene and holds the other settings.
 
 ## Stress solver
 
@@ -84,7 +87,7 @@ Both scenes share one model in `src/scenes/alloys.ts`, so every input acts on ev
 
 ## Light and colour
 
-- Atoms, Test lab, Stress solver, Milling, Rotor, Al-Mg-Si and Chimes stand in a room with one broad key light, a shadow map whose edges are sharp near the contact and soft further away, a reflecting floor, contact shadows and faint light rays. `src/engine/light.ts` holds all of it. The set-up follows the lighting notes of [Bloodshot](https://github.com/anomalyco/bloodshot). No code was copied from it.
+- Atoms, Test lab, Stress solver, Shape finder, Crash stop, Part tester, Milling, Rotor, Al-Mg-Si and Chimes stand in a room with one broad key light, a shadow map whose edges are sharp near the contact and soft further away, a reflecting floor, contact shadows and faint light rays. `src/engine/light.ts` holds all of it. The set-up follows the lighting notes of [Bloodshot](https://github.com/anomalyco/bloodshot). No code was copied from it.
 - On a slow device the rays, contact shadows and shadow edges use fewer samples, and the reflection is left out. The image on the floor never has soft shadows or brushed streaks.
 - The rooms are a studio and a workshop with lamps, windows and a concrete floor. Each one has its own floor, background and reflections.
 - The machines of the test lab are modelled in `src/scenes/parts.ts` from rounded outlines that are turned or cut, with screws, knurling, threads, yellow paint and black and yellow warning stripes. A striped safety line is painted on the floor around them. `src/scenes/specimen.ts` draws the specimen.
@@ -152,8 +155,17 @@ From GitHub: create a Worker in the Cloudflare dashboard, connect this repositor
 
 The controls show when the site was last built, in the time zone of the visitor. `wrangler.jsonc` also sets the address `viz.fuadnafiz98.com`.
 
+## Solid parts in 3D
+
+`tools/meshes.py` builds the parts with [Gmsh](https://gmsh.info) and stores them in `src/meshes`. `kernels/tetra.blood` solves them with ten-node tetrahedra and a sparse Cholesky factorisation when a scene opens. `src/scenes/tetra.ts` then finds 24 shapes for each part. Every steady load is an exact sum of them, so the sliders need no new solution, and `src/scenes/crash.ts` lets the same shapes swing after a blow.
+
+`kernels/carve.blood` carves the plates of the Shape finder. It keeps the stiffest use of a given amount of metal, with a smallest width for the bars. The scene is inspired by [Flux](https://github.com/gokayfem/flux-topology-optimization) by Gökay Aydoğan, and shares no code with it.
+
 ## Accuracy
 
+- Movement of the 3D parts is within 1% of [scikit-fem](https://github.com/kinnala/scikit-fem) on the same meshes of a beam, a wrench and a bracket. A test compares a beam with beam theory within 2%. The parts stay elastic: above the yield strength the scene only warns. Stress close to a clamp or at a sharp corner depends on the mesh and is left out of the weakest spot. All metals share one ratio of side strain, 0.33.
+- In Crash stop the parcel is a stiff block that touches one pad. The stiffness of the steel contact and the small losses are estimates. A test checks the momentum. The rods stay elastic.
+- The Shape finder works in two dimensions and looks for stiffness only, not for the lowest stress. Bars could buckle, which it does not check.
 - Atoms move by the tight-binding forces of Cleri and Rosato, *Tight-binding potentials for transition metals and alloys* (1993), cut off after the second neighbours. The bond lengths are set so that the crystals keep their measured cells. Values for aluminium next to magnesium are averages of the two metals, so Mg17Al12 is approximate and its surface loosens. One second shows about half a picosecond. Tests check that the forces are the slope of the energy, that the energy stays constant, and that each crystal holds when cold and flows when hot.
 - Crystals this small melt sooner than large ones, and the shortened forces lower it further. The temperature is scaled so that melting starts near the real melting point.
 - The floating drop swings at the rates of Rayleigh (1879) and fades by the viscosity rates of Lamb, from handbook surface tension, density and viscosity. This holds for small swings. A poked drop here swings a little further than that, and its speed is slowed down as shown.
