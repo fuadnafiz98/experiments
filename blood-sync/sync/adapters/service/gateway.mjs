@@ -32,7 +32,7 @@ class Link{
   terminate(){if(this.readyState===WebSocket.OPEN){this.detach();this.shut()}}
   close(){this.terminate()}
 }
-export function gateway({combine=false,packed=false,gather=false,linger=0,window=1,relayed=()=>false,early=null,store,key,cert,entries,metricsToken,trace=()=>{},limit=16*1024*1024,capacity=12000,scheduler,catchupBytes=4096,writable=()=>true,telemetry=()=>({})}){
+export function gateway({access=()=>{},combine=false,packed=false,gather=false,linger=0,window=1,relayed=()=>false,early=null,store,key,cert,entries,metricsToken,trace=()=>{},limit=16*1024*1024,capacity=12000,scheduler,catchupBytes=4096,writable=()=>true,telemetry=()=>({})}){
   if(!Number.isInteger(catchupBytes)||catchupBytes<4096||catchupBytes>16384)throw Error('invalid catch-up page size')
   if(!Number.isInteger(window)||window<1||window>32)throw Error('invalid push window')
   if(!Number.isFinite(linger)||linger<0||linger>50||(linger&&!gather))throw Error('invalid linger')
@@ -452,7 +452,10 @@ export function gateway({combine=false,packed=false,gather=false,linger=0,window
         if(b&&a.user===b.user&&a.device===b.device&&a.tenant===b.tenant&&a.expires===b.expires&&a.write===b.write&&
           a.rooms.size===b.rooms.size&&[...a.rooms].every(r=>b.rooms.has(r)))next.set(hash,b)
       }
+      const before=acl
       acl=next
+      for(const [hash,a] of before)if(next.get(hash)!==a)access(hash,next.get(hash)??null)
+      for(const [hash,a] of next)if(!before.has(hash))access(hash,a)
       for(const ws of wss.clients)if(!authorized(ws.session)){counters.revoked++;ws.terminate()}
       for(const s of links)if(!authorized(s)){counters.revoked++;s.ws.terminate()}
     },

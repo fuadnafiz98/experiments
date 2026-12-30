@@ -143,7 +143,7 @@ export function createReplica<S, A>(options: Options<S, A>) {
     return Boolean(row.held?.includes(packet.id)) && !applies(settled(row, packet.id), packet)
   }
 
-  function project(record: Row<S, A>, base = record.state, strict = !options.early) {
+  function project(record: Row<S, A>, base = record.state, strict = false) {
     // A lost receipt may leave the exact edit in both state and outbox.
     // Avoid projecting twice while replay verifies ownership with the server.
     return record.outbox.reduce((state, packet) => record.ambiguous?.includes(packet.id)
@@ -315,13 +315,16 @@ export function createReplica<S, A>(options: Options<S, A>) {
     }
 
     // Move the row past the saved edits that directly follow its cursor.
-    function advance(record: Row<S, A>, packets: Packet<A>[]) {
+    function advance(record: Row<S, A>, packets: (Packet<A> | undefined)[]) {
       const local = record.outbox.length ? new Map(record.outbox.map(p => [p.id, p])) : undefined
       let seq = BigInt(record.cursor)
       for (const packet of packets) {
-        if (!validPacket(packet)) throw Error('Bad action')
-        record.state = options.reduce(record.state, packet.action, packet.id)
         seq++
+        // One member's broken edit must not stop the room for everyone. All
+        // clients skip the same edit, so they still agree on the result.
+        if (!packet || !validPacket(packet)) continue
+        try { record.state = options.reduce(record.state, packet.action, packet.id) }
+        catch (error) { window.reportError(error) }
         const queued = local?.get(packet.id)
         const confirmed = receipts.get(seq)
         if (confirmed) {
@@ -335,12 +338,12 @@ export function createReplica<S, A>(options: Options<S, A>) {
         }
       }
       record.cursor = String(seq)
-      record.recent = [...record.recent ?? [], ...packets.map(packet => packet.id)].slice(-64)
+      record.recent = [...record.recent ?? [], ...packets.filter(validPacket).map(packet => packet!.id)].slice(-64)
     }
 
-    function forgetApplied(packets: Packet<A>[]) {
+    function forgetApplied(packets: (Packet<A> | undefined)[]) {
       if (!early.size) return
-      const applied = new Set(packets.map(packet => packet.id))
+      const applied = new Set(packets.filter(validPacket).map(packet => packet!.id))
       for (const [tag, { packet }] of early) if (applied.has(packet.id)) forget(tag)
     }
 
@@ -495,6 +498,21 @@ export function createReplica<S, A>(options: Options<S, A>) {
       arrive(seq, entry?.packet, entry?.size, true)
     }
 
+    // A saved edit that directly follows what is on screen need not wait for the local write.
+    function reveal(seq: bigint, packet: Packet<A> | undefined, size: number) {
+      if (!options.early || !validPacket(packet) || early.size >= 256 || earlyBytes + size > 1048576) return false
+      if (seq !== BigInt(row.cursor) + 1n && !arrived.has(seq - 1n)) return false
+      if (row.recent?.includes(packet!.id)) return false
+      const entry = Array.from(early.values()).find(({ packet: { id } }) => id === packet!.id)
+      if (entry) entry.seq = seq
+      else {
+        early.set('s' + seq, { packet: packet!, size, seq, born: performance.now() })
+        earlyBytes += size
+      }
+      publish()
+      return true
+    }
+
     // The relay sends edits as binary frames. The top two bits of the first
     // number say whether an edit is shown early, saved, withdrawn or complete.
     function receiveBinary(buffer: ArrayBuffer) {
@@ -517,7 +535,7 @@ export function createReplica<S, A>(options: Options<S, A>) {
       } else if (number > BigInt(row.cursor)) {
         let packet
         try { packet = JSON.parse(decoder.decode(new Uint8Array(buffer, 8))) } catch { /* Pull it instead. */ }
-        arrive(number, packet, buffer.byteLength)
+        arrive(number, packet, buffer.byteLength, !arrived.has(number) && reveal(number, packet, buffer.byteLength))
       }
     }
 
@@ -559,7 +577,8 @@ export function createReplica<S, A>(options: Options<S, A>) {
       if (frame.g !== generation) throw new Resync()
       if (frame.op === 'live') {
         if (!validId(frame.source)) throw Error('Invalid live source')
-        const value = decode(frame.data)
+        let value: unknown
+        try { value = decode(frame.data) } catch { return }
         if (options.presence) notify(() => options.presence!(value, frame.source))
         return
       }
@@ -622,7 +641,10 @@ export function createReplica<S, A>(options: Options<S, A>) {
             !validSequence(frame.next) || !validSequence(frame.head) ||
             BigInt(frame.next) !== BigInt(after) + BigInt(frame.deltas.length) || BigInt(frame.next) > BigInt(frame.head) ||
             (!frame.deltas.length && frame.next !== frame.head)) throw Error('Bad page')
-        const packets: Packet<A>[] = frame.deltas.map(decode)
+        const packets = frame.deltas.map((data: unknown): Packet<A> | undefined => {
+          if (typeof data !== 'string') throw Error('Bad page')
+          try { return decode(data) } catch { return undefined }
+        })
         await update(record => {
           if (record.binding !== binding) throw new Resync()
           const retired = retireConfirmed(record)
@@ -702,7 +724,7 @@ export function createReplica<S, A>(options: Options<S, A>) {
             if (options.early) {
               options.reduce(view.value, packet.action, packet.id)
               sound = !early.size || !applies(view.value, packet) || applies(settled(row), packet)
-            } else project({ ...row, outbox: [packet] })
+            } else project({ ...row, outbox: [packet] }, row.state, true)
           } catch { sound = false }
           if (sound) saved = connection.ahead(packet.id, wire)
           if (saved) writing = packet.id
@@ -715,10 +737,10 @@ export function createReplica<S, A>(options: Options<S, A>) {
             options.reduce(view.value, packet.action, packet.id)
             if (early.size && applies(view.value, packet) && !applies(settled(record), packet)) record.held = [...record.held ?? [], packet.id]
           }
+          if (!options.early) options.reduce(project(record), packet.action, packet.id)
           // Another tab may have applied the saved copy before this write ran.
           if (saved && record.recent?.includes(packet.id)) record.ambiguous = [...record.ambiguous ?? [], packet.id]
           record.outbox.push(packet)
-          if (!options.early) project(record)
           return true
         }).catch(async error => {
           if (error instanceof Resync) fail('resync')

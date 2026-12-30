@@ -1,7 +1,8 @@
 import {createServer} from 'node:http'
-import {readFileSync,mkdtempSync,rmSync} from 'node:fs'
+import {readFileSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs'
+import {createHash,randomBytes} from 'node:crypto'
 import {createRequire} from 'node:module'
-import {spawn} from 'node:child_process'
+import {spawn,execFileSync} from 'node:child_process'
 import {createInterface} from 'node:readline'
 import {once} from 'node:events'
 import {setTimeout as sleep} from 'node:timers/promises'
@@ -30,9 +31,14 @@ window.edit=async text=>{
 }
 window.ready=true`
 const base=mkdtempSync(process.env.HOME+'/.cache/blood-async/browser-')
-const server=spawn('taskset',['-c',process.env.SERVER_CPUS??'2,3',process.execPath,lab+'edge/heavy-serve.mjs',process.env.FANOUT],
-  {detached:true,stdio:['pipe','pipe','ignore'],env:{...process.env,CROWD:'1x3',BEHIND_PROXY:'1',STORE:base+'/store',EARLY:'1',TMPDIR:base}})
-const info=JSON.parse((await once(createInterface({input:server.stdout}),'line'))[0])
+const nosave=process.env.NOSAVE==='1',tokens=Array.from({length:3},()=>randomBytes(32).toString('base64url'))
+if(nosave){
+  execFileSync('openssl',['req','-x509','-newkey','ec','-pkeyopt','ec_paramgen_curve:prime256v1','-nodes','-days','1','-subj','/CN=localhost','-keyout',base+'/key','-out',base+'/cert'],{stdio:'ignore'})
+  writeFileSync(base+'/access',tokens.map((t,i)=>[createHash('sha256').update(t).digest('hex'),'one','u'+i,'phone','r0',Date.now()+86400000,'write'].join(' ')).join('\n'))
+}
+const server=spawn('taskset',['-c',process.env.SERVER_CPUS??'2,3',...nosave?[process.env.FANOUT,base+'/cert',base+'/key','0']:[process.execPath,lab+'edge/heavy-serve.mjs',process.env.FANOUT]],
+  {detached:true,stdio:['pipe','pipe','ignore'],env:{...process.env,CROWD:'1x3',BEHIND_PROXY:'1',STORE:base+'/store',EARLY:'1',TMPDIR:base,...nosave?{NO_SAVE:base+'/access'}:{}}})
+const info={tokens:tokens.join(''),...JSON.parse((await once(createInterface({input:server.stdout}),'line'))[0])}
 const files={'/':['text/html','<script type=module src=/page.js></script>'],'/page.js':['text/javascript',script],'/sdk.js':['text/javascript',readFileSync(bundle)]}
 const site=createServer((req,res)=>{const f=files[req.url];res.writeHead(f?200:404,{'content-type':f?.[0]??'text/plain'});res.end(f?.[1])})
 const peers=new WebSocketServer({noServer:true}),sockets=new Set()

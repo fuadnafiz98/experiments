@@ -50,7 +50,8 @@ const { value, pending, unsaved } = replica.getSnapshot()
 - An unsaved edit disappears if its save fails, if this client disconnects, or if no answer comes within about 20 to 25 seconds. A server crash can take back an edit people have already seen. The author's outbox sends it again when the author returns.
 - Only saved edits reach IndexedDB. A reload shows the durable history and then whatever is new.
 - An edit that only applies because of someone's unsaved edit, such as a like on an unsaved message, waits until that edit is saved. The client recognises it when the reducer throws or returns the same state object without the unsaved edit, so do one of those when the target is missing. If the target never comes back, the edit stays in `pending`. Remove it with `discard(id)`.
-- Returning the same state is safer than throwing. An error on a saved edit still stops the replica.
+- Return the same state rather than throwing. An error on a saved edit goes to `window.reportError` and that edit is skipped.
+- An edit that arrives next in order appears before this browser has written it to IndexedDB.
 - Do not treat the reducer's `id` as unique across writers. Others can see and copy it before the edit is saved.
 - The relay holds each "saved" notice for up to a second (`CONFIRM_MS`) so it can share a frame with the room's next message. `unsaved` can stay above zero for that long. A client with an edit waiting on an unsaved one asks the server instead.
 - Saved copies of edits that are already on screen go to IndexedDB in groups, at most every 120 ms. `cursor` can trail the screen by that much.
@@ -59,6 +60,10 @@ const { value, pending, unsaved } = replica.getSnapshot()
 The client also reads the relay's binary frames, so a same-origin adapter can pass a relay connection through unchanged. Over the relay `live()` returns `false`, and `presence` is not called yet.
 
 `FANOUT=/path/to/fanout node --test early.test.mjs` runs the browser tests. Install and build in `pixelroom` first.
+
+## Broken edits
+
+Any member who can write can send bytes that are not a valid edit. Clients skip those and move on, so one broken edit cannot stop a room now or for people who join later. The same goes for an edit that makes your reducer throw. Every client must run the same reducer, or they may skip different edits and stop agreeing.
 
 ## Transport
 

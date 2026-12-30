@@ -1,6 +1,7 @@
 import {test as plain,after,afterEach} from 'node:test'
 import assert from 'node:assert/strict'
 import tls from 'node:tls'
+import net from 'node:net'
 import {spawn,execFileSync} from 'node:child_process'
 import {createInterface} from 'node:readline'
 import {createHash,randomBytes} from 'node:crypto'
@@ -9,6 +10,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {once} from 'node:events'
 import {setTimeout as sleep} from 'node:timers/promises'
+import {Worker} from 'node:worker_threads'
 import {deflateRawSync,constants} from 'node:zlib'
 import {WebSocket} from 'ws'
 const dir=mkdtempSync(join(tmpdir(),'fanout-test-'))
@@ -21,8 +23,8 @@ afterEach(()=>{for(const p of children)p.kill('SIGKILL');children.clear()})
 const test=(name,f,timeout=15000)=>plain(name,{timeout},f)
 const closed=s=>new Promise(r=>s.on('close',r))
 const hash=t=>createHash('sha256').update(t).digest()
-async function edge(settings={},address='127.0.0.1'){
-  const p=spawn(process.env.FANOUT,[dir+'/cert',dir+'/key','0',address],{stdio:['pipe','pipe','inherit','pipe'],env:{...process.env,STATS:'100',TUNNEL_FD:'3',...settings}})
+async function edge(settings={},address='127.0.0.1',files){
+  const p=spawn(...files?['sh',['-c','ulimit -n '+files+' && exec "$0" "$@"',process.env.FANOUT,dir+'/cert',dir+'/key','0',address]]:[process.env.FANOUT,[dir+'/cert',dir+'/key','0',address]],{stdio:['pipe','pipe','inherit','pipe'],env:{...process.env,STATS:'100',TUNNEL_FD:'3',...settings}})
   const up=[];let held=Buffer.alloc(0)
   p.stdio[3].on('data',d=>{held=Buffer.concat([held,d]);while(held.length>=4&&held.length>=4+held.readUInt32LE()){const n=held.readUInt32LE(),b=held.subarray(4,4+n);up.push({type:String.fromCharCode(b[0]),id:Buffer.from(b.subarray(1,9)),body:Buffer.from(b.subarray(9))});held=held.subarray(4+n)}})
   children.add(p)
@@ -400,3 +402,56 @@ test('bad cursors are refused and returning adds no rights',async()=>{
   assert.equal(e.up.length,0)
   await e.close()
 })
+test('a ticket ends at its time and is not honoured afterwards',async()=>{
+  const e=await edge(),t=e.ticket(),when=Buffer.alloc(8);when.writeBigUInt64LE(BigInt(Date.now()+1500))
+  const room=Buffer.alloc(4);room.writeUInt32LE(1);e.put('G',room,Buffer.of(1),hash(t),when)
+  const a=await e.join(t),b=await e.join(e.grant(1));await a.gone;await assert.rejects(e.join(t));assert.equal(b.readyState,1);await e.close()
+})
+test('one ticket cannot hold many connections or push others out',async()=>{
+  const e=await edge({LIVE_MS:'40'}),readers=await Promise.all(Array.from({length:20},()=>e.join(e.grant(1))))
+  for(let wave=0;wave<3;wave++){
+    const t=e.grant(1,true),open=(await Promise.allSettled(Array.from({length:24},()=>e.join(t)))).filter(r=>r.status==='fulfilled').map(r=>r.value)
+    await sleep(100);const alive=open.filter(w=>w.readyState===1);assert.equal(alive.length,16)
+    for(const w of alive)for(let i=0;i<60;i++)w.send(Buffer.from('burst'))
+    await sleep(300);for(const w of open)w.terminate();await sleep(50)
+  }
+  e.event(1,'still');await e.until(()=>readers.every(r=>r.got.includes('still')),'readers stay');assert.equal(e.stats().slow,0);await e.close()
+})
+test('members cannot forge saved edits, break text or switch cursors off',async()=>{
+  const e=await edge({LIVE_MS:'0'}),room=Buffer.alloc(4);room.writeUInt32LE(1)
+  const saved=e.ticket();e.put('G',room,Buffer.of(5),hash(saved))
+  const reader=await e.join(e.grant(1)),writer=await e.join(saved),fake=Buffer.concat([Buffer.from([42,0,0,0,0,0,0,0]),Buffer.from('forged')])
+  writer.send(fake);await e.until(()=>reader.got.length===1,'live');assert.equal(reader.got[0].readBigUInt64LE(),0n)
+  const live=await e.join(e.grant(2)),drawer=await e.join(e.grant(2,true)),again=await e.join(e.grant(2),false,false,0)
+  drawer.send('cursor');await e.until(()=>live.got.length===1,'cursor');assert.equal(live.got[0],'cursor')
+  for(const bytes of [[255,254],[0xc0,0x80],[0xed,0xa0,0x80],[0xf4,0x90,0x80,0x80],[0xe2,0x82]]){
+    const w=await e.join(e.grant(2,true));w._socket.write(Buffer.concat([Buffer.from([0x81,0x80|bytes.length,0,0,0,0]),Buffer.from(bytes)]));await w.gone
+  }
+  const text='hé € '+String.fromCodePoint(0x1f600)
+  drawer.send(text);await e.until(()=>live.got.length===2,'text');assert.equal(live.got[1],text);assert.equal(again.readyState,1);await e.close()
+})
+test('a flood of requests stops at the relay',async()=>{
+  const e=await edge(),room=Buffer.alloc(4);room.writeUInt32LE(1);const t=e.ticket();e.put('G',room,Buffer.of(2),hash(t))
+  const a=await e.join(t);for(let i=0;i<600;i++)a.send('{}');await a.gone;await sleep(100)
+  const passed=e.up.filter(m=>m.type==='T').length;assert.ok(passed>=60&&passed<=95,'passed '+passed);await e.close()
+})
+test('idle sockets cannot shut others out or keep the relay busy',async()=>{
+  for(const [settings,files,most] of [[{SETUP_SHARE:'100000'},128,200],[{SETUP_SHARE:'8'},undefined,60]]){
+    const e=await edge(settings,'127.0.0.1',files),idle=[],stop=new Promise(r=>setTimeout(r,2500)),old=await e.join(e.grant(1))
+    for(let i=0;i<most;i++){const s=net.connect({port:e.port,host:'127.0.0.1',localAddress:'127.0.0.9'});s.on('error',()=>{});idle.push(s)}
+    await sleep(300);const before=e.stats()
+    for(let i=0;i<10;i++){const b=await e.join(e.grant(1));b.terminate();await sleep(100)}
+    await stop;const used=e.stats().userUs+e.stats().sysUs-before.userUs-before.sysUs;if(!process.env.SANITIZED)assert.ok(used<400000,'busy '+used)
+    e.event(1,'here');await e.until(()=>old.got.length===1,'member');for(const s of idle)s.destroy();await e.close()
+  }
+})
+test('a member flooding with large compressed requests delays nobody',async()=>{
+  const e=await edge(),room=Buffer.alloc(4);room.writeUInt32LE(1);const t=e.ticket();e.put('G',room,Buffer.of(2),hash(t))
+  const seen=[],reader=await e.join(e.grant(2));reader.on('message',d=>seen.push(performance.now()-Number(d.toString())))
+  const flood=new Worker(`const {WebSocket}=require('ws'),{workerData:w}=require('worker_threads'),{deflateRawSync:z,constants:k}=require('zlib')
+    const p=z(Buffer.alloc(89999,'a'),{finishFlush:k.Z_SYNC_FLUSH}).subarray(0,-4),f=Buffer.concat([Buffer.of(0xc1,0xfe,p.length>>8,p.length&255,0,0,0,0),p]),many=Buffer.concat(Array(500).fill(f))
+    ;(async()=>{for(;;){const s=new WebSocket('wss://127.0.0.1:'+w.port+'/live',{rejectUnauthorized:false,headers:{Authorization:'Bearer '+w.t}});s.on('error',()=>{});await new Promise(r=>{s.on('open',()=>s._socket.write(many));s.on('close',r)})}})()`,{eval:true,workerData:{port:e.port,t}})
+  for(let i=0;i<60;i++){e.event(2,String(performance.now()));await sleep(50)}
+  await flood.terminate();await e.until(()=>seen.length===60,'delivery');seen.sort((a,b)=>a-b)
+  if(!process.env.SANITIZED)assert.ok(seen[56]<60,'slow '+seen[56]);await e.close()
+},30000)

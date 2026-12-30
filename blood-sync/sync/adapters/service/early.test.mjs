@@ -105,3 +105,9 @@ test('a reader confirms, withdraws and notices anything it missed',()=>{
   tail.page(1n,['c','d'].map(Buffer.from),3n,apply);assert.ok(!tail.behind);assert.deepEqual(got,[[1,'b'],[2,'c'],[3,'d']])
   saved(7n,3n);tail.take(Buffer.concat([word(3n),Buffer.from('d')]),apply);assert.equal(got.length,3)
 })
+test('the relay is told when access is removed, changed or added',async t=>{
+  const told=[],ann=credential('ann'),bob=credential('bob'),eve=credential('eve'),r=await fixture([ann,bob],{access:(hash,entry)=>told.push([hash,entry&&[...entry.rooms]])})
+  t.after(()=>r.close());r.app.reload([ann.entry,bob.entry]);assert.deepEqual(told,[])
+  r.app.reload([{...bob.entry,rooms:['chat','more']},eve.entry])
+  assert.deepEqual(told,[[ann.entry.hash,null],[bob.entry.hash,['chat','more']],[eve.entry.hash,['chat']]])
+})

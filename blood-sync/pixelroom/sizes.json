@@ -1,15 +1,15 @@
 {
   "../browser/dist/index.js": {
-    "raw": 13015,
-    "gzip": 5391
+    "raw": 13509,
+    "gzip": 5525
   },
   "../browser/dist/react.js": {
     "raw": 120,
     "gzip": 124
   },
   "dist/app.js": {
-    "raw": 529801,
-    "gzip": 178832
+    "raw": 530317,
+    "gzip": 179016
   },
   "dist/app.css": {
     "raw": 17886,

@@ -18,12 +18,15 @@ const lab=new URL('..',import.meta.url).pathname,cache=process.env.HOME+'/.cache
 const port=String(20000+Math.floor(Math.random()*9000)),dir=mkdtempSync(cache+'/room-')
 writeFileSync(dir+'/c.json',JSON.stringify({http_server:{port:+port,address:'127.0.0.1'},client:{insecure:true,allowed_origins:['*']},channel:{without_namespace:{history_size:300,history_ttl:'60s',force_recovery:true}},log:{level:'error'}}))
 const ours=name.startsWith('blood')
-const how={'blood-live':[process.env.FANOUT??bin+'/fanout',dir+'/cert',dir+'/key','0','127.0.0.1'],blood:['node',(process.env.LAB??lab)+'edge/heavy-serve.mjs',process.env.FANOUT??bin+'/fanout'],uwebsockets:['node',npm+'uws.mjs',port,...process.env.TLS?[dir]:[]],'socket.io':['node',npm+'socketio.mjs',port],hocuspocus:['node',npm+'hocus.mjs',port],
+const access=[]
+if(name==='blood-nosave')for(let i=0;i<conns;i++){const token=randomBytes(32).toString('base64url');access.push(token);writeFileSync(dir+'/access',[createHash('sha256').update(token).digest('hex'),'one','u'+i,'phone','r'+Math.floor(i/per),Date.now()+86400000,'write'].join(' ')+'\n',{flag:'a'})}
+const direct=[process.env.FANOUT??bin+'/fanout',dir+'/cert',dir+'/key','0','127.0.0.1']
+const how={'blood-nosave':direct,'blood-live':direct,blood:['node',(process.env.LAB??lab)+'edge/heavy-serve.mjs',process.env.FANOUT??bin+'/fanout'],uwebsockets:['node',npm+'uws.mjs',port,...process.env.TLS?[dir]:[]],'socket.io':['node',npm+'socketio.mjs',port],hocuspocus:['node',npm+'hocus.mjs',port],
   'y-websocket':['node',bin+'/yjs/node_modules/y-websocket/bin/server.cjs'],'y-sweet':[bin+'/y-sweet/y-sweet','serve','--port',port,'--host','127.0.0.1',dir+'/y'],centrifugo:[bin+'/centrifugo/centrifugo','-c',dir+'/c.json']}[name]
 if(!how)throw Error('unknown server '+name)
 if(how[0]==='node')how[0]=process.execPath
 const env={...process.env,PORT:port,HOST:'127.0.0.1',GOMAXPROCS:'1',TMPDIR:dir,MALLOC_ARENA_MAX:'2',NODE_ENV:'production'}
-if(ours)Object.assign(env,{...process.env.TLS?{}:{BEHIND_PROXY:'1'},CROWD:`${conns/per}x${per}`,LIVE_MS:process.env.LIVE_MS??(name==='blood'?'40':'0')})
+if(ours)Object.assign(env,{...process.env.TLS?{}:{BEHIND_PROXY:'1'},CROWD:`${conns/per}x${per}`,...access.length?{NO_SAVE:dir+'/access'}:{},LIVE_MS:process.env.LIVE_MS??(name==='blood'?'40':'0')})
 execFileSync('openssl',['req','-x509','-newkey','ec','-pkeyopt','ec_paramgen_curve:prime256v1','-nodes','-days','3','-subj','/CN=localhost','-keyout',dir+'/key','-out',dir+'/cert'],{stdio:'ignore'})
 const server=spawn('systemd-run',['--user','--scope','-q','-p','MemorySwapMax=0','taskset','-c','2',...how],{stdio:['pipe',ours?'pipe':'ignore','inherit'],env})
 const die=m=>{console.log(name.padEnd(11),m);console.error(JSON.stringify({name:process.env.LABEL??name,failed:true,why:m}));try{execFileSync('systemctl',['--user','stop',unit()])}catch{}process.exit(1)}
@@ -31,7 +34,7 @@ const group=()=>'/sys/fs/cgroup'+readFileSync('/proc/'+server.pid+'/cgroup','utf
 let first='';server.stdout?.on('data',d=>{first+=d});server.on('exit',c=>{if(!over)die('server exited '+c)});let over=false
 const limit=setTimeout(()=>die('gave up after 85 s'),85000)
 let info=null
-if(ours){while(!first.includes('\n'))await new Promise(r=>setTimeout(r,50));info=JSON.parse(first);if(name==='blood-live')info.tokens=admit(server.stdin,conns,per)}
+if(ours){while(!first.includes('\n'))await new Promise(r=>setTimeout(r,50));info=JSON.parse(first);if(access.length)info.tokens=access.join('');if(name==='blood-live')info.tokens=admit(server.stdin,conns,per)}
 else for(let i=0;;i++){try{await reachable(port);break}catch{if(i>100)die('did not start');await new Promise(r=>setTimeout(r,100))}}
 const p=info?.port??port
 writeFileSync(dir+'/info',JSON.stringify(info))

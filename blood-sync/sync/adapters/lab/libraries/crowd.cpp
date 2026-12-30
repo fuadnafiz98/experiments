@@ -93,6 +93,8 @@ int main(int c, char **v) {
     secure = SSL_CTX_new(TLS_client_method());
     SSL_CTX_set_min_proto_version(secure, TLS1_3_VERSION);
     SSL_CTX_set_mode(secure, SSL_MODE_ENABLE_PARTIAL_WRITE | SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
+    if (getenv("SMALL"))
+      SSL_CTX_set_mode(secure, SSL_MODE_RELEASE_BUFFERS);
     SSL_CTX_set_ciphersuites(secure, "TLS_AES_128_GCM_SHA256");
     signal(SIGPIPE, SIG_IGN);
   }
@@ -113,6 +115,7 @@ int main(int c, char **v) {
     at += n;
     return s;
   };
+  const char *remote = getenv("REMOTE");
   const int port = atoi(v[2]);
   const double rate = atof(v[3]), seconds = atof(v[4]);
   const int threads = atoi(v[5]);
@@ -266,12 +269,12 @@ int main(int c, char **v) {
       f.sin_family = AF_INET;
       f.sin_addr.s_addr = htonl(0x7f000002 + id);
       setsockopt(p.fd, IPPROTO_IP, 24, &on, 4);
-      if (bind(p.fd, (sockaddr *)&f, sizeof f))
+      if (!remote && bind(p.fd, (sockaddr *)&f, sizeof f))
         die("bind");
       sockaddr_in to{};
       to.sin_family = AF_INET;
       to.sin_port = htons(port);
-      to.sin_addr.s_addr = htonl(0x7f000001);
+      to.sin_addr.s_addr = remote ? inet_addr(remote) : htonl(0x7f000001);
       if (connect(p.fd, (sockaddr *)&to, sizeof to))
         die("connect");
       std::string q = "GET " + p.path +

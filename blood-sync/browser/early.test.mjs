@@ -223,3 +223,18 @@ test('through the relay: fast, and one history after the server is killed mid-sa
     assert.deepEqual(last[0],last[1]);assert.deepEqual(last[0],last[2])
   }
 })
+test('broken edits and cursors from a member stop nobody, now or later',async t=>{
+  const f=await direct(t),ann=await person(t,'ann','chat'),bob=await person(t,'bob','chat',false)
+  const ws=new WebSocket(f.url+'/v1/chat',{ca:f.ca,headers:{Authorization:'Bearer '+routes.old().token}}),replies=[]
+  ws.on('message',d=>replies.push(JSON.parse(d)));while(!replies.length)await sleep(5)
+  const {room,g}=replies[0],say=m=>ws.send(JSON.stringify({v:1,room,g,...m}))
+  for(const [i,bytes] of [Buffer.from('}{ not json'),Buffer.from([255,254]),Buffer.from('null'),Buffer.from('{"id":"a b","action":{}}'),Buffer.from('{"id":"ok","action":null}'),Buffer.from('{"id":"ok2","action":{"like":"nothing"}}')].entries()){
+    say({op:'live',data:bytes.toString('base64')});say({op:'push',id:'bad'+i,data:bytes.toString('base64')})
+    while(!replies.some(m=>m.op==='ack'&&m.id==='bad'+i))await sleep(5)
+    await ann.send('n'+i)
+  }
+  const late=await person(t,'old','chat')
+  const all=[];for(const p of [ann,bob,late])all.push(await p.until(s=>s.cursor==='12'&&!s.pending&&s.status==='synced','all'))
+  for(const s of all)assert.deepEqual(s.texts,['n0','n1','n2','n3','n4','n5'])
+  await bob.page.reload();ws.terminate()
+})

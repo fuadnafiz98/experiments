@@ -21,10 +21,17 @@ const ahead={
     message(replayed?'R':'S',place(topic),word(tag??0n),word(seq),data)
   }
 }
+function grant(hash,entry){
+  const b=Buffer.alloc(45);b.writeUInt32LE(Number([...entry.rooms][0].slice(1)));b[4]=3;Buffer.from(hash,'hex').copy(b,5);b.writeBigUInt64LE(BigInt(entry.expires),37);message('G',b)
+}
+function access(hash,entry){
+  message('X',Buffer.from(hash,'hex'));hashes.delete(hash)
+  if(entry){hashes.set(hash,[...entry.rooms][0]);grant(hash,entry)}
+}
 const kept=process.env.STORE,shards=Number(process.env.SHARDS??1)
 const store=kept?await Rooms.open(kept,existsSync(kept)?undefined:shards):undefined
 store?.supervise()
-const f=await fixture(people,{...store&&{store},early:early?ahead:null,shards,host,packed:true,gather:true,linger:Number(process.env.LINGER??0),window:8,relayed:()=>!direct,catchupBytes:16384,
+const f=await fixture(people,{access,...store&&{store},early:early?ahead:null,shards,host,packed:true,gather:true,linger:Number(process.env.LINGER??0),window:8,relayed:()=>!direct,catchupBytes:16384,
   capacity:people.length+100})
 const relay=spawn(process.argv[2],[f.dir+'/cert',f.dir+'/key','0',host],{stdio:['pipe','pipe','inherit','pipe'],env:{...process.env,TUNNEL_FD:'3'}})
 const topics=new Map(sizes.map((_,i)=>[digest(JSON.stringify(['one','r'+i])),i]))
@@ -34,9 +41,7 @@ function message(type,...body){
   relay.stdin.write(Buffer.concat([head,...body],size+5))
 }
 const hashes=new Map(people.map(p=>[p.entry.hash,'r'+p.room]))
-for(const {room,entry} of people){
-  const b=Buffer.alloc(37);b.writeUInt32LE(room);b[4]=3;Buffer.from(entry.hash,'hex').copy(b,5);message('G',b)
-}
+for(const {entry} of people)grant(entry.hash,entry)
 for(const name of ['append','appendRooms']){
   const call=f.store[name].bind(f.store)
   f.store[name]=async(...args)=>{

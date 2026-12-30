@@ -76,6 +76,36 @@ Loss is per direction. A reader 150 ms away spends about 75 ms on the wire befor
 ./scenarios.sh /tmp/one same-region
 ```
 
+## A real small server
+
+Measured on 31 December 2026 on a rented virtual machine with 1 vCPU (AMD EPYC 7763) and 1 GB of memory, over TLS 1.3. Rooms hold 50 people and edits carry 256 bytes. Runs last 10 seconds including a 3-second warm-up. Most rows are one run, so treat small differences as noise. Every edit arrived in every run below.
+
+The simulated people ran on the same single core, because connections from outside beyond 256 per port never reached the server. Their CPU is listed apart, but they compete with the server, so the busiest rows understate what it could do alone. No internet delay is included.
+
+| People | Edits/s | Mode | p95 | Our CPU | Load program | Idle memory with networking |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| 10,000 | 100 | No save | 3.7–4.1 ms | 12% | 11% | 56 MiB |
+| 10,000 | 100 | Saved first | 8.1 ms | 20% | 10% | 111 MiB |
+| 10,000 | 100 | Parallel save | 8.4 ms | 26% | 14% | 112 MiB |
+| 5,000 | 100 | No save | 3.4–3.5 ms | 12% | 10% | 29 MiB |
+| 5,000 | 100 | Saved first | 7.0 ms | 18% | 9% | 76 MiB |
+| 5,000 | 100 | Parallel save | 7.6 ms | 24% | 13% | 77 MiB |
+| 2,500 | 250 | No save | 5.8 ms | 28% | 22% | 16 MiB |
+| 2,500 | 250 | Saved first | 16.1 ms | 41% | 21% | 56 MiB |
+| 2,500 | 250 | Parallel save | 25.4 ms | 50% | 24% | 56 MiB |
+| 2,500 | 500 | No save | 16.8 ms | 50% | 38% | 16 MiB |
+| 2,500 | 500 | Saved first | 89.2 ms | 62% | 32% | 55 MiB |
+| 2,500 | 500 | Parallel save | 109.0 ms | 64% | 32% | 56 MiB |
+| 2,500 | 1,000 | No save | 89.1 ms | 49% | 50% | 16 MiB |
+| 2,500 | 1,000 | Saved first | 234.3 ms | 65% | 32% | 54 MiB |
+| 2,500 | 1,000 | Parallel save | 377.5 ms | 68% | 28% | 55 MiB |
+
+At 500 edits a second the core was 90 to 99% busy, and at 1,000 it was full. Parallel save is no faster than saving first here. One flush takes about 1.5 ms on this disk, and the extra messages cost more on one core than the wait they avoid.
+
+From a laptop on Wi-Fi with a round trip of about 16 ms, 250 people made 50 edits a second with saving first. In 10 of 11 recorded runs every edit arrived with a p95 of 28 to 146 ms. In the other, p95 was 8.2 s and 2,694 deliveries were missing when the test ended, although the gateway had saved every edit. An earlier unrecorded run also ended with deliveries missing. Six further runs did not repeat it, and the cause is unknown.
+
+`remote.sh` reruns the server table and `remote.mjs` runs one case. Both need `BOX` and `REMOTE`. Raw rows are in `results/server`.
+
 ## Lightweight VMs and web servers
 
 `vms.sh` runs the whole server, with storage, gateway and relay, inside three kinds of VM that need no KVM. The load, network and disk are the same as above, with 10,000 connections 20 ms away unless noted. `LINGER=4` is on. Each row is three runs of two bursts, except the soaks, which are one run of 60 seconds with 6 million deliveries, and QEMU and User-mode Linux, which are two runs.
@@ -219,25 +249,58 @@ WORKERS=1 TMPDIR=$HOME/.cache node early-crash.mjs /path/to/fanout 30 1
 
 The core numbers in `certify.sh` fit an Intel Core Ultra 5 125U, where 2 is a performance core and 5 an efficiency core. Run the tests with `LANES=3` as well, and, with `SANITIZED=1`, against builds with `-fsanitize=address,undefined` and `-fsanitize=thread`.
 
+## Without saving
+
+Off by default. `NO_SAVE` turns the relay into a complete server in one process, with no gateway, storage worker or disk. It checks tokens, orders edits, recognises repeats and lets people catch up, all from memory.
+
+```sh
+NO_SAVE=access.txt ./fanout cert.pem key.pem 8443 0.0.0.0
+```
+
+Each line of the access file is one token: `sha256(token) tenant user device room1,room2 expires read|write`, with the expiry in milliseconds since 1970. Send `SIGHUP` after changing it. People who lost access are disconnected. Browsers use the normal SDK with `early: true`.
+
+- **A restart loses every room.** Clients then stop with `resync`, and your app has to start the room again.
+- Memory grows with every edit. `ROOMS_MIB` caps all rooms together, 256 by default. One room can use a quarter of that, and one tenant half when there are several. Past a cap, edits are refused with `overload`.
+- A room is forgotten after an hour with nobody in it, or `ROOM_IDLE_S`.
+- `BEHIND_PROXY=1` turns encryption off and listens on loopback only.
+
+## Security review
+
+Reviewed in December 2026 by a second AI model that attacked a running copy. This is not a review by a person.
+
+| Problem found | Now |
+| --- | --- |
+| One broken edit stopped every browser in a room for good | Browsers skip it |
+| Removed or expired tokens still worked at the relay | They are disconnected, and refused afterwards |
+| Idle connections used up every file descriptor | Unfinished connections are limited and the oldest dropped |
+| One token could open enough connections to push others out | 16 connections per token |
+| Members could send messages that looked like saved edits, or disconnect others with invalid text | Marked as live messages, and only the sender is disconnected |
+| Floods of requests reached the gateway | Cut off in the relay |
+| No-save mode: a request shorter than four bytes crashed the server, with no login | Refused like any other bad request |
+| No-save mode: one tenant could use all the memory | Limited to half |
+
+Each has a test. The no-save request parser also ran about 1.5 million fuzzed requests under the address checker without a failure. The review found no flaw in the relay's own TLS record code, but a person who knows cryptography should still check it before customers depend on it.
+
 ## Protocol
 
 The parent process writes frames to the edge's standard input. Each has a little endian `u32` length, a type byte and a body.
 
 | Type | Body |
 | --- | --- |
-| `G` | `u32` room, `u8` access, SHA-256 of the token |
+| `G` | `u32` room, `u8` access, SHA-256 of the token, then optionally `u64` expiry in milliseconds since 1970 |
 | `X` | SHA-256 of a token to revoke |
 | `E` | `u32` room, `u8` WebSocket opcode, payload |
 | `A` | `u64` connection, text to send to it |
 | `K` | `u64` connection to close |
 
-Access is a sum of 1 for live messages and 2 for requests. With `TUNNEL_FD` set, the edge writes frames of the same shape to that descriptor, each with a `u64` connection: `O` when a connection with access 2 opens, followed by its room and token hash, `T` for each text message it sends and `Q` when it closes. Its live messages reach the room with eight zero bytes in front, so they cannot pass for a saved edit, which `heavy-serve.mjs` prefixes with its sequence number.
+Access is a sum of 1 for live messages, 2 for requests and 4 when the room's `E` frames carry saved edits. A connection closes within seconds of its expiry. With `TUNNEL_FD` set, the edge writes frames of the same shape to that descriptor, each with a `u64` connection: `O` when a connection with access 2 opens, followed by its room and token hash, `T` for each text message it sends and `Q` when it closes. Its live messages reach the room with eight zero bytes in front, so they cannot pass for a saved edit, which `heavy-serve.mjs` prefixes with its sequence number.
 
 Clients connect to `/live` with `Authorization: Bearer` or `?t=` in the address. Only clients allowed to write may send live messages, at up to 60 per second and 2 KiB each. `LANES` sets the number of threads.
 
 ## Limits
 
 - Tokens in an address can end up in logs. Use short-lived ones.
-- There is no replay in the edge. A reconnecting client must pull from the gateway.
+- Replay covers the last minute only, see above. A client that was away longer must pull from the gateway.
+- One token can hold 16 connections. One address can have a quarter of the connections that are still being set up, at most 1,024, or `SETUP_SHARE`. Raise it, and the file limit, if many people share one address.
 - TLS key updates close the connection, as do 8 million records on one key.
-- The record layer is new code built on OpenSSL's AES-GCM. Have it reviewed before exposing it to the internet.
+- The record layer is new code built on OpenSSL's AES-GCM. Have a person review it before customers depend on it.
