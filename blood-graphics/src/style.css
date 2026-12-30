@@ -1,5 +1,6 @@
 @import "@workspace/ui/globals.css";
 @source "./interface";
+@source "./explore";
 @source "../node_modules/@workspace/ui/src/components";
 
 @utility gauge {

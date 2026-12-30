@@ -241,3 +241,28 @@ pub fn sound_water(mut out: [f32], rate: f32, many: u32, low: f32, high: f32, sp
 pub fn sound_sea(mut out: [f32], rate: f32, seed: u32) {
     graphics.sound.sea(mut out, rate, seed)
 }
+
+@export("blood_graphics_wing_solve")
+pub fn wing_solve(corners: [f32], both: u32, mut section: [f32], mut matrix: [f32]) {
+    graphics.wing.solve(corners, both, mut section, mut matrix)
+}
+
+@export("blood_graphics_wing_polar")
+pub fn wing_polar(section: [f32], both: u32, reynolds: f32, flap: f32, mut out: [f32]) {
+    graphics.wing.polar(section, both, reynolds, flap, mut out)
+}
+
+@export("blood_graphics_wing_load")
+pub fn wing_load(near: [f32], outer: [f32], plan: [f32], angle: f32, mach: f32, mut air: [f32], mut whole: [f32]) {
+    graphics.wing.load(near, outer, plan, angle, mach, mut air, mut whole)
+}
+
+@export("blood_graphics_wing_roll")
+pub fn wing_roll(plan: [f32], air: [f32], starts: [f32], core: f32, mut wake: [f32]) {
+    graphics.wing.roll(plan, air, starts, core, mut wake)
+}
+
+@export("blood_graphics_wing_follow")
+pub fn wing_follow(near: [f32], outer: [f32], shape: [f32], air: [f32], starts: [f32], wake: [f32], place: [f32], angle: f32, pivot: f32, step: f32, core: f32, mut out: [f32]) {
+    graphics.wing.follow(near, outer, shape, air, starts, wake, place, angle, pivot, step, core, mut out)
+}

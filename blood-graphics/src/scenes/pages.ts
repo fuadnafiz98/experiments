@@ -6,10 +6,19 @@ export const SITE = "https://viz.fuadnafiz98.com"
 /** The scene that the plain address opens. */
 export const HOME = "lab"
 
+/** The page that shows all scenes. */
+export const EXPLORE = {
+  id: "explore",
+  name: "Explore",
+  title: "Explore 30 live 3D scenes: metal, fluids, atoms and light",
+  description: "Watch short previews of every scene, then open one to pull metal, stir ink, fly a wing or play with light. Everything runs live in your browser.",
+  picture: "A grid of pictures from the scenes, next to the words Explore 30 live scenes.",
+}
+
 export const PAGES: Record<string, Page> = {
   lab: {
     title: "Break metal in 3D: an interactive materials test lab",
-    description: "Pull, crush, bend, twist and hit aluminium, magnesium and glass until they fail. Then stir ink, light flames and melt crystals in 28 more live scenes.",
+    description: "Pull, crush, bend, twist and hit aluminium, magnesium and glass until they fail. Then stir ink, light flames and melt crystals in 29 more live scenes.",
     picture: "A yellow hammer with warning stripes tearing a bent aluminium bar, next to the words Break metal in 3D.",
   },
   solver: {
@@ -31,6 +40,11 @@ export const PAGES: Record<string, Page> = {
     title: "Milling: cut a turbine from a metal block in 3D",
     description: "Watch a milling machine carve a part from aluminium, brass, steel or titanium, with real cutting speeds and power, or cut the block by hand.",
     picture: "A milling tool cuts curved blades into a shiny metal block held in a vise.",
+  },
+  wing: {
+    title: "Wing: watch a shape search for the perfect airflow",
+    description: "Glowing streamlines tear off a badly set aircraft wing, then calm down as it searches for the most lift with the least drag. Change the angle, flap and speed.",
+    picture: "A cut open aircraft wing with silver ribs and gold tubes, with glowing orange lines of air that curl behind it.",
   },
   rotor: {
     title: "Rotor: find the critical speed of a spinning shaft",

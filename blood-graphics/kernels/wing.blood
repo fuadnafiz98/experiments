@@ -1,0 +1,590 @@
+/// The air around a wing with a flap.
+///
+/// A section of the wing is a ring of flat panels. Each panel is a source and all panels of one body share a vortex, so
+/// that no air passes through the surface and it leaves the back edges smoothly (the method of Hess and Smith). The air
+/// close to the surface slows down by friction (the methods of Thwaites and Head), and the place where it lets go of
+/// the surface sets lift and drag. A lifting line joins the sections, and the vortices that it leaves behind roll up.
+///
+/// Lengths count in lengths of the section, and speeds in the speed of the wind.
+namespace graphics.wing
+
+const MAIN: u64 = 64
+const PANELS: u64 = 104
+const SIZE: u64 = 106
+/// Places in the wing along its span, and the edges between them.
+const PLACES: u64 = 24
+const EDGES: u64 = 25
+/// Places behind the wing where the vortices are known, and the space between them.
+const BACK: u64 = 72
+const GAP: f32 = 0.08
+/// Angles in a table of lift and drag, one per degree from the lowest.
+const ANGLES: u64 = 41
+const LOWEST: f32 = -10.0
+/// The shape of the slow layer at which it lets go of the surface.
+const LOOSE: f32 = 2.0
+/// Share of the lift without friction that the slow layer leaves.
+const LEFT: f32 = 0.93
+const PI: f32 = 3.141_592_65
+
+/// Rows of a section, each with one value per panel.
+const X: u64 = 0
+const Z: u64 = 104
+const COS: u64 = 208
+const SIN: u64 = 312
+const LONG: u64 = 416
+const SOURCE: u64 = 520
+const VORTEX: u64 = 728
+const FLOW: u64 = 936
+/// Lift of the main body and of the flap, for wind along the section and across it.
+const LIFT: u64 = 1144
+
+@inline(always)
+priv fn power(x: f32, y: f32) -> f32 { (std.f32.max(x, 0.000_000_1).ln() * y).exp() }
+
+/// Makes the panels of a section from their corners, and works out their strengths for wind along the section and
+/// across it. The first 65 corners go around the main body and the other 41 around the flap, both from the back edge
+/// along the lower side and back along the upper side. Without `both` there is no flap.
+@overflow(wrap)
+pub fn solve(corners: [f32], both: u32, mut section: [f32], mut matrix: [f32]) {
+    let count = if both == 1 { PANELS } else { MAIN }
+    for i in 0..PANELS {
+        let from = if i < MAIN { i } else { i + 1 }
+        let dx = corners[from * 2 + 2] - corners[from * 2]
+        let dz = corners[from * 2 + 3] - corners[from * 2 + 1]
+        let long = std.f32.max((dx * dx + dz * dz).sqrt(), 0.000_001)
+        section[X + i] = corners[from * 2]
+        section[Z + i] = corners[from * 2 + 1]
+        section[COS + i] = dx / long
+        section[SIN + i] = dz / long
+        section[LONG + i] = long
+    }
+    let bodies: u64 = if both == 1 { 2 } else { 1 }
+    let size = count + bodies
+    let wide = SIZE + 2
+    let rows = section[0..520]
+    for i in 0..size * wide { matrix[i] = 0.0 }
+    for i in 0..count {
+        let c = section[COS + i]
+        let s = section[SIN + i]
+        let half = section[LONG + i] * 0.5
+        let x = graphics.splat(section[X + i] + c * half - s * 0.000_01)
+        let z = graphics.splat(section[Z + i] + s * half + c * 0.000_01)
+        let edge = edge_of(i)
+        let across: [f32; 2] = [0.0; 2]
+        let j: u64 = 0
+        while j < count {
+            let pc = graphics.load(rows, COS + j)
+            let ps = graphics.load(rows, SIN + j)
+            let long = graphics.load(rows, LONG + j)
+            let rx = x - graphics.load(rows, X + j)
+            let rz = z - graphics.load(rows, Z + j)
+            let on = rx * pc + rz * ps
+            let above = rz * pc - rx * ps
+            let far = on - long
+            let up = above * above
+            let near = log4((on * on + up) / (far * far + up)) * graphics.splat(0.079_577_47)
+            let turn = angle4(above * long, on * far + up) * graphics.splat(0.159_154_94)
+            let sx = near * pc - turn * ps
+            let sz = near * ps + turn * pc
+            let vx = turn * pc + near * ps
+            let vz = turn * ps - near * pc
+            graphics.store(sz * graphics.splat(c) - sx * graphics.splat(s), mut matrix, i * wide + j)
+            let body: u64 = if j < MAIN { 0 } else { 1 }
+            across[body] += sum(vz * graphics.splat(c) - vx * graphics.splat(s))
+            if edge < 2 {
+                let to = (count + edge) * wide
+                graphics.store(graphics.load(matrix, to + j) + sx * graphics.splat(c) + sz * graphics.splat(s), mut matrix, to + j)
+                matrix[to + count + body] += sum(vx * graphics.splat(c) + vz * graphics.splat(s))
+            }
+            j += 4
+        }
+        for body in 0..bodies { matrix[i * wide + count + body] = across[body] }
+        matrix[i * wide + SIZE] = s
+        matrix[i * wide + SIZE + 1] = 0.0 - c
+        if edge < 2 {
+            matrix[(count + edge) * wide + SIZE] -= c
+            matrix[(count + edge) * wide + SIZE + 1] -= s
+        }
+    }
+    eliminate(mut matrix, size, wide)
+    for wind in 0..2u64 {
+        let rings: [f32; 2] = [0.0; 2]
+        for body in 0..bodies { rings[body] = matrix[(count + body) * wide + SIZE + wind] }
+        let round: [f32; 2] = [0.0; 2]
+        for i in 0..PANELS {
+            let body: u64 = if i < MAIN { 0 } else { 1 }
+            let there = i < count
+            section[SOURCE + wind * PANELS + i] = if there { matrix[i * wide + SIZE + wind] } else { 0.0 }
+            section[VORTEX + wind * PANELS + i] = rings[body]
+            round[body] += section[LONG + i]
+        }
+        section[LIFT + wind] = 2.0 * rings[0] * round[0]
+        section[LIFT + 2 + wind] = if both == 1 { 2.0 * rings[1] * round[1] } else { 0.0 }
+        for i in 0..count {
+            let c = section[COS + i]
+            let s = section[SIN + i]
+            let half = section[LONG + i] * 0.5
+            let a: f32 = if wind == 0 { 1.0 } else { 0.0 }
+            let (u, w) = moved(section, section[X + i] + c * half - s * 0.000_05, section[Z + i] + s * half + c * 0.000_05, a, 1.0 - a)
+            section[FLOW + wind * PANELS + i] = (a + u) * c + (1.0 - a + w) * s
+        }
+    }
+}
+
+/// The body whose back edge a panel touches, or 2.
+priv fn edge_of(i: u64) -> u64 { if i == 0 || i == MAIN - 1 { 0 } else if i == MAIN || i == PANELS - 1 { 1 } else { 2 } }
+
+/// Solves for the last two columns, which it replaces with the answers.
+@overflow(wrap)
+priv fn eliminate(mut m: [f32], size: u64, wide: u64) {
+    let top: [f32; 108] = [0.0; 108]
+    for k in 0..size {
+        let best = k
+        for r in k + 1..size { if m[r * wide + k].abs() > m[best * wide + k].abs() { best = r } }
+        if best != k {
+            for j in k..wide {
+                let held = m[k * wide + j]
+                m[k * wide + j] = m[best * wide + j]
+                m[best * wide + j] = held
+            }
+        }
+        let one = 1.0 / m[k * wide + k]
+        for j in 0..108u64 { top[j] = if j > k { m[k * wide + j] } else { 0.0 } }
+        let from = (k + 1) / 4 * 4
+        for r in k + 1..size {
+            let share = graphics.splat(m[r * wide + k] * one)
+            let j = from
+            while j < 108 {
+                graphics.store(graphics.load(m, r * wide + j) - share * graphics.load(top, j), mut m, r * wide + j)
+                j += 4
+            }
+        }
+    }
+    let k = size
+    while k > 0 {
+        k -= 1
+        for side in 0..2u64 {
+            let sum = m[k * wide + SIZE + side]
+            for j in k + 1..size { sum -= m[k * wide + j] * m[j * wide + SIZE + side] }
+            m[k * wide + SIZE + side] = sum / m[k * wide + k]
+        }
+    }
+}
+
+/// The natural logarithm of positive lanes, within about 1 part in 100,000.
+@inline(always)
+@overflow(wrap)
+priv fn log4(v: simd<f32, 4>) -> simd<f32, 4> {
+    let raw = graphics.bits(v)
+    let shifted = raw - std.simd.u32x4.splat(0x3f35_04f3)
+    let turned = ((shifted >> std.simd.u32x4.splat(23)) + std.simd.u32x4.splat(256)) & std.simd.u32x4.splat(511)
+    let whole = graphics.whole(turned) - graphics.splat(256.0)
+    let m = graphics.from_bits((shifted & std.simd.u32x4.splat(0x007f_ffff)) + std.simd.u32x4.splat(0x3f35_04f3))
+    let q = (m - graphics.splat(1.0)) / (m + graphics.splat(1.0))
+    let q2 = q * q
+    whole * graphics.splat(0.693_147_18) + q * (graphics.splat(2.0) + q2 * (graphics.splat(0.666_666_7) + q2 * (graphics.splat(0.4) + q2 * graphics.splat(0.285_714_3))))
+}
+
+/// The angle of the place `(x, y)` seen from the origin, within about 1 part in 100,000.
+@inline(always)
+priv fn angle4(y: simd<f32, 4>, x: simd<f32, 4>) -> simd<f32, 4> {
+    let ax = std.simd.f32x4.abs(x)
+    let ay = std.simd.f32x4.abs(y)
+    let high = std.simd.f32x4.max(ax, ay) + graphics.splat(0.000_000_000_001)
+    let q = std.simd.f32x4.min(ax, ay) / high
+    let q2 = q * q
+    let tail = graphics.splat(0.096_420_044) + q2 * (graphics.splat(-0.055_909_886) + q2 * (graphics.splat(0.021_861_229) + q2 * graphics.splat(-0.004_054_058)))
+    let p = q * (graphics.splat(0.999_999_33) + q2 * (graphics.splat(-0.333_298_56) + q2 * (graphics.splat(0.199_465_36) + q2 * (graphics.splat(-0.139_085_34) + q2 * tail))))
+    let turned = graphics.pick(ay > ax, graphics.splat(PI * 0.5) - p, p)
+    let round = graphics.pick(x < graphics.splat(0.0), graphics.splat(PI) - turned, turned)
+    graphics.pick(y < graphics.splat(0.0), graphics.splat(0.0) - round, round)
+}
+
+/// How much a section changes the wind at a place, when the wind is `along` and `across`.
+@overflow(wrap)
+priv fn moved(section: [f32], x: f32, z: f32, along: f32, across: f32) -> (f32, f32) {
+    let rows = section[0..1148]
+    let a = graphics.splat(along)
+    let b = graphics.splat(across)
+    let px = graphics.splat(x)
+    let pz = graphics.splat(z)
+    let u = graphics.splat(0.0)
+    let w = graphics.splat(0.0)
+    let i: u64 = 0
+    while i < PANELS {
+        let c = graphics.load(rows, COS + i)
+        let s = graphics.load(rows, SIN + i)
+        let long = graphics.load(rows, LONG + i)
+        let rx = px - graphics.load(rows, X + i)
+        let rz = pz - graphics.load(rows, Z + i)
+        let on = rx * c + rz * s
+        let above = rz * c - rx * s
+        let far = on - long
+        let up = above * above
+        let near = log4((on * on + up + graphics.splat(0.000_000_01)) / (far * far + up + graphics.splat(0.000_000_01))) * graphics.splat(0.5)
+        let turn = angle4(above * long, on * far + up)
+        let source = graphics.load(rows, SOURCE + i) * a + graphics.load(rows, SOURCE + PANELS + i) * b
+        let ring = graphics.load(rows, VORTEX + i) * a + graphics.load(rows, VORTEX + PANELS + i) * b
+        let p = source * near + ring * turn
+        let q = source * turn - ring * near
+        u = u + p * c - q * s
+        w = w + p * s + q * c
+        i += 4
+    }
+    (sum(u) * 0.159_154_94, sum(w) * 0.159_154_94)
+}
+
+@inline(always)
+priv fn sum(v: simd<f32, 4>) -> f32 {
+    let room: [f32; 4] = [0.0; 4]
+    graphics.store(v, mut room, 0)
+    room[0] + room[1] + room[2] + room[3]
+}
+
+/// Follows the slow air along one side of a body, from where the wind splits to the back edge. Gives the drag of its
+/// friction and the share of the body along which it holds on.
+@overflow(wrap)
+priv fn side(section: [f32], along: f32, across: f32, body: u64, upper: bool, thin: f32) -> (f32, f32) {
+    let first = if body == 0 { 0 } else { MAIN }
+    let last = if body == 0 { MAIN } else { PANELS }
+    let split = first + 1
+    while split < last - 1 && speed(section, split, along, across) < 0.0 { split += 1 }
+    let count = if upper { last - split } else { split - first }
+    let front: f32 = 10.0
+    for i in first..last { front = std.f32.min(front, section[X + i]) }
+    let length = section[X + first] - front
+    let s: f32 = 0.0
+    let before: f32 = 0.0
+    let gathered: f32 = 0.0
+    let theta: f32 = 0.0
+    let shape: f32 = 2.6
+    let filled: f32 = 0.0
+    let rough = false
+    let ue: f32 = 0.001
+    let place: f32 = 0.0
+    for k in 0..count {
+        let i = if upper { split + k } else { split - 1 - k }
+        let long = section[LONG + i]
+        let step = if k == 0 { long * 0.5 } else { (long + section[LONG + (if upper { i - 1 } else { i + 1 })]) * 0.5 }
+        let now = std.f32.max(speed(section, i, along, across).abs(), 0.02)
+        s += step
+        let grow = (now - before) / step
+        let middle = section[X + i] + section[COS + i] * long * 0.5
+        let was = place
+        place = (middle - front) / length
+        if !rough {
+            let fifth = now * now * now * now * now
+            let old = before * before * before * before * before
+            gathered += (fifth + old) * 0.5 * step
+            theta = (0.45 * thin * gathered / (fifth * now)).sqrt()
+            let pull = theta * theta * grow / thin
+            let re_theta = now * theta / thin
+            let re_s = now * s / thin
+            if pull < -0.09 || re_theta > 1.174 * (1.0 + 22400.0 / re_s) * power(re_s, 0.46) {
+                rough = true
+                shape = 1.4
+                filled = full(shape)
+            }
+        } else {
+            let parts: u32 = 4
+            for part in 0..parts {
+                let h = step / parts.to_f32()
+                let speed_here = before + (now - before) * (part.to_f32() + 0.5) / parts.to_f32()
+                let friction = 0.246 * power(10.0, -0.678 * shape) * power(speed_here * theta / thin, -0.268)
+                let grown = theta + h * (friction * 0.5 - theta / speed_here * (shape + 2.0) * grow)
+                let taken = 0.0306 * power(std.f32.max(filled - 3.0, 0.01), -0.6169)
+                filled = (theta * filled + h * (taken - theta * filled / speed_here * grow)) / std.f32.max(grown, 0.000_001)
+                theta = std.f32.max(grown, 0.000_001)
+                let next = empty(filled)
+                if next > LOOSE {
+                    let t = (part.to_f32() + std.f32.min(std.f32.max((LOOSE - shape) / (next - shape), 0.0), 1.0)) / parts.to_f32()
+                    let at = was + (place - was) * t
+                    if at < 0.97 { return (2.0 * theta * power(ue, 3.2), std.f32.max(at, 0.0)) }
+                }
+                shape = std.f32.min(next, LOOSE)
+            }
+        }
+        before = now
+        ue = now
+        if place > 0.96 { break }
+    }
+    (2.0 * theta * power(ue, (std.f32.min(shape, LOOSE) + 5.0) * 0.5), 1.0)
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn speed(section: [f32], i: u64, along: f32, across: f32) -> f32 { section[FLOW + i] * along + section[FLOW + PANELS + i] * across }
+
+/// How full the slow layer is, from its shape, and the shape from how full it is.
+priv fn full(shape: f32) -> f32 {
+    if shape <= 1.6 { 3.3 + 0.8234 * power(shape - 1.1, -1.287) } else { 3.3 + 1.5501 * power(shape - 0.6778, -3.064) }
+}
+
+priv fn empty(filled: f32) -> f32 {
+    if filled <= 3.32 { 3.0 } else if filled > 5.3 { 1.1 + power(0.8234 / (filled - 3.3), 0.777) } else { 0.6778 + power(1.5501 / (filled - 3.3), 0.326_37) }
+}
+
+/// A table with five values for each angle: lift, drag, and how far the air holds on to the upper side of the main body
+/// and of the flap. The fifth is the lift without friction. `reynolds` compares speed with friction, and `flap` is the angle of the flap.
+@overflow(wrap)
+pub fn polar(section: [f32], both: u32, reynolds: f32, flap: f32, mut out: [f32]) {
+    let thin = 1.0 / reynolds
+    let flat = 0.0 - std.f32.atan2(section[LIFT] + section[LIFT + 2], section[LIFT + 1] + section[LIFT + 3])
+    for k in 0..ANGLES {
+        let angle = (LOWEST + k.to_f32()) * PI / 180.0
+        let c = angle.cos()
+        let s = angle.sin()
+        let main = section[LIFT] * c + section[LIFT + 1] * s
+        let rear = section[LIFT + 2] * c + section[LIFT + 3] * s
+        let (top, held) = side(section, c, s, 0, true, thin)
+        let (bottom, held_under) = side(section, c, s, 0, false, thin)
+        let drag = top + bottom
+        let held_flap: f32 = 1.0
+        if both == 1 {
+            let (flap_top, on) = side(section, c, s, 1, true, thin)
+            let (flap_bottom, _) = side(section, c, s, 1, false, thin)
+            drag += flap_top + flap_bottom
+            held_flap = on
+        }
+        let lost = 1.0 - held.sqrt()
+        let lost_under = 1.0 - held_under.sqrt()
+        let lost_flap = 1.0 - held_flap.sqrt()
+        let keep = (1.0 - lost * 0.5) * (1.0 - lost * 0.5)
+        let keep_flap = (1.0 - lost_flap * 0.5) * (1.0 - lost_flap * 0.5)
+        let bent = (angle - flat).sin()
+        let turned = (angle + flap).sin()
+        drag += 0.5 * PI * 0.76 * bent * bent * (lost * lost + lost_under * lost_under * 0.3)
+        if both == 1 { drag += 0.5 * PI * 0.3 * turned * turned * lost_flap * lost_flap }
+        out[k * 5] = LEFT * (main * keep * (0.55 + 0.45 * keep_flap) + rear * keep_flap)
+        out[k * 5 + 1] = drag
+        out[k * 5 + 2] = held
+        out[k * 5 + 3] = held_flap
+        out[k * 5 + 4] = main + rear
+    }
+}
+
+/// Reads one column of a table at an angle in radians.
+@overflow(wrap)
+priv fn read(table: [f32], angle: f32, column: u64) -> f32 {
+    let at = std.f32.min(std.f32.max(angle * 180.0 / PI - LOWEST, 0.0), (ANGLES - 2).to_f32() + 0.999)
+    let i = at.to_u64()
+    let t = at - i.to_f32()
+    table[i * 5 + column] * (1.0 - t) + table[i * 5 + 5 + column] * t
+}
+
+/// The speed at which shock waves begin to cost, by the rule of Korn for sections of this thickness. Lift lowers it.
+@inline(always)
+priv fn rise(lift: f32, lean: f32) -> f32 { 0.92 / lean - 0.13 / (lean * lean) - std.f32.max(lift, 0.0) / (10.0 * lean * lean * lean) - 0.1077 }
+
+/// The lift along the wing. `plan` has six values for each place: its distance from the wall, its width along the span,
+/// the length of the section, the cosine of the sweep, 1 where there is a flap, and the twist. `air` gets seven values:
+/// circulation, the angle of the wind, lift, drag, the two shares along which the air holds on, and the downwash.
+/// `whole` gets the lift of the wing, its drag by friction and torn air, by its vortices and by shock waves, and the
+/// share of torn air. The wall mirrors the wing.
+@overflow(wrap)
+pub fn load(near: [f32], outer: [f32], plan: [f32], angle: f32, mach: f32, mut air: [f32], mut whole: [f32]) {
+    let ring: [f32; 24] = [0.0; 24]
+    let wash: [f32; 24] = [0.0; 24]
+    let pull: [f32; 576] = [0.0; 576]
+    for i in 0..PLACES {
+        let y = plan[i * 6]
+        for j in 0..PLACES {
+            let half = plan[j * 6 + 1] * 0.5
+            let low = plan[j * 6] - half
+            let high = plan[j * 6] + half
+            pull[i * PLACES + j] = (1.0 / (y - low) - 1.0 / (y - high) + 1.0 / (y + high) - 1.0 / (y + low)) / (4.0 * PI)
+        }
+    }
+    for round in 0..160u32 {
+        for i in 0..PLACES {
+            let down: f32 = 0.0
+            for j in 0..PLACES { down += pull[i * PLACES + j] * ring[j] }
+            wash[i] = down
+        }
+        for i in 0..PLACES {
+            let lean = plan[i * 6 + 3]
+            let table = if plan[i * 6 + 4] > 0.5 { near } else { outer }
+            let normal = std.f32.min(mach * lean, 0.8)
+            let free = read(table, angle + plan[i * 6 + 5] - wash[i], 0) * lean / (1.0 - normal * normal).sqrt()
+            let past = std.f32.max(mach - rise(free, lean) - 0.05, 0.0)
+            let lift = free / (1.0 + 17.0 * past * past)
+            let own = pull[i * PLACES + i]
+            let ease = 1.0 / (1.0 + 0.5 * plan[i * 6 + 2] * 7.0 * own)
+            ring[i] += (0.5 * plan[i * 6 + 2] * lift - ring[i]) * std.f32.min(ease, 0.5) * 0.6
+        }
+    }
+    let area: f32 = 0.0
+    let lifted: f32 = 0.0
+    let rubbed: f32 = 0.0
+    let trailing: f32 = 0.0
+    let shocked: f32 = 0.0
+    let torn: f32 = 0.0
+    for i in 0..PLACES {
+        let wide = plan[i * 6 + 1]
+        let chord = plan[i * 6 + 2]
+        let lean = plan[i * 6 + 3]
+        let table = if plan[i * 6 + 4] > 0.5 { near } else { outer }
+        let wind = angle + plan[i * 6 + 5] - wash[i]
+        let lift = 2.0 * ring[i] / chord
+        let drag = read(table, wind, 1)
+        let wanted = read(table, wind, 0) * lean
+        let past = std.f32.max(mach - rise(wanted, lean) - 0.05, 0.0)
+        let hold = std.f32.max(1.0 - past * 2.5, 0.3)
+        let held = read(table, wind, 2) * hold
+        let held_flap = read(table, wind, 3) * hold
+        let over = std.f32.max(mach - rise(wanted, lean), 0.0)
+        let shock = 20.0 * over * over * over * over + past * wanted.abs() * 0.25
+        area += chord * wide
+        lifted += lift * chord * wide
+        rubbed += drag * chord * wide
+        trailing += lift * wash[i] * chord * wide
+        shocked += shock * chord * wide
+        torn += (1.0 - held + (if plan[i * 6 + 4] > 0.5 { (1.0 - held_flap) * 0.6 } else { 0.0 })) * chord * wide
+        air[i * 7] = ring[i]
+        air[i * 7 + 1] = wind
+        air[i * 7 + 2] = lift
+        air[i * 7 + 3] = drag + shock
+        air[i * 7 + 4] = held
+        air[i * 7 + 5] = held_flap
+        air[i * 7 + 6] = wash[i]
+    }
+    whole[0] = lifted / area
+    whole[1] = rubbed / area
+    whole[2] = trailing / area
+    whole[3] = shocked / area
+    whole[4] = torn / area
+}
+
+/// Rolls up the vortices behind the wing. `starts` has the place of each edge: along the span, up, and the back edge of
+/// the wing there. `wake` gets the height above the wall and the lift up of every edge at every place behind the wing,
+/// and the strengths of the vortices after that.
+@overflow(wrap)
+pub fn roll(plan: [f32], air: [f32], starts: [f32], core: f32, mut wake: [f32]) {
+    let rows = BACK * EDGES * 2
+    for e in 0..EDGES {
+        let inner = if e == 0 { air[0] } else { air[(e - 1) * 7] }
+        let after = if e == PLACES { 0.0 } else { air[e * 7] }
+        wake[rows + e] = inner - after
+        wake[e] = starts[e * 3]
+        wake[EDGES + e] = starts[e * 3 + 1]
+    }
+    for k in 1..BACK {
+        let old = (k - 1) * EDGES * 2
+        let new = k * EDGES * 2
+        for e in 0..EDGES {
+            let y = wake[old + e]
+            let z = wake[old + EDGES + e]
+            let vy: f32 = 0.0
+            let vz: f32 = 0.0
+            for j in 0..EDGES {
+                let g = wake[rows + j] * 0.159_154_94
+                let dz = z - wake[old + EDGES + j]
+                let dy = y - wake[old + j]
+                let ry = y + wake[old + j]
+                let a = g / (dy * dy + dz * dz + core * core)
+                let b = g / (ry * ry + dz * dz + core * core)
+                vy += dz * (b - a)
+                vz += dy * a - ry * b
+            }
+            wake[new + e] = if e == 0 { y } else { std.f32.max(y + vy * GAP, 0.0) }
+            wake[new + EDGES + e] = z + vz * GAP
+        }
+    }
+}
+
+/// Follows the wind from a place, `count` steps of the length `step`. The wing is turned by `angle` around `pivot`.
+/// `shape` has four values for each of the 25 edges along the span: distance from the wall, front edge, section length
+/// and twist. `out` gets four values per step: the place and how torn the air is.
+@overflow(wrap)
+pub fn follow(near: [f32], outer: [f32], shape: [f32], air: [f32], starts: [f32], wake: [f32], place: [f32], angle: f32, pivot: f32, step: f32, core: f32, mut out: [f32]) {
+    let count = out.len() / 4
+    let x = place[0]
+    let y = place[1]
+    let z = place[2]
+    let torn: f32 = 0.0
+    for k in 0..count {
+        out[k * 4] = x
+        out[k * 4 + 1] = y
+        out[k * 4 + 2] = z
+        out[k * 4 + 3] = torn
+        let (u, v, w, t) = wind(near, outer, shape, air, starts, wake, x, y, z, angle, pivot, core)
+        let size = step / std.f32.max((u * u + v * v + w * w).sqrt(), 0.05)
+        let (u2, v2, w2, t2) = wind(near, outer, shape, air, starts, wake, x + u * size * 0.5, y + v * size * 0.5, z + w * size * 0.5, angle, pivot, core)
+        let size2 = step / std.f32.max((u2 * u2 + v2 * v2 + w2 * w2).sqrt(), 0.05)
+        x += u2 * size2
+        y = std.f32.max(y + v2 * size2, 0.0 - 2.0)
+        z += w2 * size2
+        torn = std.f32.max(torn, std.f32.max(t, t2))
+    }
+}
+
+/// The wind at a place around the wing, and how torn it is there.
+@overflow(wrap)
+priv fn wind(near: [f32], outer: [f32], shape: [f32], air: [f32], starts: [f32], wake: [f32], x: f32, y: f32, z: f32, angle: f32, pivot: f32, core: f32) -> (f32, f32, f32, f32) {
+    let last = shape[PLACES * 4]
+    let inside = std.f32.min(std.f32.max(y, 0.0), last)
+    let e: u64 = 0
+    while e < PLACES - 1 && shape[e * 4 + 4] < inside { e += 1 }
+    let t = std.f32.min((inside - shape[e * 4]) / (shape[e * 4 + 4] - shape[e * 4]), 1.0)
+    let front = shape[e * 4 + 1] + (shape[e * 4 + 5] - shape[e * 4 + 1]) * t
+    let chord = shape[e * 4 + 2] + (shape[e * 4 + 6] - shape[e * 4 + 2]) * t
+    let twist = shape[e * 4 + 3] + (shape[e * 4 + 7] - shape[e * 4 + 3]) * t
+    let other = if t > 0.5 { std.num.min(e + 1, PLACES - 1) } else if e > 0 { e - 1 } else { 0 }
+    let mixing = (t - 0.5).abs()
+    let wash = air[e * 7 + 1] * (1.0 - mixing) + air[other * 7 + 1] * mixing
+    let held = air[e * 7 + 4] * (1.0 - mixing) + air[other * 7 + 4] * mixing
+    let held_flap = air[e * 7 + 5] * (1.0 - mixing) + air[other * 7 + 5] * mixing
+    let c = angle.cos()
+    let s = angle.sin()
+    let bx = pivot + (x - pivot) * c - z * s
+    let bz = (x - pivot) * s + z * c
+    let tc = twist.cos()
+    let ts = twist.sin()
+    let sx = (bx - front) / chord - 0.3
+    let sz = bz / chord
+    let px = 0.3 + sx * tc - sz * ts
+    let pz = sx * ts + sz * tc
+    let beyond = std.f32.max(y - last, 0.0) / shape[PLACES * 4 + 2]
+    let below = std.f32.max(0.0 - y, 0.0)
+    let away = (px - 0.5) * (px - 0.5) + pz * pz
+    let tip = (last - inside) / last
+    let round = std.f32.min((tip * 9.0 + 0.12).sqrt(), 1.0)
+    let share = round / (1.0 + beyond * beyond * 6.0 + below * below) / (1.0 + away * 0.06)
+    let table = if inside < shape[PLACES * 4 + 5] { near } else { outer }
+    let (du, dw) = moved(table, px, pz, wash.cos(), wash.sin())
+    let turned = angle + twist
+    let gc = turned.cos()
+    let gs = turned.sin()
+    let u = 1.0 + (du * gc + dw * gs) * share
+    let w = (dw * gc - du * gs) * share
+    let v: f32 = 0.0
+    let torn: f32 = 0.0
+    let there = if beyond > 0.05 || below > 0.05 { 0.0 } else { 1.0 }
+    if pz > -0.08 && pz < 0.8 && px > 0.0 && px < 3.0 {
+        let near_top = std.f32.min(1.15 - pz * 1.3, 1.0)
+        let start = std.f32.min(std.f32.max((px - held * 0.76) * 5.0, 0.0), 1.0) * (1.0 - held)
+        let start_flap = std.f32.min(std.f32.max((px - 0.76 - held_flap * 0.28) * 5.0, 0.0), 1.0) * (1.0 - held_flap) * 0.8
+        torn = std.f32.max(start, start_flap) * near_top * there
+        if px < 1.2 { w += torn * 0.35 }
+    }
+    let rows = BACK * EDGES * 2
+    let at = std.f32.min(std.f32.max((x - starts[2]) / GAP, 0.0), (BACK - 2).to_f32() + 0.999)
+    let k = at.to_u64()
+    let f = at - k.to_f32()
+    let row = k * EDGES * 2
+    for j in 0..EDGES {
+        let vy = wake[row + j] * (1.0 - f) + wake[row + EDGES * 2 + j] * f
+        let vz = wake[row + EDGES + j] * (1.0 - f) + wake[row + EDGES * 3 + j] * f
+        let dx = x - starts[j * 3 + 2]
+        let dz = z - vz
+        let dy = y - vy
+        let ry = y + vy
+        let r = dy * dy + dz * dz + core * core
+        let g = wake[rows + j] * 0.079_577_47 * (1.0 + dx / (dx * dx + r).sqrt())
+        let a = g / r
+        let b = g / (ry * ry + dz * dz + core * core)
+        v += dz * (b - a)
+        w += dy * a - ry * b
+    }
+    (u, v, w, torn)
+}

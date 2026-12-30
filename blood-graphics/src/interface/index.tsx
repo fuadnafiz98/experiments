@@ -145,7 +145,7 @@ function Interface() {
           ? <Pictures ref={dock} scene={scene} settings={shown} values={values[scene]} onChange={change} />
           : <Dock
               ref={dock}
-              settings={main}
+              settings={main.filter((setting) => !("place" in setting && setting.place))}
               values={values[scene]}
               active={active}
               onActive={(key) => setChosen((all) => ({ ...all, [scene]: key }))}

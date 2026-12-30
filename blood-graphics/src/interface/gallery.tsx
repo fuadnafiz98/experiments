@@ -4,6 +4,7 @@ import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerTrigger } from 
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from "@workspace/ui/components/icons"
 import { command } from "../main"
 import { SCENES } from "../scenes/catalog"
+import { EXPLORE, pathOf } from "../scenes/pages"
 
 const previews = import.meta.glob<string>("../previews/*.webp", { eager: true, query: "?url", import: "default" })
 
@@ -25,7 +26,10 @@ export function Gallery({ scene, onChoose }: { scene: string; onChoose: (id: str
           <ChevronDownIcon data-icon="inline-end" />
         </DrawerTrigger>
         <DrawerContent>
-          <DrawerHeader><DrawerTitle>Choose a scene</DrawerTitle></DrawerHeader>
+          <DrawerHeader className="mx-auto w-full max-w-6xl flex-row items-center justify-between">
+            <DrawerTitle>Choose a scene</DrawerTitle>
+            <Button variant="outline" nativeButton={false} render={<a href={pathOf(EXPLORE.id)} />}>Explore with previews</Button>
+          </DrawerHeader>
           <ul className="mx-auto grid w-full max-w-6xl grid-cols-3 gap-1 overflow-y-auto p-3 pb-5 md:grid-cols-4 lg:grid-cols-6">
             {SCENES.map((item) => (
               <li key={item.id}>

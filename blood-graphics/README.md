@@ -1,6 +1,6 @@
 # Blood Graphics
 
-Twenty-nine real-time scenes for the web. The simulations are written in [Blood](https://github.com/anomalyco/blood), compiled to WebAssembly with SIMD, and drawn with WebGL 2 shaders in a worker.
+Thirty real-time scenes for the web. The simulations are written in [Blood](https://github.com/anomalyco/blood), compiled to WebAssembly with SIMD, and drawn with WebGL 2 shaders in a worker.
 
 | Scene | Blood computes | Shaders draw |
 | --- | --- | --- |
@@ -8,6 +8,7 @@ Twenty-nine real-time scenes for the web. The simulations are written in [Blood]
 | Test lab | Pull, crush, bend, twist, dent, impact and fatigue tests on a specimen of up to 5,000 points and 38,000 bonds | A smooth metal surface bent by cross-sections of the points, with torn faces, glass splinters and tools. It can be shown as machined metal, chrome, stress, damage, a thermal image or an X-ray |
 | Stress solver | Finite elements with yielding and hardening on a plate with a hole, slot or notch, or on a beam: up to 1,845 nodes, solved again at every step | The bent part with its elements, coloured by stress, pull or push, or plastic stretch |
 | Milling | The planned path of a flat and a round tool, and the metal that they take from 57,600 heights | The block, the tools and the chips |
+| Wing | The pressure, friction, lift and drag of a wing with a flap, the lines of its wind, and a search for its best shape | The cut open wing with its joints, and glowing lines that change from orange to cyan as the air calms |
 | Rotor | How a shaft of 16 beam elements with discs and springy bearings shakes at any speed | The bending shaft, slowed down and enlarged |
 | Al-Mg-Si | Dislocation lines that bow out between needles | A slipping crystal with Mg5Si6 needles |
 | Chimes | The ring of ten bars, each a pure element | Bars that bend in their three lowest modes, 400 times slower than real |
@@ -68,6 +69,18 @@ Both scenes share one model in `src/scenes/alloys.ts`, so every input acts on ev
 ## Pages
 
 `src/scenes/pages.ts` holds the title, description and picture text of every scene. The build writes one HTML page for each, with its own preview tags and address, and also `sitemap.xml` and `robots.txt`. The share pictures are in `public/share`, 1200 × 630, taken from the running scenes. A new scene needs an entry there, a share picture and a gallery picture; `tests/pages.test.mjs` checks this.
+
+## Explore page
+
+`/explore` shows every scene in groups (`src/scenes/groups.ts`). It is a page of its own (`explore.html`, `src/explore`), so it loads no simulation. A card plays a clip of three seconds while someone points at it or reaches it with the keyboard. On touch screens the card nearest to the middle plays. A clip only loads when it is needed, and none play when less motion or less data is preferred. The clips and pictures are in `public/clips`, 640 × 480, recorded from the scenes at 30 pictures a second.
+
+## Wing
+
+- **Section:** `kernels/wing.blood` solves the flow around the wing and its flap with 104 panels (Hess and Smith). Friction, the point where the air turns rough and where it tears off follow Thwaites, Michel and Head.
+- **Whole wing:** a lifting line over 24 places gives the lift and the drag of the tip. The drawn wing bends with its lift, but the bending does not change the air. Korn's rule adds the drag of shock waves.
+- **Search:** each round tries small changes of the angle, the flap and the twist, and keeps those with more lift for the drag.
+- **Checks:** `tests/wing.test.mjs` compares thin sections and an elliptical wing with theory, and lift and drag of a section with NeuralFoil.
+- **Limits:** the panel method is not a full solution of the flow on a grid. The curls in torn air are noise whose size follows the calculated tearing, and the spiral behind the tip is drawn wider than it is. Values after the air tears off are rough.
 
 ## Light and colour
 
@@ -174,5 +187,7 @@ The controls show when the site was last built, in the time zone of the visitor.
 ## Sources
 
 Aluminium and magnesium cells come from the public-domain [OpenChemistry crystals](https://github.com/OpenChemistry/crystals). The visual ideas follow [Echoes Shader Lab](https://shader.echoes.art/), [SOLIDIFY](https://github.com/fronkt/solidify), [Flow Field Particles](https://flowfield.niccolofanton.dev/), [Graded Gyroid](https://smirnov-artur.github.io/webgl/lattice/) and [Particle Specimen Atlas](https://github.com/vikramlingam/particle-specimen-atlas). No code was copied from them.
+
+Wing follows an animation about open aerodynamics programs. No code of theirs was copied. The search for a shape follows the idea of AeroSandbox and SU2, the wing built from numbers that of OpenVSP and CadQuery, the wing that bends with its lift that of preCICE, and the lines of the wind those of ParaView and PyVista.
 
 Ribbed glass, Linked rings, Interference and Grooved ball follow motion posters by Joshua Guo. Milling and Rotor were chosen from [Awesome AI for Manufacturing](https://github.com/boltbird-ai/awesome-ai-for-manufacturing), whose list includes OpenCAMLib and ROSS. Their code was not used.

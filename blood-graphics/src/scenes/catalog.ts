@@ -72,6 +72,23 @@ export const SCENES: SceneInfo[] = [
     ],
   },
   {
+    id: "wing",
+    name: "Wing",
+    about: "A wing with a flap in fast wind. It starts badly set, so the air tears off behind it. Then it tries small changes until it carries the most for its drag. Lift, drag and the lines come from a panel method, a friction layer and a rolled up wake. The curls in torn air are drawn by noise.",
+    tap: "Tap to send a bundle of lines through that place. Change Angle or Flap to take over.",
+    settings: [
+      { kind: "range", key: "angle", label: "Angle", min: -2, max: 16, step: 0.1, value: 14, unit: "°", place: "left" },
+      { kind: "range", key: "flap", label: "Flap", min: 0, max: 45, step: 0.1, value: 40, unit: "°", place: "right" },
+      { kind: "range", key: "mach", label: "Speed", min: 0.1, max: 0.8, step: 0.01, value: 0.72, unit: " Mach" },
+      { kind: "range", key: "twist", label: "Twist", min: -8, max: 4, step: 0.1, value: 2, unit: "°" },
+      { kind: "choice", key: "show", label: "Show", options: ["Carbon", "Pressure"], value: 0 },
+      { kind: "choice", key: "graph", label: "Graph", options: ["Search", "Pressure", "Lift"], value: 0, place: "chart" },
+      { kind: "toggle", key: "lines", label: "Air lines", value: 1, extra: true },
+      room(true),
+      { kind: "action", key: "search", label: "Find the best shape" },
+    ],
+  },
+  {
     id: "rotor",
     name: "Rotor",
     about: "A shaft with discs, like the one in a turbine. The smallest uneven weight shakes it, most of all at its critical speeds. The motion is shown 60 times slower and enlarged.",

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import { test } from "node:test"
-import { HOME, PAGES, pathOf } from "../src/scenes/pages.ts"
+import { GROUPS } from "../src/scenes/groups.ts"
+import { EXPLORE, HOME, PAGES, pathOf } from "../src/scenes/pages.ts"
 
 const catalog = await readFile(new URL("../src/scenes/catalog.ts", import.meta.url), "utf8")
 const ids = [...catalog.matchAll(/^    id: "(\w+)"/gm)].map((match) => match[1])
@@ -25,5 +26,16 @@ test("every page has a share picture and a gallery picture", async () => {
     const share = await readFile(new URL(`../public/share/${id}.jpg`, import.meta.url))
     assert.ok(share.length > 8_000 && share.length < 150_000, `${id}: ${share.length}`)
     assert.ok((await readFile(new URL(`../src/previews/${id}.webp`, import.meta.url))).length < 20_000, id)
+  }
+})
+
+test("the explore page shows every scene once, with a sharp picture and a small clip", async () => {
+  assert.deepEqual(GROUPS.flatMap((group) => group.ids).sort(), [...ids].sort())
+  assert.ok(EXPLORE.title.includes(`${ids.length} `) && EXPLORE.title.length <= 60)
+  assert.ok(EXPLORE.description.length >= 90 && EXPLORE.description.length <= 160)
+  for (const id of ids) {
+    const clip = (await readFile(new URL(`../public/clips/${id}.mp4`, import.meta.url))).length
+    assert.ok(clip > 5_000 && clip < 450_000, `${id}: ${clip}`)
+    assert.ok((await readFile(new URL(`../public/clips/${id}.webp`, import.meta.url))).length < 90_000, id)
   }
 })
