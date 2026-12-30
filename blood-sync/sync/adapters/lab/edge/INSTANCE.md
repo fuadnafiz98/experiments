@@ -117,6 +117,8 @@ Web servers in front of the relay, one thread, no VM:
 
 None of them helps. Every message crosses the kernel's network path twice more, and that path is the main cost. Use a proxy on the same machine only for ordinary web pages. `BEHIND_PROXY=1` makes the relay speak plain WebSocket for such a setup and only works on a loopback address.
 
+The runs in this file used two storage writers and, for the heavy and VM tests, a 4 ms `linger`. `heavy-serve.mjs` now defaults to one writer and no linger. Set `SHARDS=2 LINGER=4` to repeat them.
+
 `linger` in the gateway waits a few milliseconds before a save so that edits arriving together share it. Without it, two threads with no VM passed 12 of 30 bursts later the same day, because half the rounds needed a second save. With 4 ms they passed 6 of 6 in a direct comparison and 6 of 6 in this suite. It is off by default and needs `gather`.
 
 ```sh
@@ -155,6 +157,18 @@ What changed for this:
 
 The table above used random data, before compression was added. The heavy crowd has not been run inside gVisor.
 
+### Storage and connection setup beside delivery
+
+Saves no longer block catch-up reads, and new connections are set up on their own low-priority thread. On one core this lowers small-edit delay but not the time to come back. See [Async](../../../../ASYNC.md).
+
+### Returning without the gateway
+
+The relay keeps each room's committed events for a minute, up to `PAST_MIB` (16 by default, 0 turns it off) across all rooms. A returning client asks for `/live?after=SEQ`, where `SEQ` is the last event it has. The relay answers `{"v":1,"op":"resumed","head":"N"}` and sends the events after it, or `{"v":1,"op":"missed"}` when it no longer has them all. The client then pulls from the saved log as before. Events are the same shared, compressed bytes everyone else got. See [Async](../../../../ASYNC.md) for results.
+
+Returning clients are let in for at most 0.25 ms at a time while there are edits to deliver. A client that arrives before the relay has read its ticket from the gateway waits up to a second instead of being refused. This matters because connections are set up on their own thread, so the two can arrive in either order.
+
+The browser SDK and the service client connect to the gateway and do not ask for a replay yet. Only the load generator does.
+
 ### With compression
 
 The relay offers `permessage-deflate`, which browsers support. It compresses an event of 512 bytes or more once and sends the same bytes to everyone in the room who accepts them. Clients that do not offer it get plain frames.
@@ -189,7 +203,7 @@ The kernel's TCP path took about 85% of the old relay's time, at 3 µs per send 
 - Each room has one bounded log and each connection has a cursor. A pass sends everything a peer is missing as one record. Under overload the relay merges the backlog, so the cost per event falls as the queue grows.
 - OpenSSL performs the handshake. The connection then keeps only its traffic keys, which cuts relay memory from 276 MiB to about 25 MiB for 9,900 clients.
 - Sends never block. A stalled reader keeps at most one partial record. It is dropped when it falls out of the room log of 256 events or 2 MiB (256 KiB when all logs together pass 64 MiB), or after 10 seconds without progress. It must then catch up from the durable log.
-- Live messages such as cursors wait up to 40 ms and leave together. Set `LIVE_MS` to change this. Committed events are never held back.
+- Live messages such as cursors wait up to 40 ms and leave together. Set `LIVE_MS` to change this. Committed events are never held back. The 16 byte notice that confirms an edit already on screen waits up to a second for the room's next frame. Set `CONFIRM_MS` to change this.
 - `gather` in the gateway lets writes that arrive during a commit share the next one. This cut commits per run from about 110 to 65. It is off by default.
 - `relayed` in the gateway names topics whose events the edge delivers, so they are not sent twice.
 
@@ -199,6 +213,8 @@ The kernel's TCP path took about 85% of the old relay's time, at 3 µs per send 
 ./certify.sh ../results/instance
 ./certify.sh /tmp/one p-core
 FANOUT=/path/to/fanout node --test fanout.test.mjs
+TMPDIR=$HOME/.cache node early-crash.mjs /path/to/fanout 60 1
+WORKERS=1 TMPDIR=$HOME/.cache node early-crash.mjs /path/to/fanout 30 1
 ```
 
 The core numbers in `certify.sh` fit an Intel Core Ultra 5 125U, where 2 is a performance core and 5 an efficiency core. Run the tests with `LANES=3` as well, and, with `SANITIZED=1`, against builds with `-fsanitize=address,undefined` and `-fsanitize=thread`.

@@ -40,6 +40,12 @@ pub struct Receipt {
     pub replayed: bool
 }
 
+pub struct Entry {
+    pub room: Vec<u8>
+    pub key: Vec<u8>
+    pub delta: Vec<u8>
+}
+
 pub struct Page {
     pub head: u64
     pub next: u64
@@ -233,44 +239,32 @@ pub fn Store.push(mut store: Store, room: [u8], request_id: [u8], expected_head:
     receipt
 }
 
-/// Commit independent single-delta requests together. Every key keeps its
-/// own receipt. A conflict aborts the whole group, including earlier entries.
-pub fn Store.push_group(mut store: Store, room: [u8], keys: [Vec<u8>], deltas: [Vec<u8>]) -> Vec<Receipt> needs { Sql } fails { Error } {
-    check_room(room)?
-    check_batch(deltas)?
-    if keys.len != deltas.len { fail Error.InvalidBatch }
-    for key in keys {
-        if key.is_empty() || key.len() > 128 { fail Error.InvalidRequest }
+/// Saves independent entries in one transaction. Every entry keeps its own
+/// room, sequence and replay key. Any failure aborts all of them.
+pub fn Store.push_entries(mut store: Store, entries: [Entry]) -> Vec<Receipt> needs { Sql } fails { Error } {
+    if entries.len == 0 || entries.len > MAX_BATCH_DELTAS { fail Error.InvalidBatch }
+    let bytes: u64 = 0
+    for entry in entries {
+        check_room(entry.room)?
+        if entry.key.is_empty() || entry.key.len() > 128 { fail Error.InvalidRequest }
+        if entry.delta.len() > MAX_DELTA_BYTES { fail Error.InvalidBatch }
+        bytes += entry.delta.len()
     }
+    if bytes > MAX_BATCH_BYTES { fail Error.InvalidBatch }
     let db = store.db
     let receipts: Vec<Receipt> = []
     checked(Sql.exec(db, c"BEGIN IMMEDIATE"))?
     errdefer { let _ = Sql.exec(db, c"ROLLBACK") }
-    for i in 0..keys.len {
-        receipts.push(append_request(db, room, keys[i], .None, deltas[i..i+1])?)
+    for entry in entries {
+        receipts.push(append_entry(db, entry)?)
     }
     checked(Sql.exec(db, c"COMMIT"))?
     receipts
 }
 
-/// Share one durable commit across rooms owned by the same SQLite shard.
-/// Every entry keeps its room-local sequence and independent replay key.
-pub fn Store.push_rooms(mut store: Store, rooms: [Vec<u8>], keys: [Vec<u8>], deltas: [Vec<u8>]) -> Vec<Receipt> needs { Sql } fails { Error } {
-    check_batch(deltas)?
-    if keys.len != deltas.len || rooms.len != keys.len { fail Error.InvalidBatch }
-    for i in 0..keys.len {
-        check_room(rooms[i])?
-        if keys[i].is_empty() || keys[i].len() > 128 { fail Error.InvalidRequest }
-    }
-    let db = store.db
-    let receipts: Vec<Receipt> = []
-    checked(Sql.exec(db, c"BEGIN IMMEDIATE"))?
-    errdefer { let _ = Sql.exec(db, c"ROLLBACK") }
-    for i in 0..keys.len {
-        receipts.push(append_request(db, rooms[i], keys[i], .None, deltas[i..i+1])?)
-    }
-    checked(Sql.exec(db, c"COMMIT"))?
-    receipts
+priv fn append_entry(db: std.ffi.MutPtr<()>, entry: Entry) -> Receipt needs { Sql } fails { Error } {
+    let deltas: Vec<Vec<u8>> = [entry.delta.clone()]
+    append_request(db, entry.room, entry.key, .None, deltas)?
 }
 
 priv fn append_request(db: std.ffi.MutPtr<()>, room: [u8], request_id: [u8], expected_head: Option<u64>, deltas: [Vec<u8>]) -> Receipt needs { Sql } fails { Error } {

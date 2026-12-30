@@ -1,0 +1,87 @@
+namespace worker
+
+pub const MAX_FRAME_BYTES: u64 = 1100000
+/// Room for the largest single delta and its header.
+pub const PAGE_BYTES: u64 = 65549
+
+pub struct Pull {
+    pub id: u32
+    pub room: Vec<u8>
+    pub after: u64
+    pub budget: u64
+}
+
+pub struct Push {
+    pub id: u32
+    pub entries: Vec<sync.Entry>
+    pub bytes: u64
+}
+
+pub enum Request {
+    Pull(Pull)
+    Push(Push)
+}
+
+priv fn take(body: [u8], mut at: u64, size: u64) -> Vec<u8> fails { sync.Error } {
+    if size > body.len - at { fail sync.Error.InvalidBatch }
+    let part = body[at..at + size].to_vec()
+    at += size
+    part
+}
+
+/// Reads one request from the gateway. A zero count asks for a page. An empty
+/// room means that every entry names its own room.
+pub fn parse(id: u32, body: [u8]) -> Request fails { sync.Error } {
+    if body.len < 3 { fail sync.Error.InvalidBatch }
+    let at: u64 = 3
+    let room = take(body, mut at, body[0].to_u64())?
+    let count = std.bytes.load_u16_le(body, 1).to_u64()
+    if count == 0 {
+        if at + 12 != body.len { fail sync.Error.InvalidPage }
+        let budget = std.num.min(std.bytes.load_u32_le(body, at + 8).to_u64(), PAGE_BYTES)
+        return .Pull(Pull { id, room: move room, after: std.bytes.load_u64_le(body, at), budget })
+    }
+    if count > sync.MAX_BATCH_DELTAS { fail sync.Error.InvalidBatch }
+    let entries: Vec<sync.Entry> = []
+    let bytes: u64 = 0
+    for _ in 0..count {
+        let target = if room.is_empty() {
+            if at >= body.len { fail sync.Error.InvalidRoom }
+            let size = body[at].to_u64()
+            at += 1
+            take(body, mut at, size)?
+        } else {
+            room.clone()
+        }
+        if at + 5 > body.len { fail sync.Error.InvalidBatch }
+        let key_size = body[at].to_u64()
+        let size = std.bytes.load_u32_le(body, at + 1).to_u64()
+        at += 5
+        let key = take(body, mut at, key_size)?
+        let delta = take(body, mut at, size)?
+        bytes += size
+        entries.push(sync.Entry { room: move target, key: move key, delta: move delta })
+    }
+    if at != body.len || bytes > sync.MAX_BATCH_BYTES { fail sync.Error.InvalidBatch }
+    .Push(Push { id, entries: move entries, bytes })
+}
+
+/// Status zero carries a result. Other codes match the table in rooms.mjs.
+pub fn reply(id: u32, status: u8, body: [u8]) -> Vec<u8> {
+    let frame = std.bytes.Bytes.with_capacity(9 + body.len)
+    frame.push_u32_le((body.len + 5).to_u32())
+    frame.push_u32_le(id)
+    frame.push_byte(status)
+    frame.push_bytes(body)
+    std.bytes.Bytes.into_vec(move frame)
+}
+
+pub fn refusal(id: u32, error: sync.Error) -> Vec<u8> {
+    let status: u8 = match error {
+        .Conflict => 1
+        .CursorAhead(_) => 2
+        .Storage(_) => 3
+        _ => 4
+    }
+    reply(id, status, [])
+}

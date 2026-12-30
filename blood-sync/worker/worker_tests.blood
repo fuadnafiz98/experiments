@@ -1,0 +1,91 @@
+namespace worker
+
+priv fn pull_body(room: str, after: u64, budget: u32) -> Vec<u8> {
+    let body = std.bytes.Bytes.new()
+    body.push_byte(room.len().to_u8())
+    body.push_u16_le(0)
+    body.push_str(room)
+    body.push_u64_le(after)
+    body.push_u32_le(budget)
+    std.bytes.Bytes.into_vec(move body)
+}
+
+priv fn push_body(room: str, targets: [str], key: str, delta: str) -> Vec<u8> {
+    let body = std.bytes.Bytes.new()
+    body.push_byte(room.len().to_u8())
+    body.push_u16_le(std.num.max(targets.len, 1u64).to_u16())
+    body.push_str(room)
+    for i in 0..std.num.max(targets.len, 1u64) {
+        if room.is_empty() {
+            body.push_byte(targets[i].len().to_u8())
+            body.push_str(targets[i])
+        }
+        body.push_byte(key.len().to_u8())
+        body.push_u32_le(delta.len().to_u32())
+        body.push_str(key)
+        body.push_str(delta)
+    }
+    std.bytes.Bytes.into_vec(move body)
+}
+
+priv fn entry(room: str, key: str, delta: str) -> sync.Entry {
+    sync.Entry { room: std.bytes.of_str(room), key: std.bytes.of_str(key), delta: std.bytes.of_str(delta) }
+}
+
+test "requests name one room or a room for each entry" {
+    if parse(1, push_body("room", [], "key", "delta"))? is .Push(push) {
+        assert push.entries.len() == 1 && push.bytes == 5
+        assert push.entries[0].room == std.bytes.of_str("room")
+    } else { assert false }
+    if parse(2, push_body("", ["a", "bc"], "key", "delta"))? is .Push(push) {
+        assert push.id == 2 && push.entries.len() == 2 && push.bytes == 10
+        assert push.entries[1].room == std.bytes.of_str("bc")
+        assert push.entries[1].delta == std.bytes.of_str("delta")
+    } else { assert false }
+    if parse(3, pull_body("room", 7, 4096))? is .Pull(pull) {
+        assert pull.after == 7 && pull.budget == 4096
+    } else { assert false }
+}
+
+test "every shortened or extended request is refused" {
+    for whole in [push_body("room", [], "key", "delta"), push_body("", ["a", "b"], "k", "d"), pull_body("room", 1, 9)] {
+        for size in 0..whole.len() {
+            assert (try parse(1, whole.view_of()[0..size])).is_err()
+        }
+        let longer = whole.clone()
+        longer.push(0)
+        assert (try parse(1, longer)).is_err()
+    }
+}
+
+test "arbitrary bytes never trap the parser" (seed: u64, mut random: std.Tape) {
+    let body = [random.pick(256).to_u8() for _ in 0..random.pick(64)]
+    let _ = try parse(1, body)
+}
+
+test "a conflict only refuses the request that caused it" {
+    provide { sync.Sql } {
+        let store = sync.Store.open(":memory:")?
+        defer sync.Store.close(move store)
+        let _ = store.push_entries([entry("a", "1", "x")])?
+        let entries = [entry("a", "2", "y"), entry("a", "1", "other"), entry("b", "1", "z"), entry("b", "2", "z")]
+        let frames = save(mut store, [Span { id: 1, count: 1 }, Span { id: 2, count: 1 }, Span { id: 3, count: 2 }], entries)
+        assert frames.len() == 3
+        assert frames[0][8] == 0 && frames[1][8] == 1 && frames[2][8] == 0
+        assert std.bytes.load_u32_le(frames[2], 4) == 3
+        assert std.bytes.load_u64_le(frames[2], 18) == 2
+        assert store.pull(std.bytes.of_str("a"), 0, 100)?.head == 2
+    }
+}
+
+test "a small budget still returns one large delta" {
+    provide { sync.Sql } {
+        let store = sync.Store.open(":memory:")?
+        defer sync.Store.close(move store)
+        let large = sync.Entry { room: [1], key: [1], delta: Vec.filled(sync.MAX_DELTA_BYTES, 7u8) }
+        let _ = store.push_entries([move large])?
+        let frame = load(mut store, Pull { id: 5, room: [1], after: 0, budget: 100 })
+        assert frame[8] == 0 && frame.len() > sync.MAX_DELTA_BYTES
+        assert load(mut store, Pull { id: 5, room: [1], after: 9, budget: 100 })[8] == 2
+    }
+}

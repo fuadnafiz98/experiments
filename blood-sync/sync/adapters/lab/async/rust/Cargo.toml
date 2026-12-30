@@ -1,0 +1,13 @@
+[package]
+name="echo"
+version="0.1.0"
+edition="2021"
+[dependencies]
+tokio={version="1",features=["rt","macros","net","time","io-util"]}
+io-uring="0.7"
+libc="0.2"
+[profile.release]
+opt-level=3
+lto="fat"
+codegen-units=1
+panic="abort"

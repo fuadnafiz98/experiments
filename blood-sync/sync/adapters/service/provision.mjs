@@ -5,7 +5,7 @@ import {Rooms} from '../rooms.mjs'
 import {digest,policy} from './gateway.mjs'
 
 process.umask(0o077)
-const [root,cert,key,users,number='2']=process.argv.slice(2)
+const [root,cert,key,users,number='1']=process.argv.slice(2)
 if(!root||!cert||!key||!users)throw Error('Usage: node provision.mjs NEW_DIR CERT KEY USERS_JSON [SHARDS]')
 const dir=resolve(root),directory=join(dir,'storage')
 const entries=JSON.parse(readFileSync(users,'utf8'))

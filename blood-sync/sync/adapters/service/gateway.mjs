@@ -32,7 +32,7 @@ class Link{
   terminate(){if(this.readyState===WebSocket.OPEN){this.detach();this.shut()}}
   close(){this.terminate()}
 }
-export function gateway({combine=false,packed=false,gather=false,linger=0,window=1,relayed=()=>false,store,key,cert,entries,metricsToken,trace=()=>{},limit=16*1024*1024,capacity=12000,scheduler,catchupBytes=4096,writable=()=>true,telemetry=()=>({})}){
+export function gateway({combine=false,packed=false,gather=false,linger=0,window=1,relayed=()=>false,early=null,store,key,cert,entries,metricsToken,trace=()=>{},limit=16*1024*1024,capacity=12000,scheduler,catchupBytes=4096,writable=()=>true,telemetry=()=>({})}){
   if(!Number.isInteger(catchupBytes)||catchupBytes<4096||catchupBytes>16384)throw Error('invalid catch-up page size')
   if(!Number.isInteger(window)||window<1||window>32)throw Error('invalid push window')
   if(!Number.isFinite(linger)||linger<0||linger>50||(linger&&!gather))throw Error('invalid linger')
@@ -40,13 +40,14 @@ export function gateway({combine=false,packed=false,gather=false,linger=0,window
   const wall=scheduler?.now??Date.now
   const every=scheduler?.every??setInterval
   const cancel=scheduler?.cancel??clearInterval
+  const showing=new Set(),known=new Set()
   let acl=policy(entries),draining=false,queued=0,output=0,waiting=0
   const flying=new Set(),topics=new Map(),groups=new Map(),active=new Set(),links=new Set()
   const tenants=new Map(),buckets=Array.from({length:150},()=>new Set())
   let slot=0,noticeBytes=0,noticePeers=0
   const pendingFrames=new Map(),notices=[],reads=new Map()
   const counters={opened:0,denied:0,revoked:0,offered:0,admitted:0,committed:0,replayed:0,
-    rejected:0,conflicts:0,slow:0,pulled:0,storeReads:0,sharedPulls:0,applied:0,combined:0,notified:0,storageErrors:0,sharedCommits:0,noticeOverflow:0,
+    rejected:0,conflicts:0,slow:0,pulled:0,storeReads:0,sharedPulls:0,applied:0,combined:0,notified:0,shown:0,withdrawn:0,hookErrors:0,storageErrors:0,sharedCommits:0,noticeOverflow:0,
     liveSent:0,liveDropped:0,sentBytes:0,overload:0}
   const bounds=[1,2,5,10,20,50,100,200,500,1000,2500,5000,15000,Infinity]
   const times=bounds.map(()=>0)
@@ -55,7 +56,7 @@ export function gateway({combine=false,packed=false,gather=false,linger=0,window
     for(const job of active)oldest=Math.max(oldest,performance.now()-job.start)
     let oldestPageMs=0
     for(const ws of wss.clients)if(ws.session?.page)oldestPageMs=Math.max(oldestPageMs,wall()-ws.session.pageAt)
-    return {...telemetry(),...gate.stats(),noticeBytes,noticePeers,heartbeatPeers:buckets.reduce((n,b)=>n+b.size,0),oldestPageMs,...counters,connections:wss.clients.size+links.size,queued,output,waiting,oldestMs:Math.round(oldest),
+    return {showing:showing.size,...telemetry(),...gate.stats(),noticeBytes,noticePeers,heartbeatPeers:buckets.reduce((n,b)=>n+b.size,0),oldestPageMs,...counters,connections:wss.clients.size+links.size,queued,output,waiting,oldestMs:Math.round(oldest),
       rss:process.memoryUsage().rss,commitMs:bounds.map((n,i)=>[String(n),times[i]])}
   }
   function auth(req){
@@ -113,7 +114,9 @@ export function gateway({combine=false,packed=false,gather=false,linger=0,window
       if(pendingFrames.get(job.topic)===job)pendingFrames.delete(job.topic)
       while(budget>0&&job.remaining>0){
         const {value:peer,done}=job.peers.next()
-        if(done||peer.ordinal>job.through)break
+        if(done||(peer.ordinal>job.through&&!job.aware))break
+        if(peer.ordinal>job.through)continue
+        if(job.aware!==undefined&&!!peer.aware!==job.aware)continue
         budget--;job.remaining--;noticePeers--
         if(send(peer,job.text,false,job.wire))counters.notified+=job.count
       }
@@ -123,9 +126,10 @@ export function gateway({combine=false,packed=false,gather=false,linger=0,window
     }
     if(notices.length)defer(deliver)
   }
-  function fanout(s,msg,live=false){
-    const peers=topics.get(s.topic)
-    if(!peers?.size)return
+  function fanout(s,msg,live=false,aware){
+    const all=topics.get(s.topic),peers=aware?all?.early:all
+    const count=(peers?.size??0)-(aware===false?all?.early?.size??0:0)
+    if(!count)return
     const text=Buffer.from(JSON.stringify(envelope(s,msg)))
     if(live){
       for(const peer of peers){
@@ -136,7 +140,7 @@ export function gateway({combine=false,packed=false,gather=false,linger=0,window
     }
     const wire=packed?Buffer.concat(Sender.frame(text,{fin:true,mask:false,opcode:1,rsv1:false})):null
     const bytes=wire?.length??text.length
-    const prior=pendingFrames.get(s.topic)
+    const lane=aware===undefined?s.topic:s.topic+aware,prior=pendingFrames.get(lane)
     // Only unstarted jobs with an identical membership snapshot may merge.
     // Send successive complete frames in one TLS write. Never wait for more.
     if(prior&&prior.through===counters.opened&&prior.group===peers&&
@@ -146,15 +150,15 @@ export function gateway({combine=false,packed=false,gather=false,linger=0,window
       counters.combined++
       return
     }
-    if(noticeBytes+bytes>4194304||noticePeers+peers.size>65536){
+    if(noticeBytes+bytes>4194304||noticePeers+count>65536){
       // Receipts are already durable. Clients repair missed hints by polling.
-      counters.noticeOverflow+=peers.size
+      counters.noticeOverflow+=count
       return
     }
-    noticeBytes+=bytes;noticePeers+=peers.size
-    const job={topic:s.topic,g:s.g,group:peers,count:1,bytes,text:wire?null:text,wire,
-      peers:peers.values(),remaining:peers.size,through:counters.opened}
-    if(wire&&combine)pendingFrames.set(s.topic,job)
+    noticeBytes+=bytes;noticePeers+=count
+    const job={topic:lane,aware,g:s.g,group:peers,count:1,bytes,text:wire?null:text,wire,
+      peers:peers.values(),remaining:count,through:counters.opened}
+    if(wire&&combine)pendingFrames.set(lane,job)
     notices.push(job)
     if(notices.length===1)defer(deliver)
   }
@@ -163,16 +167,49 @@ export function gateway({combine=false,packed=false,gather=false,linger=0,window
     if(error==='overload')counters.overload++
     send(s,{op:'error',id,error})
   }
-  function finish(j){
+  function hook(name,...args){
+    try{early[name]?.(...args)}catch{counters.hookErrors++;return false}
+    return true
+  }
+  function allowed(s){return acl.get(s.hash)===s.actor&&s.actor.expires>wall()}
+  function show(j){
+    if(!early)return
+    const direct=!relayed(j.s.topic),peers=topics.get(j.s.topic)
+    if(direct&&!peers?.early?.size)return
+    const tag=BigInt('0x'+j.key.slice(0,16))>>2n,name=j.s.topic+tag
+    if(showing.has(name)||known.has(name))return
+    if(direct)fanout(j.s,{op:'shown',tag:String(tag),data:j.data.toString('base64')},false,true)
+    else if(!hook('show',j.s.topic,tag,j.data))return
+    showing.add(name);j.tag=tag;counters.shown++
+  }
+  function settle(j,ack){
+    if(!early)return
+    if(j.tag!==undefined){
+      const name=j.s.topic+j.tag
+      showing.delete(name)
+      if(!ack)counters.withdrawn++
+      else{known.add(name);if(known.size>4096)known.delete(known.values().next().value)}
+    }
+    if(!relayed(j.s.topic)){
+      if(!topics.get(j.s.topic)?.early?.size)return
+      if(ack)fanout(j.s,{op:'saved',tag:String(j.tag??''),seq:String(ack.seq)},false,true)
+      else if(j.tag!==undefined)fanout(j.s,{op:'withdrawn',tag:String(j.tag)},false,true)
+      return
+    }
+    if(ack)hook('saved',j.s.topic,j.tag,ack.seq,j.data,ack.replayed)
+    else if(j.tag!==undefined)hook('withdraw',j.s.topic,j.tag)
+  }
+  function finish(j,ack){
     const tenant=j.s.actor.tenant,remaining=tenants.get(tenant)-j.cost
     if(remaining)tenants.set(tenant,remaining)
     else tenants.delete(tenant)
     queued-=j.cost;waiting--;j.s.busy--;active.delete(j)
+    settle(j,ack)
   }
   async function commit(jobs,depth=0){
     const batch=[]
     for(const j of jobs){
-      if(authorized(j.s)&&j.s.actor.write)batch.push(j)
+      if((j.tag===undefined?authorized(j.s):allowed(j.s))&&j.s.actor.write)batch.push(j)
       else finish(j)
     }
     if(!batch.length)return
@@ -195,6 +232,8 @@ export function gateway({combine=false,packed=false,gather=false,linger=0,window
       }
       const conflict=e.message==='conflict'
       if(!conflict)counters.storageErrors++
+      if(early&&!conflict)for(const j of new Map(batch.map(j=>[j.s.topic,j])).values())
+        if(!relayed(j.s.topic))fanout(j.s,{op:'changed',head:'0'})
       for(const j of batch){
         if(conflict)counters.conflicts++
         finish(j);reject(j.s,j.id,conflict?'conflict':'unavailable')
@@ -207,7 +246,7 @@ export function gateway({combine=false,packed=false,gather=false,linger=0,window
       times[bounds.findIndex(v=>elapsed<=v)]++
       counters[ack.replayed?'replayed':'committed']++
       trace({trace:j.trace,stage:'committed',ms:elapsed,replayed:ack.replayed})
-      finish(j)
+      finish(j,ack)
       send(j.s,{op:'ack',id:j.id,seq:String(ack.seq),replayed:ack.replayed})
       if(!ack.replayed){
         const {topic}=j.s
@@ -216,7 +255,7 @@ export function gateway({combine=false,packed=false,gather=false,linger=0,window
         else fresh.set(topic,{s:j.s,frame:{op:'event',after:String(ack.seq-1n),next:String(ack.seq),data:j.data.toString('base64')}})
       }
     }
-    for(const {s,frame} of fresh.values())if(!relayed(s.topic))fanout(s,frame)
+    for(const {s,frame} of fresh.values())if(!relayed(s.topic))fanout(s,frame,false,early?false:undefined)
   }
   async function flush(bucket){
     const group=groups.get(bucket)
@@ -242,6 +281,7 @@ export function gateway({combine=false,packed=false,gather=false,linger=0,window
     const job={s,id,data,cost,key:scoped(s.actor.user,s.actor.device,id),trace:randomUUID(),start:performance.now()}
     queued+=cost;waiting++;s.busy++;active.add(job);counters.admitted++
     trace({trace:job.trace,stage:'admitted'})
+    show(job)
     const bucket=store.appendRooms?s.route:s.topic
     let group=groups.get(bucket)
     if(!group){
@@ -262,6 +302,12 @@ export function gateway({combine=false,packed=false,gather=false,linger=0,window
     if(m.op==='applied'){
       if(s.page!==m.next||!s.page)throw Error('unexpected cursor')
       s.page=null;counters.applied++;return
+    }
+    if(m.op==='early'&&early){
+      const peers=topics.get(s.topic)
+      if(s.ws instanceof Link)hook('aware',s.ws)
+      else if(!s.aware&&peers?.has(s)){s.aware=true;(peers.early??=new Set()).add(s)}
+      return
     }
     if(m.op==='live'){
       if(!s.actor.write)throw Error('read only')
@@ -298,7 +344,7 @@ export function gateway({combine=false,packed=false,gather=false,linger=0,window
       let frame
       try{
         counters.storeReads++
-        const cursor=BigInt(after),page=await store.pull(topic,cursor)
+        const cursor=BigInt(after),page=await store.pull(topic,cursor,catchupBytes+16)
         // Preserve the small live page. Larger backlog replies are opt-in
         // and only used when there is headroom for the entire read group.
         const budget=page.head-cursor>=32n && output+2*catchupBytes*group.peers.length<limit/2
@@ -315,11 +361,12 @@ export function gateway({combine=false,packed=false,gather=false,linger=0,window
         for(const {s,id} of group.peers)if(authorized(s))reject(s,id,e.message==='cursor ahead'?'resync':'unavailable')
         return
       }
+      const body=JSON.stringify(envelope(group.peers[0].s,frame)).slice(1)
       for(const {s,id} of group.peers){
         if(!authorized(s))continue
         s.page=frame.next;s.pageAt=wall()
         counters.pulled++
-        try{send(s,{...frame,id})}catch{s.ws.terminate()}
+        try{send(s,Buffer.from(`{"id":${JSON.stringify(id)},${body}`))}catch{s.ws.terminate()}
       }
     }finally{
       for(const {s} of group.peers)s.busy=0
@@ -332,7 +379,7 @@ export function gateway({combine=false,packed=false,gather=false,linger=0,window
   function drop(){
     const s=this.session,peers=topics.get(s.topic)
     buckets[s.ordinal%buckets.length].delete(this)
-    peers.delete(s)
+    if(peers.delete(s))peers.early?.delete(s)
     if(!peers.size)topics.delete(s.topic)
   }
   function message(buf,isBinary){
@@ -361,7 +408,7 @@ export function gateway({combine=false,packed=false,gather=false,linger=0,window
       ws.on('error',broken)
       ws.on('close',drop)
       ws.on('message',message)
-      send(s,{op:'hello',tenant:actor.tenant,user:actor.user,device:actor.device})
+      send(s,{op:'hello',tenant:actor.tenant,user:actor.user,device:actor.device,...early&&{early:true}})
     })
   })
   function stale(s){return !authorized(s)||(s.page&&wall()-s.pageAt>30000)}
@@ -373,7 +420,7 @@ export function gateway({combine=false,packed=false,gather=false,linger=0,window
     const ws=new Link(reply,close,links)
     const s={ws,stream:null,hash,actor,room,topic,route,g:store.generations[route],alive:true,busy:0,tokens:60,last:wall(),source:''}
     ws.session=s;links.add(s);counters.opened++
-    send(s,{op:'hello',tenant:actor.tenant,user:actor.user,device:actor.device})
+    send(s,{op:'hello',tenant:actor.tenant,user:actor.user,device:actor.device,...early&&{early:true},live:false})
     return ws
   }
   function receive(link,text){

@@ -32,22 +32,54 @@ replica.stop()
 - Use a storage `key` scoped to the current authenticated identity and reducer schema. The key stays local. The server authenticates and authorizes the socket. `endpoint` accepts a relative path, HTTP(S) URL or WS(S) URL. The client appends the validated room ID as a path segment.
 - `getSnapshot()` returns `{ value, status, cursor, pending }`. The `cursor` is a decimal string, which preserves 64-bit sequence values. `value` includes optimistic pending actions. Keep inputs and reducer results immutable, and use stable React subscription callbacks if building your own hook.
 - `start()` opens local storage and starts the connection. Subscribe to observe `connecting`, `syncing`, `synced` and `offline`. `start()` resolves once local storage is loaded. On the first visit, wait for the connection to establish a room binding before calling `send()`.
-- `send(action)` returns the write ID after persistence in the outbox. The write stays queued until the authenticated writer receives its commit sequence and the local cursor covers that sequence. An edit from another writer with the same packet ID cannot clear the queue. If an exact payload appears before its receipt, the client suppresses its duplicate optimistic projection while it checks ownership by replaying the original write. Use JSON-serializable actions. A serialized packet can be at most 64 KiB, and each replica stores up to 128 pending actions. Tabs sharing an identity and storage key share the local outbox and cursor.
+- `send(action)` returns the write ID after persistence in the outbox. When nothing else is waiting, the edit also leaves for the server while that local write runs. If the local write fails, `send()` waits for the server: it succeeds if the edit was saved there, and otherwise throws. After such an error the edit may still have reached the server, so check before sending it again. The write stays queued until the authenticated writer receives its commit sequence and the local cursor covers that sequence. An edit from another writer with the same packet ID cannot clear the queue. If an exact payload appears before its receipt, the client suppresses its duplicate optimistic projection while it checks ownership by replaying the original write. Use JSON-serializable actions. A serialized packet can be at most 64 KiB, and each replica stores up to 128 pending actions. Tabs sharing an identity and storage key share the local outbox and cursor.
 - `pause()` closes the socket and keeps the local replica available. `resume()` reconnects. A temporarily disconnected replica retries automatically and replays its outbox using the original write IDs. `stop()` closes the replica instance. Create a fresh instance when reopening.
 - `live(value)` sends an optional ephemeral JSON frame if the connected socket can accept it. Its return value indicates local acceptance. Supply `presence(value, source)` to receive others' frames. The gateway may drop these frames and the client limits the send rate. Give transient UI such as cursors an expiry. A serialized live payload can be at most 2 KiB.
 - The client stops on `resync`, `denied` or `error`. `resync` means the gateway reports a different durable history or an invalid cursor. The client preserves cached state and queued writes for recovery. Restart with a fresh storage key after resolving the history change and deciding what to do with those writes.
 
+## Show edits before they are saved
+
+Set `early: true` to see other people's edits while the server is still saving them. The server must have the mode on too: `early` in the gateway options. Without it, or without `early` in the client, everything works as before.
+
+```ts
+const replica = createReplica({ ...options, early: true })
+const { value, pending, unsaved } = replica.getSnapshot()
+```
+
+- `value` includes edits from others that are not on disk yet. `unsaved` counts them, so you can mark them. `pending` still counts your own edits without a receipt.
+- An unsaved edit disappears if its save fails, if this client disconnects, or if no answer comes within about 20 to 25 seconds. A server crash can take back an edit people have already seen. The author's outbox sends it again when the author returns.
+- Only saved edits reach IndexedDB. A reload shows the durable history and then whatever is new.
+- An edit that only applies because of someone's unsaved edit, such as a like on an unsaved message, waits until that edit is saved. The client recognises it when the reducer throws or returns the same state object without the unsaved edit, so do one of those when the target is missing. If the target never comes back, the edit stays in `pending`. Remove it with `discard(id)`.
+- Returning the same state is safer than throwing. An error on a saved edit still stops the replica.
+- Do not treat the reducer's `id` as unique across writers. Others can see and copy it before the edit is saved.
+- The relay holds each "saved" notice for up to a second (`CONFIRM_MS`) so it can share a frame with the room's next message. `unsaved` can stay above zero for that long. A client with an edit waiting on an unsaved one asks the server instead.
+- Saved copies of edits that are already on screen go to IndexedDB in groups, at most every 120 ms. `cursor` can trail the screen by that much.
+- Do not use this where a vanished edit would do harm, such as orders or payments.
+
+The client also reads the relay's binary frames, so a same-origin adapter can pass a relay connection through unchanged. Over the relay `live()` returns `false`, and `presence` is not called yet.
+
+`FANOUT=/path/to/fanout node --test early.test.mjs` runs the browser tests. Install and build in `pixelroom` first.
+
 ## Transport
 
-Connect through an authenticated same-origin WebSocket endpoint or an adapter for the Blood Sync gateway. The browser sends the v1 room envelope and expects `hello`, `ack`, `page`, `changed`, `event`, `live` and `error` frames. The `hello` tenant, user, device, room and generation bind the local replica. Each durable append encodes `{ id, action }` as UTF-8 JSON in base64. The client handles `event` and `changed` as pull hints and periodically polls to catch missed notifications. Each socket retries explicit busy, overload and unavailable replies up to eight times using the same request bytes and randomized exponential backoff capped at eight seconds. A further refusal or a 15-second reply timeout triggers a reconnect. Safety polls use a randomized interval between 4.5 and 5.5 seconds.
+Connect through an authenticated same-origin WebSocket endpoint or an adapter for the Blood Sync gateway. The browser sends the v1 room envelope and expects `hello`, `ack`, `page`, `changed`, `event`, `live` and `error` frames. The `hello` tenant, user, device, room and generation bind the local replica. Each durable append encodes `{ id, action }` as UTF-8 JSON in base64. The client applies an `event` directly when it follows the local cursor. It pulls a page for `changed`, for a gap, and periodically to catch missed notifications. Each socket retries explicit busy, overload and unavailable replies up to eight times using the same request bytes and randomized exponential backoff capped at eight seconds. A further refusal or a 15-second reply timeout triggers a reconnect. Safety polls use a randomized interval between 4.5 and 5.5 seconds.
 
 After committing a page to IndexedDB, it sends `applied` with the page's next cursor.
 
 The Pixelroom demo includes a same-origin WebSocket adapter and a browser test against the native Blood/SQLite worker. Build the client bundle and TypeScript declarations with `npm run build` in `pixelroom`.
 
+## Direct delivery
+
+A saved edit goes into the local row as soon as it arrives, with no request to the server. This covers `event` frames, the relay's binary frames, saved notices for edits already shown, and the client's own acknowledged edits.
+
+- **Order:** only the edit right after the local cursor is applied. Later ones wait in memory, up to 256 edits or 1 MiB, while the gap is pulled. Lost, late and repeated notices are safe.
+- **Pace:** pulls keep their 120 ms spacing. Pushes skip it, ten at once and then five a second, which keeps the client under the gateway's 30 messages a second.
+- **Busy rooms:** edits that arrive during an IndexedDB transaction share the next one. A transaction longer than 8 ms is followed by an equal rest, up to 120 ms.
+- **Relay frames carry no generation.** A relay must close its connections when the durable history behind them changes. The one here stops with its gateway.
+
 ## Offline replay in 0.1.1
 
-The client collects up to eight writer-scoped receipts before pulling the ordered history. Each write still has its own ID and acknowledgment. Only one request is outstanding at a time. A disconnect discards the in-memory receipt window. The IndexedDB outbox remains available for idempotent retry. Applications may see remote edits later during a backlog because the client can send up to eight writes between reads. Update all tabs sharing a replica together since older clients still retire writes by packet ID alone.
+The client collects up to eight writer-scoped receipts before pulling the ordered history. Receipts only collect behind a gap, because a confirmed edit that follows the cursor is applied at once. Each write still has its own ID and acknowledgment. Only one request is outstanding at a time. A disconnect discards the in-memory receipt window. The IndexedDB outbox remains available for idempotent retry. Applications may see remote edits later during a backlog because the client can send up to eight writes between reads. Update all tabs sharing a replica together since older clients still retire writes by packet ID alone.
 
 ## Sequence validation in 0.1.2
 

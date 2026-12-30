@@ -40,11 +40,11 @@ Use a private working directory and a trusted certificate matching the host. Cre
 ```
 
 ```bash
-node provision.mjs /var/lib/blood-sync/pilot /etc/blood-sync/tls.crt /etc/blood-sync/tls.key users.json 2
+node provision.mjs /var/lib/blood-sync/pilot /etc/blood-sync/tls.crt /etc/blood-sync/tls.key users.json
 node server.mjs /var/lib/blood-sync/pilot/server.json
 ```
 
-Provisioning refuses an existing directory. Distribute enrollment.json tokens individually through an authenticated channel and remove the plaintext enrollment file from the service host after enrollment. Keep the token hashes and metrics secret private. Pin the approved shard generations in independently protected deployment configuration. Do not recover the trust policy from a restored database. The default listener is 127.0.0.1:8443. The server reads certFile, keyFile, metricsFile, policyFile, backend and routing configuration once at startup. Set trace to true for opaque per-request admission and commit timing events. The sample does not provide a public sign-in route.
+New stores get one storage writer. Pass a number after `users.json` for more, which helps when the files sit on separate disks and keeps one stopped writer from pausing every room. The count cannot change later. Provisioning refuses an existing directory. Distribute enrollment.json tokens individually through an authenticated channel and remove the plaintext enrollment file from the service host after enrollment. Keep the token hashes and metrics secret private. Pin the approved shard generations in independently protected deployment configuration. Do not recover the trust policy from a restored database. The default listener is 127.0.0.1:8443. The server reads certFile, keyFile, metricsFile, policyFile, backend and routing configuration once at startup. Set trace to true for opaque per-request admission and commit timing events. The sample does not provide a public sign-in route.
 
 Replace the complete policy file atomically and signal SIGHUP. Changed or withdrawn grants terminate existing sessions. Malformed policy reload withdraws all grants. Writes already dispatched to storage can finish. Revocation cannot recall previously transmitted data. Rotate TLS material and metric credentials by a drained restart. SIGTERM marks the gateway unready and allows up to five seconds for application queues, with a final twenty-second process deadline. A lost worker or lost PostgreSQL authority causes a nonzero exit. Configure a supervisor and guard against repeated failed restarts. The supplied systemd templates assume /opt/blood-sync, /etc/blood-sync and /var/lib/blood-sync. Replace runtime paths and account ownership for the target system.
 

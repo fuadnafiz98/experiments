@@ -20,7 +20,7 @@ The Pixelroom menu in the canvas header switches examples. The room parameter is
 
 ## Rebuild and run tests
 
-The runtime bundle omits development dependencies. To change the UI or run the tests, install them first. On a different platform rebuild the Blood worker using sync/adapters/README.md and your local toolchain. The env.sh paths are specific to the original workspace.
+The runtime bundle omits development dependencies. To change the UI or run the tests, install them first. On a different platform rebuild the Blood worker using sync/adapters/README.md and your local toolchain. `env.sh` expects Blood in `~/.blood` and SQLite in `~/.cache/blood-sqlite`.
 
 ```sh
 npm ci --prefix sync/adapters

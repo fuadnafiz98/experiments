@@ -2,12 +2,12 @@
 
 ## Build and compatibility
 
-Use Blood 0.0.23 and Clang 19. This workspace has a private static SQLite 3.55.0 archive under /workspace/toolchain/sqlite-3.55, selected by the compiler wrapper in /workspace/env.sh. The system library was left untouched. Run a clean build for deployments. On another Linux machine, install Clang, curl, unzip, ar and OpenSSL and run the following commands.
+Use Blood 0.0.26, Clang and a private static SQLite 3.55.0. Run a clean build for deployments. Install Blood, Clang, curl, unzip, ar and OpenSSL and run the following commands.
 
 ```sh
 # From the sync package. Put the compiled dependency outside the checkout.
-sh tools/build-sqlite.sh "$HOME/.local/blood-sqlite-3.55"
-export BLOOD_CC="$HOME/.local/blood-sqlite-3.55/sqlite-cc"
+sh tools/build-sqlite.sh "$HOME/.cache/blood-sqlite"
+export BLOOD_CC="$HOME/.cache/blood-sqlite/sqlite-cc"
 blood test --release
 blood check
 blood lint

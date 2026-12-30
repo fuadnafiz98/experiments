@@ -4,7 +4,7 @@ The native worker embeds the Blood store. Node handles shard routing, compressio
 
 ## Build and test
 
-Use the Blood and SQLite setup in ../RECOVERY.md. In the prepared workspace run the following from the workspace root with Node 24, Python 3.11+ and psutil.
+Use the Blood and SQLite setup in ../RECOVERY.md. Run the following from the `blood-sync` folder with Node 24, Python 3.11+ and psutil.
 
 ```bash
 source env.sh
@@ -18,7 +18,7 @@ python3 -m pip install -r requirements-s3.txt
 python3 s3_test.py
 ```
 
-Outside the prepared workspace use your own compiler environment. The S3 test uses a mock bucket and temporary credentials. The stale-generation test intentionally causes one worker to emit a Blood failure and verifies that the adapter refuses the store.
+`env.sh` expects Blood in `~/.blood` and SQLite in `~/.cache/blood-sqlite`. The S3 test uses a mock bucket and temporary credentials. The stale-generation test intentionally causes one worker to emit a Blood failure and verifies that the adapter refuses the store.
 
 ## Shards and documents
 
@@ -66,6 +66,8 @@ The existing SQLite backup API produces a full validated local copy. Upload divi
 ## Measurements
 
 Three local runs under the existing two-core quota for each Node configuration. See measurements.jsonl and bounded.jsonl. Commit timings exclude generating updates, verifying replicas and worker startup. One shard ran first each time. This is a small workload comparison, not a sustained capacity claim.
+
+On this disk with 10,000 people, one writer was at least as fast as two: see [saving in parallel](../../COMPARISON.md#measured-saving-in-parallel). New servers start with one.
 
 | Metric, median | Default Node heap | Smaller Node heap |
 |---|---:|---:|

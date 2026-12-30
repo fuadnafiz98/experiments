@@ -173,7 +173,7 @@ export async function startServer({
     if (error.code === 'ENOENT') return false
     throw error
   })
-  const store = await Rooms.open(roomsDir, existing ? undefined : 2)
+  const store = await Rooms.open(roomsDir, existing ? undefined : 1)
   store.supervise()
   const upstream = gateway({ store, ...certificate, entries: [], capacity: 512, catchupBytes: 16384 })
   const peers = new WebSocketServer({ noServer: true, maxPayload: 90000, perMessageDeflate: false })

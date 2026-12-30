@@ -1,7 +1,7 @@
 namespace sync
 
 
-pub extern service Sql {
+pub shareable extern service Sql {
     fn version() -> i32 = "sqlite3_libversion_number"
     fn open(path: std.ffi.CStr, create: i32, mut code: i32) -> Option<std.ffi.MutPtr<()>> = "room_sql_open"
     fn close(db: std.ffi.MutPtr<()>) = "room_sql_close"

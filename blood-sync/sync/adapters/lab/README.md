@@ -47,7 +47,7 @@ Review the raw results in results/. In the worker tests, intentional wrong-gener
 
 ## Repeatable browser and gateway tests
 
-From sync/adapters, use Node 24, Chromium, and dependencies installed in pixelroom and sync/adapters. The workflow at .github/workflows/blood-reliability.yml runs on pushes, pull requests, manual triggers and a daily schedule after the project is committed to a GitHub repository with Actions enabled. This workspace has no configured Git remote. The workflow verifies the supplied Linux worker against the checked-in source and binary digests. After a trusted native rebuild, regenerate lab/native.sha256 with `sha256sum build/worker worker.blood.in ../*.blood ../sqlite_bridge.c > lab/native.sha256`. This is a consistency check, not a reproducible build proof.
+From sync/adapters, use Node 24, Chromium, and dependencies installed in pixelroom and sync/adapters. The workflow at .github/workflows/blood-reliability.yml runs on pushes, pull requests, manual triggers and a daily schedule after the project is committed to a GitHub repository with Actions enabled. This workspace has no configured Git remote. The workflow verifies the supplied Linux worker against the checked-in source and binary digests. After a trusted native rebuild, regenerate lab/native.sha256 with `sha256sum build/worker ../../workspace.blood ../../worker/*.blood ../../worker/writer/*.blood ../*.blood ../sqlite_bridge.c > lab/native.sha256`. This is a consistency check, not a reproducible build proof.
 
 ```sh
 SEED=482017 RUNS=8 npm run test:ci
@@ -81,3 +81,17 @@ Open results/scorecard.html or regenerate with `node lab/scorecard.mjs`. The con
 The reduction example results/fifo-reduced.json used seed 1 with a temporary copy of service/client.mjs reading the outbox in descending row order. It reproduces a writer FIFO assertion with three scheduled events. The original source is unchanged by mutation tests. Browser simulation used the duplicate-commit negative control and reduced eight edits to one lost acknowledgment.
 
 The 32-seed gateway replay campaign ran before enabling the queue-dependent slice size. Its six actors fit in one slice with either size. The final configuration also passed eight new seeds in the CI command. The first 128 actor scenarios in results/simulation.json are from the preceding campaign. See results/ci for the current run.
+
+## Comparisons
+
+`async` holds the same small server written with lightweight tasks and with an event loop in Blood, Rust and Go. `libraries` runs Blood Sync and six other servers under one load. Each compare script waits for an idle, plugged-in machine and repeats a run when other programs used more than half a core. The core numbers fit an Intel Core Ultra 5 125U. Building needs Go, Rust, Clang, Node and network access.
+
+```sh
+lab/async/build.sh
+lab/async/compare.sh /tmp/async.jsonl
+lab/libraries/build.sh
+lab/libraries/compare.sh /tmp/libraries.jsonl
+python3 lab/async/hostile.py PORT
+```
+
+`hostile.py` checks a running `async` server with split, joined, slow and closed connections.

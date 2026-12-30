@@ -1,0 +1,53 @@
+namespace tasks
+
+pub extern service Fiber {
+    fn spawn(slot: u64, argument: u64) -> u64 = "fiber_spawn"
+    fn resume(id: u64, data: [u8]) -> u64 = "fiber_resume"
+    fn park(wants: u64) -> u64 = "fiber_park"
+    fn take(mut into: [u8]) -> u64 = "fiber_take"
+    fn write(kind: u64, data: [u8]) = "fiber_write"
+    fn collect(mut into: [u8]) -> u64 = "fiber_collect"
+}
+
+/// What a parked task is waiting for. The low bits hold milliseconds for SLEEP and bytes for WRITE.
+pub const READ: u64 = 0x1000_0000_0000_0000
+pub const SLEEP: u64 = 0x2000_0000_0000_0000
+pub const WRITE: u64 = 0x3000_0000_0000_0000
+pub const KIND: u64 = 0x7000_0000_0000_0000
+
+/// Waits for data and appends it. Returns false once the peer has gone.
+pub fn read(mut into: std.bytes.Bytes) -> bool needs { Fiber } {
+    let size = Fiber.park(READ)
+    if size == 0 { return false }
+    let from = into.len()
+    into.resize(from + size, 0)
+    Fiber.take(mut into.slice_mut(from, from + size)) == size
+}
+
+/// Sends data. Waits while too much is still queued for this peer.
+pub fn write(data: [u8]) needs { Fiber } {
+    Fiber.write(WRITE, data)
+}
+
+/// Pauses this task and lets the others run.
+pub fn sleep(milliseconds: u64) needs { Fiber } {
+    let _ = Fiber.park(SLEEP | milliseconds)
+}
+
+/// One task per connection, as ordinary sequential code.
+@export("fiber_main")
+pub fn fiber_main(_slot: u64) needs { Fiber } {
+    let data = std.bytes.Bytes.new()
+    loop {
+        while data.len() < 8 || data.len() < std.bytes.load_u32_le(data.view_of(), 0).to_u64() + 4 {
+            if !read(mut data) { return }
+        }
+        let size = std.bytes.load_u32_le(data.view_of(), 0).to_u64() + 4
+        let delay = std.bytes.load_u32_le(data.view_of(), 4).to_u64()
+        if delay > 0 { sleep(delay) }
+        write(data.view_of()[..size])
+        let rest = std.bytes.Bytes.new()
+        if data.len() > size { rest.push_bytes(data.view_of()[size..]) }
+        data = move rest
+    }
+}

@@ -147,18 +147,28 @@ test "page decoder rejects malformed lengths, cursors and versions" {
     assert decoded.deltas[0] == [7]
 }
 
+priv fn entry(key: u8, move delta: Vec<u8>) -> Entry {
+    Entry { room: std.bytes.of_str("r"), key: [key], delta: move delta }
+}
+
 test "group commits retain individual receipts and roll back on conflict" {
     provide { Sql } {
         let db = Store.open(":memory:")?
         defer Store.close(move db)
-        let a = db.push_group("r", [[1],[2],[1]], [[7],[8],[7]])?
+        let a = db.push_entries([entry(1, [7]), entry(2, [8]), entry(1, [7])])?
         assert a[0].last == 1 && a[1].last == 2 && a[2].replayed
-        assert (try db.push_group("r", [[3],[2]], [[9],[0]])) is .Err(.Conflict)
+        assert (try db.push_entries([entry(3, [9]), entry(2, [0])])) is .Err(.Conflict)
         assert db.pull("r", 0, 100)?.head == 2
-        let b = db.push_group("r", [[2],[3]], [[8],[9]])?
+        let b = db.push_entries([entry(2, [8]), entry(3, [9])])?
         assert b[0].replayed && !b[1].replayed && b[1].last == 3
         assert db.push("r", [3], .None, [[9]])?.replayed
-        assert (try db.push_group("r", [], [[7]])) is .Err(.InvalidBatch)
+        assert (try db.push_entries([])) is .Err(.InvalidBatch)
+        let other = Entry { room: [9], key: [1], delta: [5] }
+        let c = db.push_entries([entry(4, [6]), other])?
+        assert c[0].last == 4 && c[1].last == 1
+        assert (try db.push_entries([Entry { room: [], key: [1], delta: [5] }])) is .Err(.InvalidRoom)
+        assert (try db.push_entries([Entry { room: [1], key: [], delta: [5] }])) is .Err(.InvalidRequest)
+        assert (try db.push_entries([entry(5, Vec.filled(MAX_DELTA_BYTES + 1, 0u8))])) is .Err(.InvalidBatch)
     }
 }
 
@@ -210,11 +220,11 @@ test "a full database leaves neither a partial group nor a stale receipt" {
         let store = Store.open(":memory:")?
         defer Store.close(move store)
         checked(Sql.exec(store.db, c"PRAGMA max_page_count=5"))?
-        let deltas: Vec<Vec<u8>> = [[7],Vec.filled(65536, 1u8)]
-        assert (try store.push_group("r", [[1],[2]], deltas)) is .Err(.Storage(13))
+        let entries = [entry(1, [7]), entry(2, Vec.filled(65536, 1u8))]
+        assert (try store.push_entries(entries)) is .Err(.Storage(13))
         assert store.pull("r", 0, 1024)?.head == 0
         checked(Sql.exec(store.db, c"PRAGMA max_page_count=1024"))?
-        let saved = store.push_group("r", [[1],[2]], deltas)?
+        let saved = store.push_entries(entries)?
         assert saved[0].first == 1 && !saved[0].replayed && !saved[1].replayed
     }
 }

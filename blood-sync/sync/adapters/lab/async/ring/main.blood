@@ -1,0 +1,217 @@
+namespace echo
+
+priv const ACCEPT: u64 = 0x1000_0000_0000_0000
+priv const SEND: u64 = 0x0800_0000_0000_0000
+priv const TIMER: u64 = 0x0400_0000_0000_0000
+priv const SLOT: u64 = 0xffff_ffff
+
+priv struct Conn {
+    fd: i32 = -1
+    rest: std.bytes.Bytes = std.bytes.Bytes.new()
+    out: std.bytes.Bytes = std.bytes.Bytes.new()
+    from: u64 = 0
+    sending: bool = false
+}
+
+priv struct Server {
+    conns: Vec<Conn>
+    free: Vec<u64>
+    spare: Vec<std.bytes.Bytes>
+    timers: std.sys.TimerHeap
+    armed: Option<u64> = .None
+}
+
+priv fn take(mut slot: std.bytes.Bytes) -> std.bytes.Bytes {
+    let taken = move slot
+    slot = std.bytes.Bytes.new()
+    taken
+}
+
+priv fn accept(mut ring: std.sys.Uring, listener: std.os.Fd) needs { std.sys.Net } {
+    if std.sys.Net.native_fd(listener) is .Some(native) {
+        if !ring.push_accept(native, ACCEPT) {
+            let _ = ring.submit_and_wait(0)
+            assert ring.push_accept(native, ACCEPT)
+        }
+    }
+}
+
+priv fn receive(mut ring: std.sys.Uring, raw: i32, slot: u64) needs { std.sys.Net } {
+    let fd = std.os.from_raw(raw)
+    if std.sys.Net.native_fd(fd) is .Some(native) {
+        if !ring.push_recv_mshot(native, slot) {
+            let _ = ring.submit_and_wait(0)
+            assert ring.push_recv_mshot(native, slot)
+        }
+    }
+    let _ = std.os.into_raw(move fd)
+}
+
+priv fn push(mut ring: std.sys.Uring, raw: i32, move data: std.bytes.Bytes, from: u64, slot: u64) needs { std.sys.Net } {
+    let fd = std.os.from_raw(raw)
+    if std.sys.Net.native_fd(fd) is .Some(native) {
+        match ring.push_send(native, move data, from, SEND | slot) {
+            .Queued => ()
+            .Empty { .. } => ()
+            .Full { buf } => {
+                let _ = ring.submit_and_wait(0)
+                assert ring.push_send(native, move buf, from, SEND | slot) is .Queued
+            }
+        }
+    }
+    let _ = std.os.into_raw(move fd)
+}
+
+priv fn send(mut ring: std.sys.Uring, mut conn: Conn, slot: u64) needs { std.sys.Net } {
+    if conn.sending || conn.out.len() == 0 || conn.fd < 0 { return }
+    conn.sending = true
+    conn.from = 0
+    push(mut ring, conn.fd, take(mut conn.out), 0, slot)
+}
+
+/// Returns the end of the last whole frame and the delay it asks for.
+priv fn frames(data: [u8]) -> (u64, u32) {
+    let at: u64 = 0
+    let delay: u32 = 0
+    while data.len - at >= 8 {
+        let size = std.bytes.load_u32_le(data, at).to_u64() + 4
+        if data.len - at < size { break }
+        delay = std.bytes.load_u32_le(data, at + 4)
+        at += size
+    }
+    (at, delay)
+}
+
+priv fn opened(mut ring: std.sys.Uring, mut server: Server, raw: i32) needs { std.sys.Net } {
+    let fd = std.os.from_raw(raw)
+    if std.sys.Net.native_fd(fd) is .Some(native) { ring.tune_tcp(native) }
+    let _ = std.os.into_raw(move fd)
+    let slot = match (try server.free.pop()) {
+        .Ok(slot) => slot
+        .Err(_) => {
+            server.conns.push(Conn {})
+            server.conns.len() - 1
+        }
+    }
+    server.conns[slot].fd = raw
+    receive(mut ring, raw, slot)
+}
+
+priv fn heard(mut ring: std.sys.Uring, mut server: Server, cqe: std.sys.UringCqe) needs { std.sys.Net, std.sys.Clock } {
+    let slot = cqe.user_data & SLOT
+    if cqe.res <= 0 {
+        if cqe.res == -std.os.ENOBUFS {
+            receive(mut ring, server.conns[slot].fd, slot)
+            return
+        }
+        let raw = server.conns[slot].fd
+        if raw >= 0 {
+            std.sys.Net.close_quiet(std.os.from_raw(raw))
+            let idle = !server.conns[slot].sending
+            server.conns[slot] = Conn { sending: !idle }
+            if idle { server.free.push(slot) }
+        }
+        return
+    }
+    let bid = (cqe.flags >> 16).to_u16()
+    if server.conns[slot].out.cap() == 0 {
+        if (try server.spare.pop()) is .Ok(data) { server.conns[slot].out = move data }
+    }
+    let kept = server.conns[slot].rest.len()
+    let start = server.conns[slot].out.len()
+    if kept > 0 {
+        let rest = take(mut server.conns[slot].rest)
+        server.conns[slot].out.push_bytes(rest.view_of())
+    }
+    ring.copy_buf_into(bid, cqe.res.to_u32(), mut server.conns[slot].out)
+    ring.recycle_buf(bid)
+    let (whole, delay) = frames(server.conns[slot].out.view_of()[start..])
+    let end = start + whole
+    if end < server.conns[slot].out.len() {
+        let rest = std.bytes.Bytes.new()
+        rest.push_bytes(server.conns[slot].out.view_of()[end..])
+        server.conns[slot].rest = move rest
+        server.conns[slot].out.truncate(end)
+    }
+    if (cqe.flags & std.sys.URING_CQE_F_MORE) == 0 { receive(mut ring, server.conns[slot].fd, slot) }
+    if delay > 0 {
+        server.timers.set(slot, .Some(std.sys.Clock.now() + delay.to_u64() * 1000000))
+    } else {
+        send(mut ring, mut server.conns[slot], slot)
+    }
+}
+
+priv fn sent(mut ring: std.sys.Uring, mut server: Server, cqe: std.sys.UringCqe) needs { std.sys.Net } {
+    let slot = cqe.user_data & SLOT
+    let data = ring.take_send_buf()
+    server.conns[slot].sending = false
+    if server.conns[slot].fd < 0 {
+        server.free.push(slot)
+        return
+    }
+    if cqe.res <= 0 { return }
+    server.conns[slot].from += cqe.res.to_u64()
+    if server.conns[slot].from < data.len() {
+        server.conns[slot].sending = true
+        push(mut ring, server.conns[slot].fd, move data, server.conns[slot].from, slot)
+        return
+    }
+    if server.spare.len() < 1024 && data.cap() <= 65536 {
+        data.clear()
+        server.spare.push(move data)
+    }
+    send(mut ring, mut server.conns[slot], slot)
+}
+
+priv fn serve(mut ring: std.sys.Uring, listener: std.os.Fd) needs { std.sys.Net, std.sys.Clock } {
+    let server = Server { conns: [], free: [], spare: [], timers: std.sys.TimerHeap.new() }
+    for _ in 0..64 { accept(mut ring, listener) }
+    loop {
+        let wait: u32 = 1
+        if server.timers.next() is .Some(due) {
+            let now = std.sys.Clock.now()
+            if due <= now { wait = 0 }
+            if server.armed is .None && due > now {
+                if ring.push_timeout(due - now, TIMER) { server.armed = .Some(due) } else { wait = 0 }
+            }
+        }
+        if ring.submit_and_wait(wait) == -std.os.EBADF { break }
+        loop {
+            let cqe = ring.pop_cqe()
+            if !cqe.ok { break }
+            if (cqe.user_data & ACCEPT) != 0 {
+                if cqe.res >= 0 { opened(mut ring, mut server, cqe.res) }
+                accept(mut ring, listener)
+            } else if (cqe.user_data & SEND) != 0 {
+                sent(mut ring, mut server, cqe)
+            } else if (cqe.user_data & TIMER) != 0 {
+                server.armed = .None
+            } else {
+                heard(mut ring, mut server, cqe)
+            }
+        }
+        ring.commit_cq()
+        while server.timers.len() > 0 && server.timers.pop_due(std.sys.Clock.now()) is .Some(slot) {
+            send(mut ring, mut server.conns[slot], slot)
+        }
+    }
+}
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Net.Live, std.sys.Clock.Live, std.sys.SystemEnv } {
+        let port = std.num.parse_u64(std.os.args()[0]) ?? 9000
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(port.to_u16()), std.sys.ListenOptions { backlog: 1024 })?
+        defer std.sys.Net.close_quiet(move listener)
+        let opened: Option<std.sys.Uring> = match std.sys.Net.native_fd(listener) {
+            .Some(native) => std.sys.Uring.open(native)
+            .None => .None
+        }
+        match move opened {
+            .Some(ring) => {
+                serve(mut ring, listener)
+                ring.close()
+            }
+            .None => fail std.sys.io(.Invalid, "io_uring is not available")
+        }
+    }
+}

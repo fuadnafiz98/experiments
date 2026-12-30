@@ -1,0 +1,2 @@
+{"name":"blood","strangers":0.11479910157224857,"rate":500,"conns":10000,"sent":1994,"expected":99700,"got":99700,"closed":0,"p50":18.1,"p95":25.1,"p99":34.6,"max":49.6,"core":30,"usPerDelivery":12,"idle":63,"idleKernel":103,"peak":71}
+{"name":"y-sweet","strangers":0.08233532934131736,"rate":500,"conns":10000,"sent":1994,"expected":99700,"got":99700,"closed":0,"p50":0.9,"p95":1.6,"p99":2.5,"max":40.9,"core":25,"usPerDelivery":9.9,"idle":144,"idleKernel":182,"peak":151}

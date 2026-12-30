@@ -4,7 +4,7 @@ A SQLite-backed room log with atomic batch writes, replay-safe receipts, and byt
 
 **Pre-production.** See the [release plan](PRODUCTION.md) and [operating guide](RECOVERY.md). For the authenticated TLS gateway, offline client and replicated adapter see the [service runbook](adapters/service/README.md) and [interactive test report](adapters/service/report.html). The older socket demo is a fixed benchmark fixture.
 
-Build with Blood 0.0.23, Clang 19 and SQLite 3.55.0. File-backed stores now require a runtime with the upstream WAL-reset fix. Run `blood test store_tests.blood` from this package. In a separate package in the same Blood workspace, declare `Dep { name: "sync", source: .Path { path: "../sync" }, allow_ffi: true }`, using the relative path that matches the checkout. The application entry point must provide `sync.Sql`. Each connection must have one owner at a time. Open a separate connection for each concurrent worker.
+Build with Blood 0.0.26, Clang and SQLite 3.55.0. File-backed stores now require a runtime with the upstream WAL-reset fix. Run `blood test` from the workspace root, one folder up. In a separate package in the same Blood workspace, declare `Dep { name: "sync", source: .Path { path: "../sync" }, allow_ffi: true }`, using the relative path that matches the checkout. The application entry point must provide `sync.Sql`. Each connection must have one owner at a time. Open a separate connection for each concurrent worker.
 
 ```blood
 provide { sync.Sql } {
@@ -50,6 +50,6 @@ See [Measurements](MEASUREMENTS.md) for workspace setup, release tests, crash re
 
 ## Grouped writes
 
-Use `store.push_group(room, keys, deltas)` to share a SQLite transaction across unconditional single-delta requests. Pair each key with its delta at the same index. The limits on count and combined bytes match push. Every request has its own receipt and can be retried alone, in a different group, or with push. Results are returned in input order after COMMIT. Repeated identical keys reuse the receipt. Any invalid request or conflicting reuse aborts the whole group. Keep conditional writes on push. Isolate untrusted callers and handle a rejected group by separating conflicting requests before retrying. For an example see the load lab's group.blood.in.
+Use `store.push_entries(entries)` to share a SQLite transaction across unconditional single-delta requests. Each `Entry` holds its own room, key and delta. The limits on count and combined bytes match push. Every request has its own receipt and can be retried alone, in a different group, or with push. Results are returned in input order after COMMIT. Repeated identical keys reuse the receipt. Any invalid request or conflicting reuse aborts the whole group. Keep conditional writes on push. The worker in [../worker](../worker/main.blood) retries a rejected group one request at a time.
 
 See [live sync adapters](adapters/README.md) for spatial filtering, adaptive frames, client prediction, Yjs documents, sharded Blood workers and incremental S3 transfers.

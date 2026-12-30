@@ -46,7 +46,7 @@ struct Times{
 enum Phase{idle,handshake,upgrade,greeting,open};
 struct Person{
   int room=0,fd=-1;Phase phase=idle;SSL* tls=nullptr;
-  bool pulling=false,packs=false;
+  bool pulling=false,packs=false,resumed=false;
   u64 born=0,gone=0,seq=0,chain=0,number=0,head=0;
   std::string in,out,g;
   std::map<u64,u64> ahead;
@@ -69,6 +69,7 @@ int main(int argc,char** argv){
   const u64 length=setting("SPAN",30)*1e9;
   const double pace=setting("PACE",1);
   const int storm=setting("STORM",3000),movers=setting("MOVERS",500);
+  const bool resume=setting("RESUME",1);
   const size_t opening=setting("OPENING",200)/threads+1;
   std::string text;
   if(getenv("CORPUS")){auto f=fopen(getenv("CORPUS"),"r");check(f,"corpus");char b[65536];size_t n;while((n=fread(b,1,sizeof b,f)))text.append(b,n);fclose(f);check(text.size()>200000,"corpus too small");}
@@ -90,7 +91,7 @@ int main(int argc,char** argv){
   check(ctx&&SSL_CTX_set_min_proto_version(ctx,TLS1_3_VERSION)==1&&SSL_CTX_load_verify_locations(ctx,argv[2],nullptr)==1,"client TLS");
   SSL_CTX_set_ciphersuites(ctx,"TLS_AES_128_GCM_SHA256");SSL_CTX_set_verify(ctx,SSL_VERIFY_PEER,nullptr);SSL_CTX_set_mode(ctx,SSL_MODE_RELEASE_BUFFERS);
   sockaddr_in to{};to.sin_family=AF_INET;to.sin_port=htons(atoi(argv[1]));inet_pton(AF_INET,host,&to.sin_addr);
-  struct Tally{Times small,large,giant,ack,live,back;u64 events=0,bytes=0,edits=0,pages=0,replays=0,drops=0,lives=0,reconnects=0,unpacked=0;std::map<std::string,u64> errors;};
+  struct Tally{Times small,large,giant,ack,live,back,rejoin;u64 events=0,bytes=0,edits=0,pages=0,replays=0,drops=0,lives=0,reconnects=0,unpacked=0,resumed=0,missed=0;std::map<std::string,u64> errors;};
   std::vector<Tally> tallies(threads);
   std::atomic<int> ready{0},finished{0};std::atomic<u64> begin{0};
   auto work=[&](int lane){
@@ -152,7 +153,7 @@ int main(int argc,char** argv){
     };
     auto drop=[&](int i){
       auto& p=people[i];if(p.phase==open)opened--;else pending--;
-      SSL_free(p.tls);close(p.fd);p.tls=nullptr;p.fd=-1;p.phase=idle;p.in.clear();p.out.clear();p.ahead.clear();p.pulling=false;
+      SSL_free(p.tls);close(p.fd);p.tls=nullptr;p.fd=-1;p.phase=idle;p.in.clear();p.out.clear();p.ahead.clear();p.pulling=p.resumed=false;
       if(!p.gone)p.gone=now();
       ERR_clear_error();joining.push_back(i);
     };
@@ -173,7 +174,8 @@ int main(int argc,char** argv){
       const u64 hash=verify(p,data,n);if(seq<=p.seq)return;
       p.head=std::max(p.head,seq);
       if(p.pulling||seq!=p.seq+1){p.ahead[seq]=hash;if(!p.pulling&&p.phase==open)pull(p);return;}
-      take(p,seq,hash);u64 sent;memcpy(&sent,data+8,8);
+      take(p,seq,hash);if(p.gone)return;
+      u64 sent;memcpy(&sent,data+8,8);
       const u64 took=now()-sent;(n>4096?tally.large:tally.small).add(took);if(rooms[p.room].size>=1000)tally.giant.add(took);
     };
     auto hear=[&](Person& p,int opcode,const char* data,size_t n){
@@ -186,10 +188,13 @@ int main(int argc,char** argv){
       if(opcode==9){say(p,10,data,n);return;}
       check(opcode==1,"unexpected frame");
       const std::string text(data,n),op=field(text,"op");
-      if(op=="hello"){
+      if(op=="resumed"){p.resumed=true;p.head=std::max<u64>(p.head,atoll(field(text,"head").c_str()));tally.resumed++;}
+      else if(op=="missed")tally.missed++;
+      else if(op=="hello"){
         p.g=field(text,"g");p.phase=open;pending--;opened++;
         for(auto& [number,body]:p.unsent)request(p,body);
-        if(p.gone||p.number||p.seq)pull(p);
+        if(p.gone)tally.rejoin.add(now()-p.gone);
+        if(p.resumed)settle(p);else if(p.gone||p.number||p.seq)pull(p);
       }else if(op=="ack"){
         const std::string id=field(text,"id");const u64 number=atoll(id.c_str()+1);
         if(p.unsent.erase(number))tally.ack.add(now()-strtoull(id.c_str()+id.rfind('-')+1,nullptr,10));
@@ -217,7 +222,7 @@ int main(int argc,char** argv){
       if(p.phase==handshake){
         const int r=SSL_do_handshake(p.tls);
         if(r!=1){const int e=SSL_get_error(p.tls,r);if(e==SSL_ERROR_WANT_READ||e==SSL_ERROR_WANT_WRITE||errno==ENOTCONN)return;tally.reconnects++;drop(i);return;}
-        p.out="GET "+(direct?"/v1/r"+std::to_string(p.room):std::string("/live"))+" HTTP/1.1\r\nHost: "+host+"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
+        p.out="GET "+(direct?"/v1/r"+std::to_string(p.room):p.gone&&resume?"/live?after="+std::to_string(p.seq):std::string("/live"))+" HTTP/1.1\r\nHost: "+host+"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
           "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Extensions: permessage-deflate; client_max_window_bits\r\nAuthorization: Bearer "+std::string(tokens[i].data(),43)+"\r\n\r\n";
         p.phase=upgrade;
       }
@@ -298,13 +303,13 @@ int main(int argc,char** argv){
   puts("done");fflush(stdout);
   for(auto& r:rooms){all+=r.edits;for(int i=0;i<r.size;i++)check(people[r.first+i].chain==people[r.first].chain&&people[r.first+i].seq==r.edits,"history differs");}
   for(auto& t:tallies){
-    sum.small.join(t.small);sum.large.join(t.large);sum.giant.join(t.giant);sum.ack.join(t.ack);sum.live.join(t.live);sum.back.join(t.back);
-    sum.events+=t.events;sum.bytes+=t.bytes;sum.edits+=t.edits;sum.pages+=t.pages;sum.replays+=t.replays;sum.drops+=t.drops;sum.lives+=t.lives;sum.reconnects+=t.reconnects;sum.unpacked+=t.unpacked;
+    sum.small.join(t.small);sum.large.join(t.large);sum.giant.join(t.giant);sum.ack.join(t.ack);sum.live.join(t.live);sum.back.join(t.back);sum.rejoin.join(t.rejoin);
+    sum.events+=t.events;sum.bytes+=t.bytes;sum.edits+=t.edits;sum.pages+=t.pages;sum.resumed+=t.resumed;sum.missed+=t.missed;sum.replays+=t.replays;sum.drops+=t.drops;sum.lives+=t.lives;sum.reconnects+=t.reconnects;sum.unpacked+=t.unpacked;
     for(auto& [k,v]:t.errors)sum.errors[k]+=v;
   }
   std::string errors;for(auto& [k,v]:sum.errors)errors+=(errors.empty()?"\"":",\"")+k+"\":"+std::to_string(v);
-  printf("{\"people\":%d,\"rooms\":%zu,\"edits\":%lu,\"applied\":%lu,\"megabytes\":%lu,\"live\":%lu,\"dropped\":%lu,\"pages\":%lu,\"replayed\":%lu,\"reconnects\":%lu,\"unpacked\":%lu,\"errors\":{%s},"
-    "\"small\":%s,\"large\":%s,\"giant\":%s,\"ack\":%s,\"cursor\":%s,\"back\":%s}\n",total,rooms.size(),all,sum.events,sum.bytes>>20,sum.lives,sum.drops,sum.pages,sum.replays,sum.reconnects,sum.unpacked,errors.c_str(),
-    sum.small.text().c_str(),sum.large.text().c_str(),sum.giant.text().c_str(),sum.ack.text().c_str(),sum.live.text().c_str(),sum.back.text().c_str());
+  printf("{\"people\":%d,\"rooms\":%zu,\"edits\":%lu,\"applied\":%lu,\"megabytes\":%lu,\"live\":%lu,\"dropped\":%lu,\"pages\":%lu,\"replayed\":%lu,\"reconnects\":%lu,\"unpacked\":%lu,\"resumed\":%lu,\"missed\":%lu,\"errors\":{%s},"
+    "\"small\":%s,\"large\":%s,\"giant\":%s,\"ack\":%s,\"cursor\":%s,\"back\":%s,\"rejoin\":%s}\n",total,rooms.size(),all,sum.events,sum.bytes>>20,sum.lives,sum.drops,sum.pages,sum.replays,sum.reconnects,sum.unpacked,sum.resumed,sum.missed,errors.c_str(),
+    sum.small.text().c_str(),sum.large.text().c_str(),sum.giant.text().c_str(),sum.ack.text().c_str(),sum.live.text().c_str(),sum.back.text().c_str(),sum.rejoin.text().c_str());
   fflush(stdout);_exit(0);
 }

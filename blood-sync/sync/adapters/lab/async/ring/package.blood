@@ -1,0 +1,1 @@
+Package { name: "echo", entry: "echo.main", caps: [.Clock, .Env, .Net, .Stdio] }

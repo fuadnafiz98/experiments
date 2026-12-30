@@ -3,15 +3,15 @@
 In the prepared Cloud workspace run these commands from Bash.
 
 ```bash
-source /workspace/env.sh
-cd /workspace/sync
+source env.sh
+cd sync
 blood test --release --show-output
 python3 tools/contention.py
 blood check
 blood lint
 ```
 
-Blood can reuse cached tests. To repeat timings run in a fresh copy. The native tests need Blood 0.0.23, Clang 19 and SQLite development files. The contention harness also needs Python 3 and a POSIX host.
+Blood can reuse cached tests. To repeat timings run in a fresh copy. The native tests need Blood 0.0.26, Clang and SQLite development files. The contention harness also needs Python 3 and a POSIX host.
 
 ## One local release run
 

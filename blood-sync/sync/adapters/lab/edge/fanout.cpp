@@ -44,9 +44,12 @@ constexpr size_t kMaxEvent=131072,kMaxInbound=2048,kMaxRequest=90000,kMaxMail=51
 constexpr u64 kKeyLimit=1ull<<23;
 constexpr u64 kStallNs=10'000'000'000,kSetupNs=10'000'000'000;
 constexpr int kSlice=64;
-constexpr u64 kGreetNs=2'000'000;
+constexpr u64 kGreetNs=2'000'000,kAdmitNs=250'000;
 constexpr int kPatience=8;
+constexpr u64 kTicketNs=1'000'000'000;
+constexpr size_t kMaxAsking=1024;
 constexpr size_t kPackFrom=512;
+constexpr u64 kPastNs=60'000'000'000;
 
 [[noreturn]] void die(const char* why){perror(why);ERR_print_errors_fp(stderr);_exit(1);}
 void check(bool ok,const char* why){if(!ok)die(why);}
@@ -87,48 +90,56 @@ void keylog(const SSL* ssl,const char* line){
 struct Lane;
 struct Room;
 struct Slice{const char* data;size_t size;bool end;};
-struct Tunnel{u64 id=0;std::deque<std::string> mail;size_t at=0,bytes=0;std::string partial;u8 opcode=0;bool packed=false;};
-struct Event{std::string plain,packed;size_t size()const{return plain.size()+packed.size();}};
+struct Event{std::string plain,packed;u8 audience=0;size_t size()const{return plain.size()+packed.size();}};
+struct Mail{std::string own;std::shared_ptr<const Event> event;};
+struct Tunnel{u64 id=0;std::deque<Mail> mail;size_t at=0,bytes=0;std::string partial;u8 opcode=0;bool packed=false;};
 enum class Phase:u8{tls,http,open,dead};
 struct Conn{
   int fd;
   Phase phase=Phase::tls;
-  bool greeted=false,blocked=false,mayWrite=false,mayTunnel=false,unpacks=false;
+  bool greeted=false,blocked=false,mayWrite=false,mayTunnel=false,unpacks=false,returns=false,aware=false;
   u32 offset=0;
   u64 cursor=0,sent=0;
   Keys outbound{};
   u32 index=0;
   Room* room=nullptr;
   Keys inbound{};
-  u64 received=0,since=0,credit=0,creditAt=0;
+  u64 received=0,since=0,credit=0,creditAt=0,after=0,asked=0;
   std::string raw,plain,rest;
   std::unique_ptr<Secrets> secrets;
   std::unique_ptr<Tunnel> tunnel;
   SSL* ssl=nullptr;
   Digest who{};
 };
+struct Past{u64 seq;std::shared_ptr<const Event> event;};
 struct Room{
-  std::deque<Event> log;
+  std::deque<std::shared_ptr<const Event>> log;
+  std::deque<Past> past;
+  u64 latest=0;
   u32 id=0;
   u64 base=0,head=0,started=0;
-  size_t bytes=0,position=0,unpacking=0;
-  bool queued=false,again=false,waiting=false,held=false;
-  u64 due=0;
+  size_t bytes=0,position=0,unpacking=0,aware=0;
+  bool queued=false,again=false,waiting=false,held=false,durable=false,settling=false;
+  u64 due=0,settleDue=0;
   std::vector<Conn*> members;
 };
 struct Grant{u32 room;u8 access;};
 struct Message{char type=0;u32 room=0;std::string frame;Conn* conn=nullptr;Digest who{};u64 id=0;};
 
-struct Counters{std::atomic<u64> deliveries{0},records{0},bytes{0},events{0},live{0},slow{0},packed{0},handshakes{0},failed{0},open{0},dropped{0};};
+struct Counters{std::atomic<u64> deliveries{0},records{0},bytes{0},events{0},live{0},slow{0},resumed{0},missed{0},packed{0},handshakes{0},failed{0},open{0},dropped{0};};
 Counters total;
 void bump(std::atomic<u64>& n,u64 by=1){n.fetch_add(by,std::memory_order_relaxed);}
 std::atomic<bool> stopping{false};
-u64 liveNs=40'000'000;
+u64 liveNs=40'000'000,confirmNs=1'000'000'000;
 int level=4;
+size_t pastLimit=16*1024*1024;
 SSL_CTX* tls;
 bool behindProxy=false;
 std::vector<std::unique_ptr<Lane>> lanes;
+std::unique_ptr<Lane> door;
+std::mutex granting;
 std::unordered_map<Digest,Grant,DigestHash> grants;
+std::atomic<u64> granted{0};
 std::atomic<size_t> logged{0};
 
 struct Upward{
@@ -223,7 +234,13 @@ struct Lane{
   std::vector<Message> inbox;
   std::unordered_map<u32,Room> rooms;
   std::deque<Room*> dirty,gathering;
+  std::deque<std::pair<Room*,u64>> settling;
+  std::deque<std::pair<Room*,u64>> recorded;
+  size_t pastBytes=0;
   std::deque<Conn*> greeting;
+  std::vector<Conn*> asking;
+  std::deque<std::pair<Conn*,u32>> joining;
+  u64 answered=0;
   int waited=0;
   std::unordered_map<u64,Conn*> tunnels;
   u64 nextTunnel=0;
@@ -258,10 +275,10 @@ struct Lane{
     if(auto r=c->room){
       auto last=r->members.back();
       r->members[c->index]=last;last->index=c->index;r->members.pop_back();
-      r->again=true;r->unpacking-=c->unpacks;
+      r->again=true;r->unpacking-=c->unpacks;r->aware-=c->aware;
       bump(total.open,-1ull);
     }
-    if(c->tunnel){tunnels.erase(c->tunnel->id);upward.put('Q',c->tunnel->id,nullptr,0);}
+    if(c->tunnel&&c->tunnel->id){tunnels.erase(c->tunnel->id);upward.put('Q',c->tunnel->id,nullptr,0);}
     c->phase=Phase::dead;
     epoll_ctl(poll,EPOLL_CTL_DEL,c->fd,nullptr);::close(c->fd);
     if(c->ssl)SSL_free(c->ssl);
@@ -315,10 +332,20 @@ struct Lane{
   bool post(Conn* c){
     auto& t=*c->tunnel;
     while(t.mail.size()&&!c->blocked&&!c->offset){
-      const auto piece=whole(t.mail.front(),t.at);
-      if(!transmit(c,&piece,1))return false;
-      t.at+=piece.size;t.bytes-=piece.size;
-      if(piece.end){t.mail.pop_front();t.at=0;}
+      Slice piece[64];int count=0;size_t size=0;
+      while((size_t)count<t.mail.size()&&count<64&&size<kRecord){
+        const auto& m=t.mail[count];
+        const auto& f=!m.event?m.own:c->unpacks&&m.event->packed.size()?m.event->packed:m.event->plain;
+        const auto next=whole(f,count?0:t.at,kRecord-size);
+        if(count&&!next.end&&f.size()<=kRecord)break;
+        piece[count++]=next;size+=next.size;
+        if(!next.end)break;
+      }
+      if(!transmit(c,piece,count))return false;
+      for(int i=0;i<count;i++){
+        if(!t.mail.front().event)t.bytes-=piece[i].size;
+        if(piece[i].end){t.mail.pop_front();t.at=0;}else t.at+=piece[i].size;
+      }
     }
     return true;
   }
@@ -326,9 +353,10 @@ struct Lane{
   size_t advance(Room& r,Conn* c){
     if(c->cursor<r.base){bump(total.slow);close(c);return 0;}
     if(busy(c)&&(!post(c)||c->blocked))return 0;
-    Slice piece[64];int count=0,finished=0;size_t size=0;
+    Slice piece[64];int count=0,finished=0,skipped=0;size_t size=0;
     while(c->cursor+finished<r.head&&count<64&&size<kRecord){
-      auto& event=r.log[c->cursor+finished-r.base];
+      auto& event=*r.log[c->cursor+finished-r.base];
+      if(event.audience&&(event.audience==1)!=c->aware&&(count||!c->offset)){finished++;skipped++;continue;}
       auto& f=c->unpacks&&event.packed.size()?event.packed:event.plain;
       const auto next=whole(f,count?0:c->offset,kRecord-size);
       if(count&&!next.end&&f.size()<=kRecord)break;
@@ -336,12 +364,12 @@ struct Lane{
       if(!next.end){
         if(!transmit(c,piece,count))return 0;
         c->offset=(finished?0:c->offset)+next.size;
-        c->cursor+=finished;bump(total.deliveries,finished);return size;
+        c->cursor+=finished;bump(total.deliveries,finished-skipped);return size;
       }
       finished++;
     }
-    if(!transmit(c,piece,count))return 0;
-    c->offset=0;c->cursor+=finished;bump(total.deliveries,finished);
+    if(count&&!transmit(c,piece,count))return 0;
+    c->offset=0;c->cursor+=finished;bump(total.deliveries,finished-skipped);
     if(busy(c)&&!c->blocked)post(c);
     return size;
   }
@@ -359,29 +387,81 @@ struct Lane{
     for(int turn=0;turn<4&&c->phase==Phase::open&&!c->blocked&&c->cursor<c->room->head;turn++)advance(*c->room,c);
     if(c->phase==Phase::open&&!c->blocked&&c->cursor<c->room->head){c->room->again=true;mark(*c->room);}
   }
-  void trim(Room& r){r.bytes-=r.log.front().size();logged-=r.log.front().size();r.log.pop_front();r.base++;}
-  void mark(Room& r){if(!r.queued){r.queued=true;r.position=0;r.started=r.head;r.again=r.held=false;dirty.push_back(&r);}}
-  void publish(u32 id,u8 opcode,const char* data,size_t n,bool live=false){
+  void trim(Room& r){r.bytes-=r.log.front()->size();logged-=r.log.front()->size();r.log.pop_front();r.base++;}
+  void mark(Room& r){if(!r.queued){r.queued=true;r.position=0;r.started=r.head;r.again=r.held=r.settling=false;dirty.push_back(&r);}}
+  void confirm(u32 id,const std::string& body,bool fresh){
     auto& r=rooms[id];
-    if(r.members.empty())return;
-    Event event;
-    if(!live&&n>=kPackFrom&&r.unpacking&&packer.pack(data,n)){
+    std::string tag=body.substr(0,8),seq=body.substr(8,8);
+    publish(id,2,body.data()+8,body.size()-8,false,!r.aware?0:r.aware<r.members.size()?2:3,fresh);
+    seq[7]|=0x40;seq+=tag;if(r.aware)publish(id,2,seq.data(),seq.size(),true,1,true,true);
+  }
+  void publish(u32 id,u8 opcode,const char* data,size_t n,bool live=false,u8 audience=0,bool fresh=true,bool confirmation=false){
+    auto& r=rooms[id];
+    u64 seq=0;
+    if(!live&&opcode==2&&n>=8&&pastLimit)memcpy(&seq,data,8);
+    if(!live&&opcode==2)r.durable=true;
+    if(!live&&!audience&&opcode==2&&n>=8&&(u8)data[7]>>6)audience=1;
+    if(!fresh||audience==1)seq=0;
+    if(audience==1&&!r.aware)return;
+    if((r.members.empty()||audience==3)&&!seq)return;
+    Event event;event.audience=audience;
+    if(!live&&n>=kPackFrom&&(r.unpacking||r.members.empty())&&packer.pack(data,n)){
       event.packed=frame(0x40|opcode,packer.buffer.data(),packer.buffer.size());bump(total.packed);
     }
     if(event.packed.empty()||r.unpacking<r.members.size())event.plain=frame(opcode,data,n);
-    r.bytes+=event.size();logged+=event.size();r.log.push_back(std::move(event));r.head++;
+    const auto kept=std::make_shared<const Event>(std::move(event));
+    if(seq)record(r,seq,kept);
+    if(audience==3||r.members.empty())return;
+    r.bytes+=kept->size();logged+=kept->size();r.log.push_back(kept);r.head++;
     while(r.log.size()>1&&(r.log.size()>kLogEvents||r.bytes>(logged<kLogTotal?kLogBurst:kLogBytes)))trim(r);
-    if(!live||!liveNs){if(r.members.size())mark(r);}
+    if(confirmation&&confirmNs){
+      if(r.log.size()>=kLogEvents/2)mark(r);
+      else if(!r.queued&&!r.settling){r.settling=true;r.settleDue=now()+confirmNs;settling.push_back({&r,r.settleDue});}
+    }
+    else if(!live||!liveNs){if(r.members.size())mark(r);}
     else if(!r.queued&&!r.waiting){r.waiting=true;r.due=now()+liveNs;gathering.push_back(&r);}
   }
+  void forget(){
+    auto [r,at]=recorded.front();recorded.pop_front();
+    pastBytes-=r->past.front().event->size();r->past.pop_front();
+  }
+  void clear(Room& r){
+    if(r.past.empty())return;
+    recorded.erase(std::remove_if(recorded.begin(),recorded.end(),[&](const auto& e){return e.first==&r;}),recorded.end());
+    for(auto& p:r.past)pastBytes-=p.event->size();
+    r.past.clear();
+  }
+  void record(Room& r,u64 seq,const std::shared_ptr<const Event>& event){
+    if(r.latest&&seq!=r.latest+1)clear(r);
+    r.latest=seq;r.past.push_back({seq,event});recorded.push_back({&r,now()});pastBytes+=event->size();
+    while(pastBytes>pastLimit/lanes.size())forget();
+  }
+  void resume(Conn* c,Room& r){
+    const bool level=r.latest&&c->after==r.latest;
+    bool able=level||(r.past.size()&&c->after<r.latest&&c->after+1>=r.past.front().seq);
+    const size_t from=able&&!level?c->after+1-r.past.front().seq:r.past.size();
+    for(size_t i=from;able&&i<r.past.size();i++)able=r.past[i].event->plain.size()||c->unpacks;
+    const auto say=able?"{\"v\":1,\"op\":\"resumed\",\"head\":\""+std::to_string(r.latest)+"\"}":std::string("{\"v\":1,\"op\":\"missed\"}");
+    c->tunnel->mail.push_back({frame(1,say.data(),say.size()),nullptr});c->tunnel->bytes+=c->tunnel->mail.back().own.size()-1;
+    for(size_t i=from;able&&i<r.past.size();i++)c->tunnel->mail.push_back({std::string(),r.past[i].event});
+    bump(able?total.resumed:total.missed);
+  }
   int release(){
+    int idle=500;
+    while(settling.size()){
+      auto [r,due]=settling.front();const u64 t=now();
+      const bool current=r->settling&&r->settleDue==due;
+      if(current&&due>t){idle=std::min<u64>(idle,(due-t+999'999)/1'000'000);break;}
+      settling.pop_front();
+      if(current){r->settling=false;if(r->members.size())mark(*r);}
+    }
     while(gathering.size()){
       auto& r=*gathering.front();const u64 t=now();
-      if(r.due>t)return (r.due-t+999'999)/1'000'000;
+      if(r.due>t)return std::min<u64>(idle,(r.due-t+999'999)/1'000'000);
       gathering.pop_front();r.waiting=false;
       if(r.members.size())mark(r);
     }
-    return 500;
+    return idle;
   }
   void fan(){
     int budget=kSlice;
@@ -409,12 +489,15 @@ struct Lane{
   void join(Conn* c,u32 id){
     auto& r=rooms[id];r.id=id;
     c->room=&r;c->index=r.members.size();c->cursor=r.head;c->phase=Phase::open;
+    if(c->mayTunnel||c->returns)r.durable=true;
     r.members.push_back(c);r.unpacking+=c->unpacks;bump(total.open);
     std::string hello=std::move(c->plain)+char(23);c->plain=std::string();
     const auto piece=whole(hello);
     if(!transmit(c,&piece,1))return;
+    if(c->returns||c->mayTunnel)c->tunnel=std::make_unique<Tunnel>();
+    if(c->returns){resume(c,r);if(!c->blocked&&!post(c))return;}
     if(c->mayTunnel){
-      c->tunnel=std::make_unique<Tunnel>();c->tunnel->id=(++nextTunnel)*64+this->id;
+      c->tunnel->id=(++nextTunnel)*64+this->id;
       tunnels[c->tunnel->id]=c;
       char opening[36];memcpy(opening,&id,4);memcpy(opening+4,c->who.data(),32);
       if(!upward.put('O',c->tunnel->id,opening,36)){close(c);return;}
@@ -439,10 +522,24 @@ struct Lane{
     const auto key=field("Sec-WebSocket-Key:");
     auto token=field("Authorization: Bearer");
     const std::string path="GET /live?t=";
-    if(token.empty()&&!c->plain.compare(0,path.size(),path))token=c->plain.substr(path.size(),c->plain.find(' ',path.size())-path.size());
+    if(token.empty()&&!c->plain.compare(0,path.size(),path))token=c->plain.substr(path.size(),c->plain.find_first_of(" &",path.size())-path.size());
+    const auto line=c->plain.substr(0,c->plain.find("\r\n"));
+    const auto mark=line.find("after=");
+    if(mark!=std::string::npos&&mark&&(line[mark-1]=='?'||line[mark-1]=='&')){
+      const char* digits=line.c_str()+mark+6;char* stop;errno=0;c->after=strtoull(digits,&stop,10);
+      if(*digits<'0'||*digits>'9'||errno||(*stop!=' '&&*stop!='&')){bump(total.failed);close(c);return false;}
+      c->returns=true;
+    }
     SHA256((const u8*)token.data(),token.size(),c->who.data());
+    std::lock_guard<std::mutex> hold(granting);
     const auto grant=grants.find(c->who);
-    if(end+4!=c->plain.size()||key.size()!=24||token.empty()||grant==grants.end()){bump(total.failed);close(c);return false;}
+    const bool proper=end+4==c->plain.size()&&key.size()==24&&token.size();
+    if(c->asked)asking.erase(std::remove(asking.begin(),asking.end(),c),asking.end());
+    if(proper&&grant==grants.end()&&asking.size()<kMaxAsking&&(!c->asked||now()-c->asked<kTicketNs)){
+      if(!c->asked)c->asked=now();
+      asking.push_back(c);return false;
+    }
+    if(!proper||grant==grants.end()){bump(total.failed);close(c);return false;}
     const auto accept=key+"258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
     c->unpacks=level&&negotiates(field("Sec-WebSocket-Extensions:"));
     u8 hash[20],text[32];
@@ -460,7 +557,7 @@ struct Lane{
   void mail(Conn* c,std::string f){
     auto& t=*c->tunnel;
     if(t.bytes+f.size()>kMaxMail){bump(total.slow);close(c);return;}
-    t.bytes+=f.size()-1;t.mail.push_back(std::move(f));
+    t.bytes+=f.size()-1;t.mail.push_back({std::move(f),nullptr});
     if(!c->blocked&&!c->offset)post(c);
   }
   void reply(Conn* c,u8 opcode,const char* data,size_t n){
@@ -482,12 +579,12 @@ struct Lane{
       int opcode=p[0]&15;size_t n=p[1]&127,head=2;
       const bool final=p[0]&128,control=opcode>=8;
       bool packed=p[0]&0x40;
-      if((p[0]&0x30)||(packed&&(!c->unpacks||control||!opcode))||!(p[1]&128)||(!final&&(control||!c->tunnel))||(control&&n>125)){close(c);return;}
+      if((p[0]&0x30)||(packed&&(!c->unpacks||control||!opcode))||!(p[1]&128)||(!final&&(control||!c->mayTunnel))||(control&&n>125)){close(c);return;}
       const size_t need=n==126?8:n==127?14:6;
       if(c->plain.size()-at<need)break;
       if(n==126){n=p[2]<<8|p[3];head=4;}
       else if(n==127){n=0;for(int i=2;i<10;i++)n=n<<8|p[i];head=10;}
-      if(n>(c->tunnel?kMaxRequest:kMaxInbound)){close(c);return;}
+      if(n>(c->mayTunnel?kMaxRequest:kMaxInbound)){close(c);return;}
       if(c->plain.size()-at<head+4+n)break;
       const u8* mask=p+head;char* data=(char*)mask+4;
       for(size_t i=0;i<n;i++)data[i]^=mask[i&3];
@@ -496,7 +593,7 @@ struct Lane{
       if(opcode==9){reply(c,10,data,n);continue;}
       if(opcode==10)continue;
       std::string joined;
-      if(c->tunnel){
+      if(c->mayTunnel){
         auto& t=*c->tunnel;
         if((opcode==0)!=(t.opcode!=0)||opcode>2){close(c);return;}
         if(!final||!opcode){
@@ -517,7 +614,7 @@ struct Lane{
       c->credit=std::min<u64>(60'000'000'000,c->credit+(t-c->creditAt)*60);c->creditAt=t;
       if(c->credit<1'000'000'000){bump(total.dropped);continue;}
       c->credit-=1'000'000'000;bump(total.live);
-      if(c->tunnel){const std::string marked=std::string(8,'\0')+std::string(data,n);publish(c->room->id,2,marked.data(),marked.size(),true);}
+      if(c->mayTunnel||c->room->durable){const std::string marked=std::string(8,'\0')+std::string(data,n);publish(c->room->id,2,marked.data(),marked.size(),true);}
       else publish(c->room->id,opcode,data,n,true);
     }
     if(c->phase!=Phase::dead)c->plain.erase(0,at);
@@ -593,23 +690,31 @@ struct Lane{
   }
   void receive(Message& m){
     if(m.type=='E')publish(m.room,m.frame[0],m.frame.data()+1,m.frame.size()-1);
-    else if(m.type=='J'){
-      all.insert(m.conn);add(m.conn->fd,m.conn,EPOLLIN|EPOLLOUT|EPOLLRDHUP|EPOLLET);join(m.conn,m.room);
-    }else if(m.type=='A'||m.type=='K'){
+    else if(m.type=='C'||m.type=='R')confirm(m.room,m.frame,m.type=='C');
+    else if(m.type=='U'){auto& r=rooms[m.room];clear(r);r.latest=0;if(m.frame.size())publish(m.room,1,m.frame.data(),m.frame.size());}
+    else if(m.type=='J')joining.push_back({m.conn,m.room});
+    else if(m.type=='A'||m.type=='K'||m.type=='W'){
       const auto found=tunnels.find(m.id);
       if(found==tunnels.end())return;
-      if(m.type=='K')close(found->second);else mail(found->second,std::move(m.frame));
+      if(m.type=='K')close(found->second);
+      else if(m.type=='W'){auto c=found->second;if(!c->aware&&c->room){c->aware=true;c->room->aware++;}}
+      else mail(found->second,std::move(m.frame));
     }else if(m.type=='X'){
       std::vector<Conn*> found;
       for(auto c:all)if(c->phase==Phase::open&&c->who==m.who)found.push_back(c);
       for(auto c:found)close(c);
+      const auto rest=std::remove_if(joining.begin(),joining.end(),[&](const auto& j){
+        if(j.first->who!=m.who)return false;
+        ::close(j.first->fd);j.first->phase=Phase::dead;graveyard.push_back(j.first);return true;
+      });
+      joining.erase(rest,joining.end());
     }
   }
   void upstreamReadable(){
     static char buffer[65536];
     const auto n=::read(0,buffer,sizeof buffer);
     if(n<0){if(errno==EAGAIN||errno==EINTR)return;die("upstream");}
-    if(n==0){stopping=true;for(auto& l:lanes)if(l.get()!=this){Message m;m.type='S';l->post(std::move(m));}return;}
+    if(n==0){stopping=true;for(auto& l:lanes)if(l.get()!=this){Message m;m.type='S';l->post(std::move(m));}if(door){Message m;m.type='S';door->post(std::move(m));}return;}
     upstream.append(buffer,n);
     size_t at=0;
     while(upstream.size()-at>=5){
@@ -620,17 +725,22 @@ struct Lane{
       Message m;m.type=*p;
       if(*p=='G'&&size==38){
         Grant g;memcpy(&g.room,p+1,4);g.access=p[5];
-        Digest d;memcpy(d.data(),p+6,32);grants[d]=g;
+        Digest d;memcpy(d.data(),p+6,32);std::lock_guard<std::mutex> hold(granting);grants[d]=g;granted++;
       }else if(*p=='X'&&size==33){
-        memcpy(m.who.data(),p+1,32);grants.erase(m.who);
-        for(auto& l:lanes)if(l.get()==this)receive(m);else l->post(m);
-      }else if((*p=='A'&&size>9)||(*p=='K'&&size==9)){
+        memcpy(m.who.data(),p+1,32);
+        std::lock_guard<std::mutex> hold(granting);grants.erase(m.who);
+        for(auto& l:lanes)l->post(m);
+      }else if((*p=='A'&&size>9)||((*p=='K'||*p=='W')&&size==9)){
         memcpy(&m.id,p+1,8);if(*p=='A')m.frame=frame(1,p+9,size-9);
         errno=EPROTO;check(m.id%64<lanes.size(),"tunnel");
         auto& home=*lanes[m.id%64];
         if(&home==this)receive(m);else home.post(std::move(m));
       }else if(*p=='E'&&size>6){
         memcpy(&m.room,p+1,4);m.frame.assign(p+5,size-5);bump(total.events);
+        auto& home=*lanes[m.room%lanes.size()];
+        if(&home==this)receive(m);else home.post(std::move(m));
+      }else if(((*p=='S'||*p=='R')&&size>=21)||(*p=='U'&&size>=5)){
+        memcpy(&m.room,p+1,4);if(*p=='S')m.type='C';m.frame.assign(p+5,size-5);bump(total.events);
         auto& home=*lanes[m.room%lanes.size()];
         if(&home==this)receive(m);else home.post(std::move(m));
       }else check(false,"upstream type");
@@ -646,8 +756,27 @@ struct Lane{
       seen=joined;
     }
     const u64 t=now();std::vector<Conn*> expired;
+    while(recorded.size()&&t-recorded.front().second>kPastNs)forget();
     for(auto c:watched)if(t-c->since>(c->phase==Phase::open?kStallNs:kSetupNs))expired.push_back(c);
     for(auto c:expired){bump(c->phase==Phase::open?total.slow:total.failed);close(c);}
+  }
+  void admit(){
+    const u64 until=now()+(dirty.empty()?kGreetNs:kAdmitNs);
+    while(joining.size()){
+      auto [c,room]=joining.front();joining.pop_front();
+      all.insert(c);add(c->fd,c,EPOLLIN|EPOLLOUT|EPOLLRDHUP|EPOLLET);join(c,room);
+      if(now()>until)return;
+    }
+  }
+  void ask(){
+    const u64 version=granted,t=now();std::vector<Conn*> ready;
+    if(version==answered&&t-asking.front()->asked<kTicketNs)return;
+    answered=version;
+    {
+      std::lock_guard<std::mutex> hold(granting);
+      for(auto c:asking)if(t-c->asked>=kTicketNs||grants.count(c->who))ready.push_back(c);
+    }
+    for(auto c:ready)if(c->phase==Phase::http)upgrade(c);
   }
   void greet(){
     if(dirty.size()&&++waited<kPatience)return;
@@ -662,8 +791,9 @@ struct Lane{
   void run(){
     epoll_event events[256];u64 swept=now();
     while(!stopping){
-      const int idle=release();
-      const int n=epoll_wait(poll,events,dirty.empty()?256:16,dirty.empty()&&greeting.empty()?idle:0);
+      int idle=release();
+      if(asking.size())idle=idle<0?2:std::min(idle,2);
+      const int n=epoll_wait(poll,events,dirty.empty()?256:16,dirty.empty()&&greeting.empty()&&joining.empty()?idle:0);
       if(n<0&&errno!=EINTR)die("epoll");
       for(int i=0;i<n;i++){
         const auto tag=events[i].data.ptr;
@@ -682,9 +812,12 @@ struct Lane{
         }
       }
       greet();
+      if(asking.size())ask();
+      admit();
       fan();
       if(graveyard.size()){
         if(greeting.size())greeting.erase(std::remove_if(greeting.begin(),greeting.end(),[](Conn* c){return c->phase==Phase::dead;}),greeting.end());
+        if(asking.size())asking.erase(std::remove_if(asking.begin(),asking.end(),[](Conn* c){return c->phase==Phase::dead;}),asking.end());
         for(auto c:graveyard)delete c;
         graveyard.clear();
       }
@@ -697,10 +830,10 @@ void report(){
   rusage r{};getrusage(RUSAGE_SELF,&r);
   long pages=0,skip;if(auto f=fopen("/proc/self/statm","r")){if(fscanf(f,"%ld %ld",&skip,&pages)!=2)pages=0;fclose(f);}
   auto us=[](timeval t){return t.tv_sec*1000000ll+t.tv_usec;};
-  printf("{\"deliveries\":%lu,\"records\":%lu,\"bytes\":%lu,\"events\":%lu,\"live\":%lu,\"open\":%lu,\"slow\":%lu,\"packed\":%lu,\"handshakes\":%lu,\"failed\":%lu,\"dropped\":%lu,"
+  printf("{\"deliveries\":%lu,\"records\":%lu,\"bytes\":%lu,\"events\":%lu,\"live\":%lu,\"open\":%lu,\"slow\":%lu,\"packed\":%lu,\"handshakes\":%lu,\"failed\":%lu,\"dropped\":%lu,\"resumed\":%lu,\"missed\":%lu,"
     "\"userUs\":%lld,\"sysUs\":%lld,\"rssKiB\":%ld,\"peakKiB\":%ld,\"lanes\":%zu}\n",
     total.deliveries.load(),total.records.load(),total.bytes.load(),total.events.load(),total.live.load(),total.open.load(),total.slow.load(),total.packed.load(),
-    total.handshakes.load(),total.failed.load(),total.dropped.load(),us(r.ru_utime),us(r.ru_stime),pages*(sysconf(_SC_PAGESIZE)/1024),r.ru_maxrss,lanes.size());
+    total.handshakes.load(),total.failed.load(),total.dropped.load(),total.resumed.load(),total.missed.load(),us(r.ru_utime),us(r.ru_stime),pages*(sysconf(_SC_PAGESIZE)/1024),r.ru_maxrss,lanes.size());
   fflush(stdout);
 }
 int main(int argc,char** argv){
@@ -722,19 +855,24 @@ int main(int argc,char** argv){
   behindProxy=getenv("BEHIND_PROXY")!=nullptr;
   errno=EPERM;check(!behindProxy||ntohl(a.sin_addr.s_addr)>>24==127,"unencrypted mode is limited to loopback");
   socklen_t size=sizeof a;
-  check(bind(l,(sockaddr*)&a,sizeof a)==0&&getsockname(l,(sockaddr*)&a,&size)==0&&listen(l,1024)==0,"listen");
+  check(bind(l,(sockaddr*)&a,sizeof a)==0&&getsockname(l,(sockaddr*)&a,&size)==0&&listen(l,4096)==0,"listen");
   if(getenv("LIVE_MS"))liveNs=std::min(1000,std::max(0,atoi(getenv("LIVE_MS"))))*1'000'000ull;
+  if(getenv("CONFIRM_MS"))confirmNs=std::min(5000,std::max(0,atoi(getenv("CONFIRM_MS"))))*1'000'000ull;
   if(getenv("DEFLATE_LEVEL"))level=std::min(9,std::max(0,atoi(getenv("DEFLATE_LEVEL"))));
+  if(getenv("PAST_MIB"))pastLimit=std::min(1024,std::max(0,atoi(getenv("PAST_MIB"))))*size_t(1024*1024);
   const int count=std::max(1,getenv("LANES")?atoi(getenv("LANES")):1);
   errno=EINVAL;check(count<=64,"lanes");
   for(int i=0;i<count;i++)lanes.push_back(std::make_unique<Lane>(i));
   fcntl(0,F_SETFL,fcntl(0,F_GETFL)|O_NONBLOCK);
   auto& first=*lanes[0];
-  first.listener=l;first.add(l,&first.listener,EPOLLIN);first.add(0,&first.upstream,EPOLLIN);
+  if(!getenv("DOOR")||atoi(getenv("DOOR")))door=std::make_unique<Lane>(count);
+  auto& host=door?*door:first;
+  host.listener=l;host.add(l,&host.listener,EPOLLIN);first.add(0,&first.upstream,EPOLLIN);
   printf("{\"port\":%d}\n",ntohs(a.sin_port));fflush(stdout);
   std::thread uplink;
   if(getenv("TUNNEL_FD")){upward.fd=atoi(getenv("TUNNEL_FD"));uplink=std::thread([]{upward.run();});}
   std::vector<std::thread> threads;
+  if(door)threads.emplace_back([]{setpriority(PRIO_PROCESS,gettid(),10);door->run();});
   for(int i=1;i<count;i++)threads.emplace_back([i]{lanes[i]->run();});
   const int period=getenv("STATS")?atoi(getenv("STATS")):0;
   std::thread clock;

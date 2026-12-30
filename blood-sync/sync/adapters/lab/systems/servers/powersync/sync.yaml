@@ -1,0 +1,6 @@
+config:
+  edition: 3
+streams:
+  room:
+    auto_subscribe: true
+    query: SELECT * FROM edits WHERE room = auth.parameter('room')

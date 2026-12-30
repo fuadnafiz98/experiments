@@ -1,0 +1,20 @@
+{"flush50": 7.95, "flush95": 8.53}
+{"at":"2026-12-30T12:06:04.559Z","name":"old","seconds":15,"warm":3,"strangers":0.05988820867713601,"rate":500,"conns":10000,"sent":7446,"expected":372300,"got":372300,"closed":0,"p50":29.542,"p95":49.483,"p99":71.227,"max":98.335,"cipher":"none","samples":299150,"core":28,"usPerDelivery":11.2,"idle":89,"idleKernel":130,"peak":131}
+{"flush50": 7.91, "flush95": 8.46}
+{"at":"2026-12-30T12:06:28.076Z","name":"new","seconds":15,"warm":3,"strangers":0.08790037956982087,"rate":500,"conns":10000,"sent":7446,"expected":372300,"got":372300,"closed":0,"p50":18.919,"p95":37.939,"p99":52.605,"max":95.03,"cipher":"none","samples":299150,"core":29,"usPerDelivery":11.7,"idle":90,"idleKernel":131,"peak":139}
+{"flush50": 8.08, "flush95": 8.61}
+{"at":"2026-12-30T12:06:51.725Z","name":"new","seconds":15,"warm":3,"strangers":0.1491543481155946,"rate":500,"conns":10000,"sent":7446,"expected":372300,"got":372300,"closed":0,"p50":29.564,"p95":47.976,"p99":66.83,"max":81.213,"cipher":"none","samples":299150,"core":28,"usPerDelivery":11.3,"idle":92,"idleKernel":133,"peak":134}
+{"flush50": 8.19, "flush95": 8.84}
+{"at":"2026-12-30T12:07:15.412Z","name":"old","seconds":15,"warm":3,"strangers":0.14382740711146624,"rate":500,"conns":10000,"sent":7446,"expected":372300,"got":372300,"closed":0,"p50":17.732,"p95":29.319,"p99":43.634,"max":63.381,"cipher":"none","samples":299150,"core":29,"usPerDelivery":11.8,"idle":90,"idleKernel":131,"peak":133}
+{"flush50": 8.32, "flush95": 9.09}
+{"at":"2026-12-30T12:07:39.104Z","name":"new","seconds":15,"warm":3,"strangers":0.07653400771995209,"rate":500,"conns":10000,"sent":7446,"expected":372300,"got":372300,"closed":0,"p50":29.615,"p95":49.816,"p99":67.439,"max":85.856,"cipher":"none","samples":299150,"core":27,"usPerDelivery":11,"idle":92,"idleKernel":133,"peak":133}
+{"flush50": 7.62, "flush95": 8.12}
+{"at":"2026-12-30T12:08:02.751Z","name":"old","seconds":15,"warm":3,"strangers":0.08182543906333156,"rate":500,"conns":10000,"sent":7446,"expected":372300,"got":372300,"closed":0,"p50":18.074,"p95":30.161,"p99":43.189,"max":65.046,"cipher":"none","samples":299150,"core":28,"usPerDelivery":11.5,"idle":91,"idleKernel":132,"peak":138}
+{"flush50": 5.37, "flush95": 5.77}
+{"at":"2026-12-30T12:08:26.069Z","name":"new","seconds":15,"warm":3,"strangers":0.15372329806348572,"rate":500,"conns":10000,"sent":7446,"expected":372300,"got":372300,"closed":0,"p50":29.968,"p95":52.015,"p99":71.651,"max":99.931,"cipher":"none","samples":299150,"core":27,"usPerDelivery":10.9,"idle":92,"idleKernel":133,"peak":131}
+{"flush50": 7.76, "flush95": 8.39}
+{"at":"2026-12-30T12:08:49.693Z","name":"old","seconds":15,"warm":3,"strangers":0.13976705490848584,"rate":500,"conns":10000,"sent":7446,"expected":372300,"got":372300,"closed":0,"p50":30.737,"p95":51.362,"p99":71.731,"max":95.863,"cipher":"none","samples":299150,"core":28,"usPerDelivery":11.3,"idle":91,"idleKernel":133,"peak":120}
+{"flush50": 8.12, "flush95": 8.81}
+{"at":"2026-12-30T12:09:13.312Z","name":"new","seconds":15,"warm":3,"strangers":0.07454242928452579,"rate":500,"conns":10000,"sent":7446,"expected":372300,"got":372300,"closed":0,"p50":26.142,"p95":42.16,"p99":60.725,"max":93.576,"cipher":"none","samples":299150,"core":27,"usPerDelivery":10.8,"idle":90,"idleKernel":131,"peak":137}
+{"flush50": 5.45, "flush95": 5.84}
+{"at":"2026-12-30T12:09:36.619Z","name":"old","seconds":15,"warm":3,"strangers":0.0978369384359401,"rate":500,"conns":10000,"sent":7446,"expected":372300,"got":372300,"closed":0,"p50":17.745,"p95":26.984,"p99":38.921,"max":55.185,"cipher":"none","samples":299150,"core":30,"usPerDelivery":12,"idle":92,"idleKernel":133,"peak":138}

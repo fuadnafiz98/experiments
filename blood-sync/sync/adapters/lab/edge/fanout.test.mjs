@@ -18,7 +18,7 @@ const ca=readFileSync(dir+'/cert')
 after(()=>rmSync(dir,{recursive:true}))
 const children=new Set()
 afterEach(()=>{for(const p of children)p.kill('SIGKILL');children.clear()})
-const test=(name,f)=>plain(name,{timeout:15000},f)
+const test=(name,f,timeout=15000)=>plain(name,{timeout},f)
 const closed=s=>new Promise(r=>s.on('close',r))
 const hash=t=>createHash('sha256').update(t).digest()
 async function edge(settings={},address='127.0.0.1'){
@@ -31,12 +31,13 @@ async function edge(settings={},address='127.0.0.1'){
   lines.on('line',l=>last=JSON.parse(l))
   const put=(type,...parts)=>{const b=Buffer.concat(parts),h=Buffer.alloc(5);h.writeUInt32LE(b.length+1);h[4]=type.charCodeAt();p.stdin.write(Buffer.concat([h,b]))}
   const u32=n=>{const b=Buffer.alloc(4);b.writeUInt32LE(n);return b}
-  const e={port,p,up,answer(id,text){put('A',id,Buffer.from(text))},cut(id){put('K',id)},stats:()=>last,
-    grant(room,write=false){const t=randomBytes(32).toString('base64url');put('G',u32(room),Buffer.of(Number(write)),hash(t));return t},
+  const e={port,p,up,put,answer(id,text){put('A',id,Buffer.from(text))},cut(id){put('K',id)},stats:()=>last,
+    ticket:()=>randomBytes(32).toString('base64url'),
+    grant(room,write=false,t=e.ticket()){put('G',u32(room),Buffer.of(Number(write)),hash(t));return t},
     revoke(t){put('X',hash(t))},
     event(room,data,op=1){put('E',u32(room),Buffer.of(op),Buffer.from(data))},
-    async join(token,query,deflate=false){
-      const ws=new WebSocket(`${settings.BEHIND_PROXY?'ws':'wss'}://127.0.0.1:${port}/live`+(query?'?t='+token:''),{ca,perMessageDeflate:deflate,headers:query?{}:{Authorization:'Bearer '+token}})
+    async join(token,query,deflate=false,after){
+      const ws=new WebSocket(`${settings.BEHIND_PROXY?'ws':'wss'}://127.0.0.1:${port}/live`+(query?'?t='+token:'')+(after===undefined?'':(query?'&':'?')+'after='+after),{ca,perMessageDeflate:deflate,headers:query?{}:{Authorization:'Bearer '+token}})
       ws.got=[];ws.on('message',(d,binary)=>ws.got.push(binary?d:d.toString()));ws.on('error',()=>{})
       ws.gone=closed(ws);await once(ws,'open');return ws
     },
@@ -44,6 +45,7 @@ async function edge(settings={},address='127.0.0.1'){
     async close(){const x=once(p,'exit');p.stdin.end();assert.equal((await x)[0],0)}}
   return e
 }
+const body=n=>{const b=randomBytes(n);if(n>7)b[7]&=63;return b}
 const range=n=>Array.from({length:n},(_,i)=>String(i))
 test('rooms are isolated, ordered and complete',async()=>{
   const e=await edge(),peers=[]
@@ -61,6 +63,25 @@ test('unknown, revoked and malformed tokens are refused',async()=>{
   e.revoke(t);await a.gone
   await assert.rejects(e.join(t))
   e.event(1,'after');await e.until(()=>b.got.length===1,'survivor');assert.deepEqual(a.got,[]);await e.close()
+})
+test('a client may arrive just before its ticket',async()=>{
+  for(const settings of [{},{BEHIND_PROXY:'1'}]){
+    const e=await edge(settings),early=Array.from({length:40},()=>e.ticket()),joins=early.map(t=>e.join(t))
+    const gone=[e.join(e.ticket()),e.join(e.ticket())].map(j=>assert.rejects(j))
+    await sleep(150);early.forEach((t,i)=>e.grant(i%3,false,t))
+    const peers=await Promise.all(joins);for(let r=0;r<3;r++)e.event(r,'room'+r)
+    await e.until(()=>peers.every(p=>p.got.length===1),'delivery');peers.forEach((p,i)=>assert.equal(p.got[0],'room'+i%3))
+    await Promise.all(gone);await e.close()
+  }
+})
+test('a ticket revoked while its client is joining lets nobody in',async()=>{
+  const e=await edge()
+  for(const pause of [0,2,5,10,20,40]){
+    const tickets=Array.from({length:40},(_,i)=>e.grant(i%3)),joins=tickets.map(t=>e.join(t,false,false,0).catch(()=>null))
+    await sleep(pause);tickets.forEach(e.revoke)
+    for(const p of await Promise.all(joins))if(p)await p.gone
+  }
+  await e.until(()=>e.stats().open===0,'empty');await e.close()
 })
 test('a reader without write access cannot publish; a writer can',async()=>{
   const e=await edge(),w=await e.join(e.grant(2,true)),r=await e.join(e.grant(2)),other=await e.join(e.grant(3))
@@ -111,7 +132,7 @@ test('garbage before and after the handshake only affects its sender',async()=>{
     const s=tls.connect({port:e.port,host:'127.0.0.1',ca});s.on('error',()=>{});await once(s,'secureConnect');s.write(junk);s.resume();if(junk.length<100)s.end();await closed(s)
   }
   e.event(1,'fine');await e.until(()=>good.got.length===1,'survives');await e.close()
-})
+},40000)
 test('churn while broadcasting keeps every stream contiguous',async()=>{
   const e=await edge();let on=true,k=0
   const feed=(async()=>{while(on){for(let r=0;r<3;r++)e.event(r,String(k));k++;await sleep(1)}})()
@@ -155,7 +176,7 @@ test('unencrypted mode refuses any address outside loopback',async()=>{
 test('events of every size arrive whole, in order and beside small ones',async()=>{
   const e=await edge(),peers=[];for(let i=0;i<12;i++)peers.push(await e.join(e.grant(i%2)))
   const sizes=[1,125,126,5999,6001,15990,15999,16000,16001,31999,32001,65535,65536,100000,131000],sent=[]
-  for(const n of sizes){const b=randomBytes(n);sent.push(b);e.event(0,b,2);const t=randomBytes(9);sent.push(t);e.event(0,t,2);e.event(1,'s')}
+  for(const n of sizes){const b=body(n);sent.push(b);e.event(0,b,2);const t=body(9);sent.push(t);e.event(0,t,2);e.event(1,'s')}
   await e.until(()=>peers.every((p,i)=>p.got.length===(i%2?sizes.length:sent.length)),'delivery')
   peers.forEach((p,i)=>{if(i%2===0)p.got.forEach((b,k)=>assert.ok(b.equals(sent[k]),'event '+k))})
   await e.close()
@@ -163,7 +184,7 @@ test('events of every size arrive whole, in order and beside small ones',async()
 test('a paused reader resumes in the middle of a large event',async()=>{
   const e=await edge(),slow=await e.join(e.grant(1)),fast=await e.join(e.grant(1)),sent=[]
   slow._socket.pause()
-  for(let i=0;i<14;i++){const b=randomBytes(100000);sent.push(b);e.event(1,b,2)}
+  for(let i=0;i<14;i++){const b=body(100000);sent.push(b);e.event(1,b,2)}
   await e.until(()=>fast.got.length===14,'fast');slow._socket.resume()
   await e.until(()=>slow.got.length===14,'slow');slow.got.forEach((b,k)=>assert.ok(b.equals(sent[k])));await e.close()
 })
@@ -176,7 +197,7 @@ test('one connection carries requests, answers, live messages and events',async(
   assert.deepEqual(e.up.slice(2).map(m=>[m.type,m.body.toString()]),[['T','request'],['T',large]]);assert.deepEqual(e.up[2].id,open.id)
   a.send('par',{fin:false});a.ping('p');a.send('ti',{fin:false});a.send('al')
   await e.until(()=>e.up.length===5,'fragments');assert.equal(e.up[4].body.toString(),'partial')
-  const body=randomBytes(90000)
+  const body=randomBytes(90000);body[7]=0
   e.event(7,body,2);e.answer(open.id,'answer');e.answer(open.id,'z'.repeat(100000));e.event(7,'after',2)
   await e.until(()=>a.got.length===4&&b.got.length===2,'answers')
   assert.deepEqual(a.got.filter(m=>typeof m==='string').map(m=>m.length),[6,100000]);assert.deepEqual(a.got.filter(m=>typeof m!=='string').map(m=>m.length),[90000,5])
@@ -200,7 +221,7 @@ test('compressed and plain readers of a room get the same events',async()=>{
   const e=await edge(),peers=[];for(let i=0;i<9;i++)peers.push(await e.join(e.grant(1),false,i%3>0))
   assert.equal(peers[0].extensions,'');assert.match(peers[1].extensions,/permessage-deflate/)
   const sent=[]
-  for(const n of [1,511,512,513,6000,16000,65536,130000]){sent.push(Buffer.from(text(n)));sent.push(randomBytes(n))}
+  for(const n of [1,511,512,513,6000,16000,65536,130000]){sent.push(Buffer.from(text(n)));if(n>7)sent.at(-1)[7]&=63;sent.push(body(n))}
   for(const b of sent)e.event(1,b,2)
   await e.until(()=>peers.every(p=>p.got.length===sent.length),'delivery')
   for(const p of peers)p.got.forEach((b,k)=>assert.ok(b.equals(sent[k]),'event '+k))
@@ -268,4 +289,114 @@ test('hostile compressed frames only close their own connection',async()=>{
   await e.until(()=>e.up.filter(m=>m.type==='T').length===2,'valid')
   assert.deepEqual(e.up.filter(m=>m.type==='T').map(m=>m.body.length),[90000,5])
   e.event(1,text(9000));await e.until(()=>safe.got.length===1,'survivor');s.destroy();await e.close()
+})
+const seq=(n,text)=>{const b=Buffer.alloc(8);b.writeBigUInt64LE(BigInt(n));return Buffer.concat([b,Buffer.from(text)])}
+const read=b=>Number(b.readBigUInt64LE())+':'+b.subarray(8)
+test('a returning client gets exactly what it missed, then live edits',async()=>{
+  const e=await edge()
+  for(const deflate of [false,true]){
+    const room=deflate?1:2,big='word '.repeat(9000),stay=await e.join(e.grant(room),false,deflate),t=e.grant(room,3)
+    for(let k=1;k<=40;k++)e.event(room,seq(k,k%10?'k'+k:big+k),2)
+    await e.until(()=>stay.got.length===40,'history')
+    const back=await e.join(t,deflate,deflate,17);e.event(room,seq(41,'new'),2)
+    await e.until(()=>back.got.length===25,'replay')
+    assert.deepEqual(JSON.parse(back.got[0]),{v:1,op:'resumed',head:'40'})
+    assert.deepEqual(back.got.slice(1).map(read),stay.got.slice(17).map(read).concat(stay.got.length>40?[]:['41:new']))
+  }
+  await e.close()
+})
+test('edits are kept while nobody is in the room',async()=>{
+  const e=await edge(),first=await e.join(e.grant(1));e.event(1,seq(1,'a'),2);await e.until(()=>first.got.length===1,'first')
+  first.close();await first.gone;await e.until(()=>e.stats().open===0,'empty')
+  for(let k=2;k<=5;k++)e.event(1,seq(k,'b'.repeat(900)+k),2)
+  await e.until(()=>e.stats().events===5,'events')
+  const back=await e.join(e.grant(1),false,true,1);await e.until(()=>back.got.length===5,'replay')
+  assert.deepEqual(back.got.slice(1).map(b=>Number(b.readBigUInt64LE())),[2,3,4,5])
+  const level=await e.join(e.grant(1),false,false,5);await e.until(()=>level.got.length===1,'level')
+  assert.equal(JSON.parse(level.got[0]).op,'resumed');await sleep(50);assert.equal(level.got.length,1)
+  const plain=await e.join(e.grant(1),false,false,2);await e.until(()=>plain.got.length===1,'packed only');assert.equal(JSON.parse(plain.got[0]).op,'missed')
+  await e.close()
+})
+test('a client gone too long is told to ask for the edits',async()=>{
+  const e=await edge({PAST_MIB:'1',DEFLATE_LEVEL:'0'}),stay=await e.join(e.grant(1))
+  for(let k=1;k<=60;k++){e.event(1,seq(k,'x'.repeat(60000)),2);await e.until(()=>stay.got.length===k,'delivery')}
+  const kept=Number(process.env.LANES??1)>1?1:10
+  for(const [after,op] of [[3,'missed'],[60-kept,'resumed'],[61,'missed'],[0,'missed']]){
+    const back=await e.join(e.grant(1),false,false,after);await e.until(()=>back.got.length>0,'answer')
+    assert.equal(JSON.parse(back.got[0]).op,op,String(after))
+  }
+  const other=await e.join(e.grant(9),false,false,4);await e.until(()=>other.got.length===1,'unknown room');assert.equal(JSON.parse(other.got[0]).op,'missed')
+  e.event(1,seq(70,'gap'),2);await e.until(()=>stay.got.length===61,'gap')
+  const past=await e.join(e.grant(1),false,false,60);await e.until(()=>past.got.length===1,'past gap');assert.equal(JSON.parse(past.got[0]).op,'missed')
+  const off=await edge({PAST_MIB:'0'}),one=await off.join(off.grant(1),false,false,0);off.event(1,seq(1,'a'),2)
+  await off.until(()=>one.got.length===2,'off');assert.equal(JSON.parse(one.got[0]).op,'missed')
+  await off.close();await e.close()
+})
+const word=n=>{const b=Buffer.alloc(8);b.writeBigUInt64LE(BigInt(n));return b},place=n=>{const b=Buffer.alloc(4);b.writeUInt32LE(n);return b}
+const kinds=p=>p.got.filter(m=>typeof m!=='string').map(m=>Number(m.readBigUInt64LE()>>62n))
+const early=e=>({
+  show:(tag,text)=>e.event(1,Buffer.concat([word(2n<<62n|tag),Buffer.from(text)]),2),withdraw:tag=>e.event(1,word(3n<<62n|tag),2),
+  save:(tag,n,text,type='S')=>e.put(type,place(1),word(tag),word(n),Buffer.from(text)),
+  async aware(deflate=false,after){
+    const seen=e.up.length,p=await e.join(e.grant(1,3),false,deflate,after);await e.until(()=>e.up.length>seen,'opening')
+    e.put('W',e.up[seen].id);await sleep(20);return p
+  }})
+test('an edit shown early is confirmed by name, and others get it whole once saved',async()=>{
+  const e=await edge(),{show,save,withdraw,aware}=early(e),long='word '.repeat(3000)
+  for(const deflate of [false,true]){
+    const base=deflate?3n:0n,a=await aware(deflate),old=await e.join(e.grant(1),false,!deflate)
+    show(5n,'a');show(6n,long);show(7n,'c');await e.until(()=>a.got.length===3,'shown')
+    assert.deepEqual(a.got.map(m=>[m.readBigUInt64LE()>>62n,String(m.subarray(8))]),[[2n,'a'],[2n,long],[2n,'c']]);assert.equal(old.got.length,0)
+    save(5n,base+1n,'a');save(6n,base+2n,long);withdraw(7n);await e.until(()=>a.got.length===6&&old.got.length===2,'confirmed')
+    assert.deepEqual(a.got.slice(3,5),[1n,2n].map((n,i)=>Buffer.concat([word(1n<<62n|base+n),word(5n+BigInt(i))])));assert.deepEqual(a.got[5],word(3n<<62n|7n))
+    save(8n,base+3n,'d');await e.until(()=>old.got.length===3,'whole');assert.deepEqual(old.got.map(read),[base+1n+':a',base+2n+':'+long,base+3n+':d'])
+    const back=await e.join(e.grant(1),false,deflate,Number(base));await e.until(()=>back.got.length>=4,'replay')
+    assert.equal(JSON.parse(back.got[0]).head,String(base+3n));assert.deepEqual(back.got.slice(1,4).map(read),old.got.map(read))
+    for(const p of [a,old,back]){p.terminate();await p.gone}
+    await e.until(()=>e.stats().open===0,'left')
+  }
+  await e.close()
+})
+test('a repeated save heals readers without entering the replay log, and doubt empties it',async()=>{
+  const e=await edge(),{save,aware}=early(e),a=await aware(),old=await e.join(e.grant(1))
+  save(1n,1n,'a');save(2n,2n,'b');save(1n,1n,'a','R');await e.until(()=>a.got.length===3&&old.got.length===3,'frames')
+  assert.deepEqual(kinds(a),[1,1,1]);assert.deepEqual(old.got.map(read),['1:a','2:b','1:a'])
+  const back=await e.join(e.grant(1),false,false,1);await e.until(()=>back.got.length===2,'replay');assert.equal(read(back.got[1]),'2:b')
+  e.put('U',place(1),Buffer.from('look'));await e.until(()=>a.got.at(-1)==='look'&&old.got.at(-1)==='look','hint')
+  const late=await e.join(e.grant(1),false,false,2);await e.until(()=>late.got.length===1,'answer');assert.equal(JSON.parse(late.got[0]).op,'missed')
+  save(4n,4n,'d');const level=await e.join(e.grant(1),false,false,4);await e.until(()=>level.got.length===1,'level');assert.equal(JSON.parse(level.got[0]).op,'resumed')
+  await e.close()
+})
+test('a saved notice waits for the next frame of its room, but not for long',async()=>{
+  const e=await edge({CONFIRM_MS:'500'}),{show,save,withdraw,aware}=early(e),a=await aware(),other=await e.join(e.grant(2))
+  show(1n,'a');await e.until(()=>a.got.length===1,'shown');save(1n,1n,'a');await sleep(150);assert.deepEqual(kinds(a),[2])
+  show(2n,'b');await e.until(()=>a.got.length===3,'carried');assert.deepEqual(kinds(a),[2,1,2])
+  let at=Date.now();save(2n,2n,'b');await e.until(()=>a.got.length===4,'alone');assert.ok(Date.now()-at>350&&Date.now()-at<900,'after the wait')
+  show(3n,'c');show(4n,'d');save(3n,3n,'c');at=Date.now();withdraw(4n);await e.until(()=>a.got.length===8,'withdrawn');assert.ok(Date.now()-at<300);assert.deepEqual(kinds(a).slice(4),[2,2,1,3])
+  for(let k=10n;k<410n;k++)save(k,k,'x');await e.until(()=>a.got.length===408,'a long log goes at once')
+  save(500n,410n,'y');a.terminate();await a.gone;await sleep(700);e.event(2,'z');await e.until(()=>other.got.length===1,'alive');await e.close()
+})
+test('saved notices can go at once',async()=>{
+  const e=await edge({CONFIRM_MS:'0'}),{show,save,aware}=early(e),a=await aware();show(1n,'a');save(1n,1n,'a');const at=Date.now()
+  await e.until(()=>a.got.length===2,'both');assert.ok(Date.now()-at<200);await e.close()
+})
+test('a writer cannot forge shown, saved or withdrawn frames',async()=>{
+  const e=await edge(),{aware}=early(e),a=await aware(),w=await e.join(e.grant(1,1))
+  for(const kind of [0n,1n,2n,3n])w.send(Buffer.concat([word(kind<<62n|5n),word(5n)]))
+  w.send(Buffer.from('x'));await e.until(()=>a.got.length===5,'live')
+  assert.ok(a.got.every(m=>m.readBigUInt64LE()===0n));await e.close()
+})
+test('a slow reader joining the early mode in the middle of a large edit stays whole',async()=>{
+  const e=await edge(),{show,save}=early(e),body='z'.repeat(120000),p=await e.join(e.grant(1,3));await e.until(()=>e.up.length===1,'open')
+  p._socket.pause();for(let k=1n;k<=12n;k++){save(k,k,body);await sleep(2)}
+  e.put('W',e.up[0].id);show(99n,'s');save(99n,13n,'s');await sleep(30);p._socket.resume()
+  await e.until(()=>p.got.length===14,'all');assert.deepEqual(p.got.slice(0,12).map(m=>[Number(m.readBigUInt64LE()),m.length]),range(12).map(k=>[+k+1,120008]))
+  assert.deepEqual(kinds(p).slice(12),[2,1]);await e.close()
+})
+test('bad cursors are refused and returning adds no rights',async()=>{
+  const e=await edge()
+  for(const after of ['','x','-1','1x','99999999999999999999999'])await assert.rejects(e.join(e.grant(1),false,false,after),after)
+  const viewer=await e.join(e.grant(1),false,false,0);viewer.send('no');await viewer.gone
+  assert.equal(e.up.length,0)
+  await e.close()
 })

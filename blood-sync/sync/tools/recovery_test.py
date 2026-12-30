@@ -3,17 +3,13 @@ from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import sqlite3
-import shutil
 import subprocess
 from recovery import copy_store
 
 root = Path(__file__).resolve().parents[1]
 with TemporaryDirectory() as work:
     where = Path(work)
-    for f in [*root.glob('*.blood'), root/'sqlite_bridge.c']:
-        shutil.copy(f, where)
-    shutil.copy(root/'tools/writer.blood.in', where/'main.blood')
-    subprocess.run(['blood','build','sync.main','-o','writer'], cwd=where, check=True)
+    subprocess.run(['blood','build','worker.writer.main','-o',where/'writer'], cwd=root.parent, check=True)
 
     def write(path, name):
         subprocess.run([where/'writer',path,name], check=True)

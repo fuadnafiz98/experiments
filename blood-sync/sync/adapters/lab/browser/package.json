@@ -1,0 +1,1 @@
+{"name":"probe","private":true,"type":"module","dependencies":{"@hocuspocus/provider":"^4.11.0","@hocuspocus/server":"^4.11.0","ws":"^8.23.4","y-indexeddb":"^9.0.12","yjs":"^13.6.33"}}

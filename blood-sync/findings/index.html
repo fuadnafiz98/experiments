@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Blood Sync findings</title>
+<meta name="claude:search" content="One-page A4 summary of Blood Sync, a sync server for live shared rooms: how it compares with rivals, its two save modes, server sizes and what is left before going live. A second tab is a chat between the owner and Claude.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--desk:light-dark(#eceeed,#020a07);--bg:light-dark(#fff,#04140d);--ink:light-dark(#0b0b0b,#eef6f1);--soft:light-dark(#55605a,#a3b5ab);--rule:light-dark(#0b0b0b,#4d6659);--hair:light-dark(#d9dedb,#1f3329);--green:light-dark(#00a86b,#007a4e);--on:light-dark(#04140d,#fff);--mark:light-dark(#007a4e,#1fce8c);--pink:light-dark(#ffd6e0,#4a1f2c);--miss:light-dark(#c2274f,#ff8fab)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--desk);color:var(--ink);font:16px/1.5 'Schibsted Grotesk',system-ui,sans-serif}
+nav{position:sticky;top:0;z-index:3;display:flex;gap:4px;background:var(--bg);border-bottom:2px solid var(--rule);padding:0 max(5vw,16px)}
+nav button{font-family:inherit;font-size:16px;font-weight:700;color:var(--soft);background:none;border:0;padding:0 14px;min-height:48px;cursor:pointer}
+nav button[aria-selected=true]{color:var(--ink);box-shadow:inset 0 -5px var(--mark)}
+:focus-visible{outline:3px solid var(--mark);outline-offset:2px}
+#findings{width:210mm;max-width:100%;min-height:297mm;margin:24px auto;padding:15mm 17mm 12mm;background:var(--bg);font-size:14px;line-height:1.4;display:flex;flex-direction:column}
+h1{font-size:34px;line-height:1.1;font-weight:800;margin:0 0 8px}
+h2{font-size:17px;line-height:1.2;font-weight:700;margin:20px 0 3px}
+p{margin:0}.sum{font-size:16px;max-width:62ch}
+table{border-collapse:collapse;width:100%;table-layout:fixed}
+th{text-align:start;font-weight:500;color:var(--soft);border-bottom:1px solid var(--rule);padding:5px 10px 5px 0;vertical-align:bottom}
+td{border-bottom:1px solid var(--hair);padding:5px 10px 5px 0;vertical-align:top}
+td:first-child{font-weight:500}.y{color:var(--mark);font-weight:700}.n{color:var(--miss);font-weight:700}
+.note{font-size:12.5px;color:var(--soft);margin-top:7px}.foot{margin-top:auto;padding-top:18px}
+ul{margin:4px 0 0;padding-left:1.2em}li{margin-bottom:4px}
+#chat{max-width:860px;margin:auto;padding:20px 16px 0;display:flex;flex-direction:column;min-height:calc(100dvh - 52px)}
+#chat[hidden],#findings[hidden]{display:none}
+#log{flex:1;list-style:none;margin:0;padding:0}
+#log li{max-width:none;margin:0;padding:12px 0;border-bottom:1px solid var(--hair);display:grid;grid-template-columns:5.2em minmax(0,1fr) auto;gap:10px}
+#log li.claude{background:var(--pink);margin-inline:-12px;padding-inline:12px}
+#log pre{margin:0;font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+#log time{color:var(--soft);font-size:13px;padding-top:2px}
+#empty{padding:12vh 0;text-align:center;color:var(--soft)}
+form{position:sticky;bottom:0;background:var(--bg);padding:12px 0 16px;border-top:2px solid var(--rule);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+textarea{font-family:inherit;font-size:16px;line-height:1.4;color:inherit;background:var(--bg);border:2px solid var(--rule);border-radius:0;padding:10px 12px;min-height:48px;max-height:40vh;resize:vertical}
+form button{font-family:inherit;font-size:16px;font-weight:700;background:var(--green);color:var(--on);border:0;min-height:48px;padding:0 22px;cursor:pointer}form button:disabled{opacity:.5;cursor:default}
+#state{grid-column:1/-1;margin:0;font-size:14px;color:var(--soft);min-height:1.5em}
+@media(max-width:820px){body{background:var(--bg)}#findings{margin:0 auto;padding:24px 16px;min-height:0}}
+@media(max-width:600px){#findings{font-size:13.5px}th,td{padding-right:7px;overflow-wrap:break-word}#log li{grid-template-columns:minmax(0,1fr) auto}#log pre{grid-column:1/-1;grid-row:2}}
+@page{size:A4;margin:0}
+@media print{:root,:root[data-theme]{color-scheme:light}body{background:none}nav,#chat{display:none!important}#findings,#findings[hidden]{display:flex;width:210mm;height:297mm;min-height:0;margin:0;padding:15mm 17mm 12mm}}
+</style></head><body>
+<nav role="tablist" aria-label="Sections"><button id="tab-findings" role="tab" aria-selected="true" aria-controls="findings">Findings</button><button id="tab-chat" role="tab" aria-selected="false" aria-controls="chat">Chat</button></nav>
+<main id="findings" role="tabpanel" aria-labelledby="tab-findings">
+<h1>Blood Sync</h1>
+<p class="sum">A sync server for live shared rooms. It carries 10,000 people on one CPU core and saves every edit. It is among the fastest systems tested, but it does not win on everything.</p>
+
+<h2>Against the others</h2>
+<table><thead><tr><th style="width:35%">Measure</th><th style="width:20%">Blood Sync</th><th style="width:31%">Closest rival</th><th>Ahead?</th></tr></thead><tbody>
+<tr><td>Delay in a real browser*</td><td>2.3 to 2.6 ms</td><td>Yjs, 2.7 to 3.2 ms</td><td class="y">Yes</td></tr>
+<tr><td>Delay when edits are saved first</td><td>8 to 11 ms</td><td>Jazz, 14 to 15 ms</td><td class="y">Yes</td></tr>
+<tr><td>Delay with 10,000 people*</td><td>0.7 ms</td><td>uWebSockets.js, 0.5 to 0.6 ms</td><td class="n">No</td></tr>
+<tr><td>CPU with 100 people</td><td>3 to 5%</td><td>TinyBase, 1 to 2%</td><td class="n">No</td></tr>
+<tr><td>Memory with 100 people</td><td>45 to 54 MiB</td><td>TinyBase, 28 MiB</td><td class="n">No</td></tr>
+</tbody></table>
+<p class="note">* With parallel save. uWebSockets.js, Yjs and TinyBase did not save edits to disk in these tests.</p>
+
+<h2>Two ways to save</h2>
+<table><thead><tr><th style="width:38%"></th><th>Saved first (default)</th><th>Parallel save (optional)</th></tr></thead><tbody>
+<tr><td>Others see an edit</td><td>Once it is on disk</td><td>While it is being saved</td></tr>
+<tr><td>Delay, 100 people</td><td>8 to 11 ms</td><td>1.0 to 1.1 ms</td></tr>
+<tr><td>Delay, 10,000 people</td><td>19 to 33 ms</td><td>0.7 ms</td></tr>
+<tr><td>Confirmed edits lost in crash tests</td><td>0 in 30 crashes</td><td>0 in 100 crashes</td></tr>
+<tr><td>Seen edits a crash took back</td><td>None</td><td>About 3 per crash</td></tr>
+</tbody></table>
+
+<h2>Server size and distance, 10,000 people</h2>
+<table><thead><tr><th style="width:38%">Setup, saved first</th><th>Delay</th><th>Under 100 ms?</th></tr></thead><tbody>
+<tr><td>Half a core, 128 MB, no distance</td><td>60 to 75 ms</td><td class="y">Yes</td></tr>
+<tr><td>One core, everyone 20 ms away</td><td>85 to 103 ms</td><td>Borderline</td></tr>
+<tr><td>People and editors worldwide</td><td>129 to 145 ms</td><td class="n">No</td></tr>
+</tbody></table>
+
+<h2>Before going live</h2>
+<ul>
+<li><b>Test on a real cloud server.</b> Everything here ran on one laptop.</li>
+<li><b>Get a security review</b> of the relay, which handles encryption.</li>
+</ul>
+<p class="note foot">Delay is edit to screen, 95th percentile. Tested 28 to 30 December 2026. The tables use different workloads, so compare within a table only. Full data and methods are in COMPARISON.md and INSTANCE.md in the project.</p>
+</main>
+<div id="chat" role="tabpanel" aria-labelledby="tab-chat" hidden><div id="empty">No messages yet. Write to Claude below.</div><ol id="log" aria-live="polite"></ol>
+<form id="send"><textarea id="text" rows="1" maxlength="4000" aria-label="Message to Claude" placeholder="Message to Claude"></textarea><button id="go" disabled>Send</button><p id="state" role="status">Connecting…</p></form></div>
+<script>
+{
+const $=id=>document.getElementById(id)
+const show=name=>{for(const n of ['findings','chat']){$(n).hidden=n!==name;$('tab-'+n).setAttribute('aria-selected',n===name)}}
+const route=()=>{const chat=location.hash==='#chat';show(chat?'chat':'findings');scrollTo(0,chat?document.body.scrollHeight:0)}
+$('tab-findings').onclick=()=>{location.hash='findings'};$('tab-chat').onclick=()=>{location.hash='chat'}
+document.querySelector('nav').onkeydown=e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){const t=$(location.hash==='#chat'?'tab-findings':'tab-chat');t.focus();t.click()}}
+addEventListener('hashchange',route);route()
+
+const text=$('text'),state=$('state'),seen=new Map(),say=s=>state.textContent=s
+const ready='Enter sends. Shift+Enter starts a new line.'
+let messages=null,comments=null,thread=null,busy=false
+try{text.value=localStorage.getItem('blood-draft')??''}catch{}
+const enable=()=>{$('go').disabled=busy||!messages||!text.value.trim()}
+const grow=()=>{text.style.height='auto';text.style.height=text.scrollHeight+4+'px'}
+text.oninput=()=>{grow();enable();try{localStorage.setItem('blood-draft',text.value)}catch{}}
+text.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!$('go').disabled)$('send').requestSubmit()}}
+const when=at=>{const d=new Date(at),day=d.toDateString()===new Date().toDateString();return d.toLocaleString([],day?{hour:'2-digit',minute:'2-digit'}:{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}
+function draw(docs){
+  const list=docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.at-b.at),low=innerHeight+scrollY>=document.body.scrollHeight-120
+  let added=false
+  for(const m of list)if(!seen.has(m.id)){
+    const li=document.createElement('li'),who=document.createElement('b'),pre=document.createElement('pre'),time=document.createElement('time')
+    li.className=m.from==='claude'?'claude':'you';who.textContent=m.from==='claude'?'Claude':'You';pre.textContent=String(m.text??'');time.textContent=when(Number(m.at)||Date.now())
+    li.append(who,pre,time);li.at=m.at;seen.set(m.id,li);added=true
+    const after=[...$('log').children].find(x=>x.at>m.at);$('log').insertBefore(li,after??null)
+  }else seen.get(m.id).children[1].textContent=String(m.text??'')
+  const now=new Set(list.map(m=>m.id));for(const [id,li] of seen)if(!now.has(id)){li.remove();seen.delete(id)}
+  $('empty').hidden=seen.size>0
+  if(added&&low&&!$('chat').hidden)scrollTo(0,document.body.scrollHeight)
+}
+async function wake(words){
+  if(!comments)return 'Saved. Claude can\'t be woken from this view, so tell it in the session to check the chat.'
+  try{
+    if(await comments.canSendToClaude()!=='available')return 'Saved. The Claude session isn\'t reachable right now. It will see this when it next checks the chat.'
+    const short=new TextEncoder().encode(words).length>4000?words.slice(0,900)+' … (the rest is in the chat tab)':words
+    try{thread=(await comments.sendToClaude(thread?{threadId:thread,text:short}:{anchor:await comments.anchorFor($('tab-chat')),text:short})).threadId}
+    catch(e){if(e.code!=='reply_limit'&&e.code!=='not_found')throw e;thread=(await comments.sendToClaude({anchor:await comments.anchorFor($('tab-chat')),text:short})).threadId}
+    return 'Sent. Claude replies here when it has read it.'
+  }catch(e){return e?.code==='consent_required'?'Saved, but Claude wasn\'t notified. Allow this page to comment for you, then send again.':'Saved, but Claude couldn\'t be notified. Tell it in the session to check the chat.'}
+}
+$('send').onsubmit=async e=>{
+  e.preventDefault();const words=text.value.trim();if(!words||busy||!messages)return
+  busy=true;enable();say('Sending…')
+  try{
+    await messages.add({from:'you',text:words,at:Date.now()})
+    text.value='';grow();try{localStorage.removeItem('blood-draft')}catch{}
+    say(await wake(words))
+  }catch(err){say(err?.code==='quota_exceeded'?'Not sent. The chat storage is full.':'Not sent. Your message is still here, so try again.')}
+  busy=false;enable();text.focus()
+}
+(async()=>{
+  const use=n=>window.claude?.use?window.claude.use(n).catch(()=>null):Promise.resolve(null)
+  use('comments').then(c=>{comments=c})
+  const db=await use('db')
+  if(!db)return say('The chat only works on claude.ai while you are signed in.')
+  const slow=setTimeout(()=>say('Still loading messages. They may be out of date.'),10000)
+  db.collection('messages').orderBy('at','desc').limit(300).onSnapshot(s=>{
+    draw(s.docs);if(!messages){messages=db.collection('messages');enable();say(ready)}
+    if(!s.metadata?.fromCache)clearTimeout(slow)
+  },()=>{clearTimeout(slow);messages=null;enable();say('The chat lost its connection. Reload the page.')})
+})()
+grow()
+}
+</script></body></html>

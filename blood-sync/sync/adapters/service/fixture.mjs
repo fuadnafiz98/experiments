@@ -17,7 +17,7 @@ export async function fixture(actors,options={}){
   execFileSync('openssl',['req','-x509','-newkey','ec','-pkeyopt','ec_paramgen_curve:prime256v1','-nodes',
     '-days','3','-subj','/CN=localhost','-addext','subjectAltName=IP:'+host,'-keyout',keyPath,'-out',certPath],{stdio:'ignore'})
   const ca=readFileSync(certPath)
-  const store=options.store??await Rooms.open(join(dir,'data'),2)
+  const store=options.store??await Rooms.open(join(dir,'data'),options.shards??2)
   const app=gateway({key:readFileSync(keyPath),cert:ca,entries:actors.map(a=>a.entry),store,...options})
   const port=await app.listen(0,host)
   return {app,dir,ca,store,url:'wss://'+host+':'+port,async close(){

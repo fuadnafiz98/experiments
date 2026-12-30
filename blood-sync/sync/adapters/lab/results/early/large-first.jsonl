@@ -1,0 +1,3 @@
+{"name":"blood","strangers":0.4271796152885336,"rate":500,"conns":10000,"sent":1994,"expected":99700,"got":99700,"closed":0,"p50":23.1,"p95":43.7,"p99":66.5,"max":84,"core":31,"usPerDelivery":12.3,"idle":65,"idleKernel":105,"peak":72}
+{"name":"blood","strangers":0.029925187032418952,"rate":500,"conns":10000,"sent":1994,"expected":99700,"got":99700,"closed":0,"p50":29.9,"p95":43,"p99":58.7,"max":80.2,"core":25,"usPerDelivery":10.1,"idle":64,"idleKernel":104,"peak":72}
+{"name":"blood","strangers":0.05741387918122816,"rate":500,"conns":10000,"sent":1994,"expected":99700,"got":99700,"closed":0,"p50":28.3,"p95":40.4,"p99":55,"max":80.1,"core":27,"usPerDelivery":10.6,"idle":64,"idleKernel":105,"peak":73}

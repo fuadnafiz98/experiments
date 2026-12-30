@@ -8,6 +8,9 @@ The [fan-out edge](sync/adapters/lab/edge/INSTANCE.md) serves 10,000 connections
 
 ![Live wall with 512 interactive screens above server CPU, memory and throughput](live-wall/wall.png)
 
+[Async](ASYNC.md) compares Blood's tasks with Go and Rust, and shows how storage and connection setup run beside delivery.
+[Comparison](COMPARISON.md) sets Blood Sync beside other sync systems, by features and by local measurements.
+
 ## Start locally
 
 Use Linux x86-64, Node 24, npm and OpenSSL. The checked-in native Blood worker uses glibc. Verify it before use. From the repository root run

@@ -1,0 +1,22 @@
+replication:
+  connections:
+    - type: postgresql
+      uri: !env PS_SOURCE
+      sslmode: disable
+storage:
+  type: postgresql
+  uri: !env PS_STORAGE
+  sslmode: disable
+port: 8080
+sync_config:
+  path: sync.yaml
+client_auth:
+  audience: ['lab']
+  jwks:
+    keys:
+      - kty: oct
+        kid: lab
+        alg: HS256
+        k: !env PS_KEY
+telemetry:
+  disable_telemetry_sharing: true

@@ -1,0 +1,7 @@
+Package {
+    name: "worker"
+    entry: "worker.main"
+    src: "."
+    caps: [.Env, .Fs, .Stdio, .Scheduler]
+    deps: [Dep { name: "sync", source: .Path { path: "../sync" }, allow_ffi: true }]
+}

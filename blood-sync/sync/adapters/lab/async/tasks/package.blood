@@ -1,0 +1,6 @@
+Package {
+    name: "tasks"
+    entry: "tasks.main"
+    caps: [.Clock, .Env, .Net, .Stdio]
+    ffi: Ffi { symbols: ["fiber_*"], common: Link { c_sources: ["fiber.c"] } }
+}

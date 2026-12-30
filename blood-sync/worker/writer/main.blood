@@ -1,0 +1,21 @@
+namespace worker.writer
+
+/// Test tool. Saves 128 batches so that recovery checks can interrupt it.
+/// Usage: writer DATABASE NAME [GENERATION_FILE]
+pub fn main() fails { sync.Error, std.sys.IoError } {
+    provide { std.sys.Host, sync.Sql } {
+        let args = std.os.args()
+        let store = if args.len() == 3 {
+            let generation = std.sys.Fs.read(args[2])?
+            sync.Store.open_bound(args[0], generation)?
+        } else {
+            sync.Store.open(args[0])?
+        }
+        defer sync.Store.close(move store)
+        for i in 0u64..128u64 {
+            let id = "${args[1]}-$i"
+            let batch = [std.bytes.of_str(id), std.bytes.of_str("end")]
+            let _ = store.push("room", id, .None, batch)?
+        }
+    }
+}

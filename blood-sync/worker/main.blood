@@ -1,0 +1,214 @@
+namespace worker
+
+const QUEUE: u64 = 256
+const REPLIES: u64 = 64
+
+priv fn receipts_frame(id: u32, receipts: [sync.Receipt]) -> Vec<u8> {
+    let body = std.bytes.Bytes.with_capacity(9 * receipts.len)
+    for receipt in receipts {
+        body.push_u64_le(receipt.last)
+        body.push_byte(if receipt.replayed { 1 } else { 0 })
+    }
+    reply(id, 0, body.view_of())
+}
+
+/// The part of a group that answers one request.
+@derive(Copy)
+pub struct Span {
+    pub id: u32
+    pub count: u64
+}
+
+/// Saves every waiting request in one transaction. If the group fails, each
+/// request runs alone, so a conflict only affects the request that caused it.
+pub fn save(mut store: sync.Store, spans: [Span], entries: [sync.Entry]) -> Vec<Vec<u8>> needs { sync.Sql } {
+    let frames: Vec<Vec<u8>> = []
+    match try store.push_entries(entries) {
+        .Ok(receipts) => {
+            let at: u64 = 0
+            for span in spans {
+                frames.push(receipts_frame(span.id, receipts.view_of()[at..at + span.count]))
+                at += span.count
+            }
+        }
+        .Err(error) => {
+            if spans.len == 1 {
+                frames.push(refusal(spans[0].id, error))
+                return frames
+            }
+            let at: u64 = 0
+            for i in 0..spans.len {
+                let next = at + spans[i].count
+                let answers = save(mut store, spans[i..i + 1], entries[at..next])
+                for frame in move answers { frames.push(move frame) }
+                at = next
+            }
+        }
+    }
+    frames
+}
+
+/// Reads a page of about the requested size, or one delta if it is larger.
+pub fn load(mut store: sync.Store, pull: Pull) -> Vec<u8> needs { sync.Sql } {
+    match try store.pull(pull.room, pull.after, pull.budget) {
+        .Ok(page) => reply(pull.id, 0, page.wire)
+        .Err(.BudgetTooSmall(required)) if required <= PAGE_BYTES && pull.budget < required => {
+            load(mut store, Pull { id: pull.id, room: pull.room.clone(), after: pull.after, budget: PAGE_BYTES })
+        }
+        .Err(error) => refusal(pull.id, error)
+    }
+}
+
+/// Moves queued requests into the group until it is full. A request that does
+/// not fit is returned and starts the next group.
+priv fn gather(pushes: std.sync.Channel<Push>, mut spans: Vec<Span>, mut entries: Vec<sync.Entry>, move first: Push) -> Option<Push> {
+    let bytes: u64 = 0
+    let next = move first
+    loop {
+        if spans.len() > 0 && (entries.len() + next.entries.len() > sync.MAX_BATCH_DELTAS || bytes + next.bytes > sync.MAX_BATCH_BYTES) {
+            return .Some(move next)
+        }
+        bytes += next.bytes
+        spans.push(Span { id: next.id, count: next.entries.len() })
+        let Push { entries: added, .. } = move next
+        for entry in move added { entries.push(move entry) }
+        match pushes.try_recv() {
+            .Ok(push) => { next = move push }
+            .Err(_) => return .None
+        }
+    }
+}
+
+priv fn write_loop(stores: std.sync.Channel<sync.Store>, pushes: std.sync.Channel<Push>, replies: std.sync.Channel<Vec<u8>>) needs { sync.Sql } {
+    let store = stores.recv() catch { std.sync.ChannelClosed {} => return }
+    let held: Option<Push> = .None
+    loop {
+        let first = match std.mem.take(mut held) {
+            .Some(push) => move push
+            .None => pushes.recv() catch { std.sync.ChannelClosed {} => break }
+        }
+        let spans: Vec<Span> = []
+        let entries: Vec<sync.Entry> = []
+        held = gather(pushes, mut spans, mut entries, move first)
+        let answers = save(mut store, spans, entries)
+        for frame in move answers { let _ = replies.send(move frame) }
+    }
+    sync.Store.close(move store)
+}
+
+priv fn read_loop(stores: std.sync.Channel<sync.Store>, pulls: std.sync.Channel<Pull>, replies: std.sync.Channel<Vec<u8>>) needs { sync.Sql } {
+    let store = stores.recv() catch { std.sync.ChannelClosed {} => return }
+    loop {
+        let pull = pulls.recv() catch { std.sync.ChannelClosed {} => break }
+        let _ = replies.send(load(mut store, pull))
+    }
+    sync.Store.close(move store)
+}
+
+/// Joins the replies that are ready into one write.
+priv fn reply_loop(replies: std.sync.Channel<Vec<u8>>) needs { std.sys.Stdio } {
+    let output = std.bytes.Bytes.new()
+    loop {
+        let first = replies.recv() catch { std.sync.ChannelClosed {} => break }
+        output.clear()
+        output.push_bytes(first)
+        while output.len() < sync.MAX_PAGE_BYTES {
+            let .Ok(next) = replies.try_recv() else { break }
+            output.push_bytes(next)
+        }
+        std.sys.Stdio.write_out(output.view_of()) catch { std.sys.IoError { .. } => {
+            std.sync.Channel.close(replies)
+            break
+        } }
+    }
+}
+
+priv fn accept(body: [u8], pushes: std.sync.Channel<Push>, pulls: std.sync.Channel<Pull>, replies: std.sync.Channel<Vec<u8>>) fails { sync.Error } {
+    if body.len < 4 { fail sync.Error.InvalidBatch }
+    let id = std.bytes.load_u32_le(body, 0)
+    match try parse(id, body[4..body.len]) {
+        .Ok(request) => match move request {
+            .Pull(pull) => { let _ = pulls.send(move pull) }
+            .Push(push) => { let _ = pushes.send(move push) }
+        }
+        .Err(error) => { let _ = replies.send(refusal(id, error)) }
+    }
+}
+
+priv fn input_loop(pushes: std.sync.Channel<Push>, pulls: std.sync.Channel<Pull>, replies: std.sync.Channel<Vec<u8>>) needs { std.sys.Stdio } fails { sync.Error, std.sys.IoError } {
+    let input = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut input)? > 0 {
+        let at: u64 = 0
+        while input.len() - at >= 4 {
+            let size = std.bytes.load_u32_le(input.view_of(), at).to_u64()
+            if size > MAX_FRAME_BYTES { fail sync.Error.InvalidBatch }
+            if input.len() - at < 4 + size { break }
+            accept(input.view_of()[at + 4..at + 4 + size], pushes, pulls, replies)?
+            at += 4 + size
+        }
+        if at > 0 {
+            let rest = std.bytes.Bytes.with_capacity(input.len() - at)
+            rest.push_bytes(input.view_of()[at..input.len()])
+            input = move rest
+        }
+    }
+}
+
+/// A connection cannot be captured by a task, so it travels in a channel.
+priv fn hand_over(stores: std.sync.Channel<sync.Store>, move store: sync.Store) needs { sync.Sql } {
+    match stores.send(move store) {
+        .Ok(_) => {}
+        .Err(.Full { item }) => sync.Store.close(move item)
+        .Err(.Closed { item }) => sync.Store.close(move item)
+    }
+}
+
+priv fn serve(path: str, generation: [u8], move first: sync.Store, readers: u64) needs { sync.Sql, std.sys.Stdio, std.tasks.Tasks } fails { sync.Error, std.sys.IoError } {
+    let stores = std.sync.Channel.new<sync.Store>(0)
+    defer std.sync.Channel.close_drain(move stores) { move store => sync.Store.close(move store) }
+    hand_over(stores, move first)
+    for _ in 0..readers {
+        hand_over(stores, sync.Store.open_bound(path, generation)?)
+    }
+    std.sys.Stdio.write_out(generation)?
+    let pushes = std.sync.Channel.new<Push>(QUEUE)
+    defer std.sync.Channel.release(move pushes)
+    let pulls = std.sync.Channel.new<Pull>(QUEUE)
+    defer std.sync.Channel.release(move pulls)
+    let replies = std.sync.Channel.new<Vec<u8>>(REPLIES)
+    defer std.sync.Channel.release(move replies)
+    scope {
+        let output: std.tasks.Task<(), std.tasks.NoError> = fork { reply_loop(replies) }
+        defer output.join_ok()
+        defer std.sync.Channel.close(replies)
+        scope {
+            let jobs = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+            defer Vec.drain_with(move jobs) { move job => job.join_ok() }
+            defer std.sync.Channel.close(pushes)
+            defer std.sync.Channel.close(pulls)
+            jobs.push_linear(fork { write_loop(stores, pushes, replies) })
+            for _ in 0..readers {
+                jobs.push_linear(fork { read_loop(stores, pulls, replies) })
+            }
+            input_loop(pushes, pulls, replies)?
+        }
+    }
+}
+
+/// Usage: worker DATABASE init|GENERATION_FILE [READERS]
+pub fn main() fails { sync.Error, std.sys.IoError } {
+    provide { std.sys.Host, sync.Sql, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        let store = if args[1] == "init" {
+            sync.Store.open(args[0])?
+        } else {
+            sync.Store.open_bound(args[0], std.sys.Fs.read(args[1])?)?
+        }
+        let readers = if args.len() > 2 { std.num.parse_u64(args[2]) ?? 1 } else { 1 }
+        let generation = store.generation() catch { e => {
+            sync.Store.close(move store)
+            fail e
+        } }
+        serve(args[0], generation, move store, std.num.clamp(readers, 1u64, 16u64))?
+    }
+}

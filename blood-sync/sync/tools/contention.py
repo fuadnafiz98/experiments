@@ -1,6 +1,5 @@
 """Build disposable native writers, interrupt one, retry and verify every commit."""
 import pathlib
-import shutil
 import sqlite3
 import subprocess
 import tempfile
@@ -9,11 +8,8 @@ import time
 root = pathlib.Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as work:
     path = pathlib.Path(work)
-    for source in [*root.glob("*.blood"), root / "sqlite_bridge.c"]:
-        shutil.copy(source, path)
-    shutil.copy(root / "tools/writer.blood.in", path / "writer.blood")
-    subprocess.run(["blood", "build", "sync.main", "-o", "write-log"],
-                   cwd=path, check=True)
+    subprocess.run(["blood", "build", "worker.writer.main", "-o", path / "write-log"],
+                   cwd=root.parent, check=True)
     db = path / "sync.db"
 
     def start(name):

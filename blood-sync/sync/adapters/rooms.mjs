@@ -15,54 +15,74 @@ function bytes(x){
   check(b.length>=1&&b.length<=128,'identifier size')
   return b
 }
-async function exact(stream,n){
-  const chunks=[]
-  while(n){
-    const b=stream.read(Math.min(n,stream.readableLength||1))
-    if(b){chunks.push(b);n-=b.length;continue}
-    check(!stream.readableEnded&&!stream.destroyed,'worker stopped')
-    await new Promise((resolve,reject)=>{
-      function wake(){
-        stream.off('readable',wake);stream.off('end',stop);stream.off('close',stop);resolve()
-      }
-      function stop(){reject(new Error('worker stopped'));wake()}
-      stream.once('readable',wake).once('end',stop).once('close',stop)
-    })
-  }
-  return Buffer.concat(chunks)
-}
+const failures=['','conflict','cursor ahead','storage error','invalid request']
 class Shard {
-  constructor(path,token){
-    this.proc=spawn(worker,[path,token],{stdio:['pipe','pipe','inherit']})
+  constructor(path,token,readers=1){
+    this.proc=spawn(worker,[path,token,String(readers)],{stdio:['pipe','pipe','inherit']})
     this.closed=once(this.proc,'close').catch(()=>[-1])
     this.proc.stdin.on('error',()=>this.proc.kill())
-    this.chain=Promise.resolve()
+    this.calls=new Map()
+    this.next=0
     this.pending=0
-    this.requests=0
-  }
-  async ready(){return (await exact(this.proc.stdout,16)).toString('hex')}
-  async call(body){
-    check(!this.closing&&this.requests<256&&this.pending+body.length<=4194304,'shard busy or closed')
-    this.requests++
-    this.pending+=body.length
-    const result=this.chain.then(async()=>{
-      const p=this.proc
-      check(!p.stdin.destroyed,'shard offline')
-      const timer=setTimeout(()=>p.kill(),15000)
-      try{
-        const len=Buffer.alloc(4);len.writeUInt32LE(body.length)
-        p.stdin.write(Buffer.concat([len,body]))
-        const size=(await exact(p.stdout,4)).readUInt32LE()
-        check(size>0&&size<=65550)
-        const reply=await exact(p.stdout,size)
-        if(reply[0])throw new Error(['','conflict','cursor ahead','storage error','invalid request'][reply[0]])
-        return reply.subarray(1)
-      }finally{clearTimeout(timer)}
+    this.reads=0
+    this.writes=0
+    this.parts=[]
+    this.size=0
+    this.need=16
+    this.generation=new Promise((resolve,reject)=>{this.greet=resolve;this.refuse=reject})
+    this.generation.catch(()=>{})
+    this.proc.stdout.on('data',b=>{
+      this.parts.push(b);this.size+=b.length
+      if(this.size>=this.need)try{this.receive()}catch{this.proc.kill()}
     })
-    this.chain=result.catch(()=>{})
-    try{return await result}finally{this.pending-=body.length;this.requests--}
+    this.closed.then(()=>{
+      const error=new Error('worker stopped')
+      this.refuse(error)
+      for(const call of this.calls.values())this.settle(call,error)
+    })
   }
-  async close(){this.closing=true;await this.chain;this.proc.stdin.end();await this.closed}
+  receive(){
+    let all=Buffer.concat(this.parts)
+    if(this.greet){
+      this.greet(all.subarray(0,16).toString('hex'));this.greet=null
+      all=all.subarray(16)
+    }
+    this.need=4
+    while(all.length>=4){
+      const size=all.readUInt32LE()
+      check(size>=5&&size<=65554)
+      if(all.length<4+size){this.need=4+size;break}
+      const call=this.calls.get(all.readUInt32LE(4)),status=all[8]
+      check(call)
+      this.settle(call,status?new Error(failures[status]??'worker error'):null,all.subarray(9,4+size))
+      all=all.subarray(4+size)
+    }
+    this.parts=[all];this.size=all.length
+  }
+  settle(call,error,reply){
+    this.calls.delete(call.id);clearTimeout(call.timer)
+    this.pending-=call.cost;this[call.lane]--
+    if(error)call.reject(error)
+    else call.resolve(reply)
+    if(!this.calls.size)this.idle?.()
+  }
+  async ready(){return this.generation}
+  async call(lane,body){
+    check(!this.closing&&this[lane]<256&&this.pending+body.length<=4194304,'shard busy or closed')
+    check(!this.proc.stdin.destroyed,'shard offline')
+    return new Promise((resolve,reject)=>{
+      const id=this.next=(this.next+1)>>>0
+      this.calls.set(id,{id,lane,cost:body.length,resolve,reject,timer:setTimeout(()=>this.proc.kill(),15000)})
+      this[lane]++;this.pending+=body.length
+      const head=Buffer.alloc(8);head.writeUInt32LE(body.length+4);head.writeUInt32LE(id,4)
+      this.proc.stdin.write(Buffer.concat([head,body]))
+    })
+  }
+  async close(){
+    this.closing=true
+    if(this.calls.size)await new Promise(resolve=>{this.idle=resolve})
+    this.proc.stdin.end();await this.closed
+  }
 }
 function header(room,count){
   const b=Buffer.alloc(3);b[0]=room.length;b.writeUInt16LE(count,1)
@@ -173,7 +193,7 @@ export class Rooms {
       const h=Buffer.alloc(5);h[0]=k.length;h.writeUInt32LE(value.length,1)
       parts.push(h,k,value)
     }
-    const b=await this.shards[this.route(room)].call(Buffer.concat(parts))
+    const b=await this.shards[this.route(room)].call('writes',Buffer.concat(parts))
     check(b.length===entries.length*9)
     return entries.map((_,i)=>({seq:b.readBigUInt64LE(i*9),replayed:!!b[i*9+8]}))
   }
@@ -191,13 +211,13 @@ export class Rooms {
       const h=Buffer.alloc(5);h[0]=k.length;h.writeUInt32LE(data.length,1)
       parts.push(Buffer.of(r.length),r,h,k,data)
     }
-    const b=await this.shards[route].call(Buffer.concat(parts))
+    const b=await this.shards[route].call('writes',Buffer.concat(parts))
     check(b.length===entries.length*9)
     return entries.map((_,i)=>({seq:b.readBigUInt64LE(i*9),replayed:!!b[i*9+8]}))
   }
-  async pull(room,after=0n){
-    const offset=Buffer.alloc(8);offset.writeBigUInt64LE(after)
-    return decode(await this.shards[this.route(room)].call(Buffer.concat([...header(bytes(room),0),offset])),after)
+  async pull(room,after=0n,budget=65549){
+    const offset=Buffer.alloc(12);offset.writeBigUInt64LE(after);offset.writeUInt32LE(budget,8)
+    return decode(await this.shards[this.route(room)].call('reads',Buffer.concat([...header(bytes(room),0),offset])),after)
   }
   async close(){
     this.stopping=true
