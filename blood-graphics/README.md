@@ -118,6 +118,8 @@ The kernels were built with Blood 0.0.26. Run `blood check .` and `blood lint .`
 - "Highest" under Picture quality fixes the full resolution and all light effects. It draws more pixels than the screen has, up to 3840 × 2160 on computers and 6 million on touch devices, and it can be slow.
 - With reduced motion set, scenes start paused in a settled state.
 
+A picture smaller than the screen gets its colours, glow and smooth edges at its own size and is enlarged last. Shadow maps are drawn before the scene, so that graphics cards that work in tiles never store and reload an unfinished picture. Clouds without fine detail, such as those of Orbitals, are drawn at half size.
+
 ## Sound and vibration
 
 Blood fills each sound in the worker and `src/feedback.ts` plays it. Browsers allow sound only after the first tap. Vibration uses [web-haptics](https://github.com/lochie/web-haptics), which needs the [Vibration API](https://developer.mozilla.org/en-US/docs/Web/API/Vibration_API) for patterns. A switch in the controls turns both off.

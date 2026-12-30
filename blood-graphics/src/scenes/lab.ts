@@ -561,11 +561,12 @@ export class Lab implements Scene {
       return
     }
     const [skin, chip, tool] = this.shadows
-    frame.backdrop(0.55, true)
     light.shine(tall ? 32 : 20, level, 0.14, (view, projection) => {
       const matrix = multiply(projection, view)
       parts(skin, chip, tool, false, (program) => program.use({ ...state, uPlain: 1, uMatrix: matrix }))
     })
+    frame.backdrop(0.55, true)
+    this.device.gl.enable(this.device.gl.DEPTH_TEST)
     const show = (look: Look) => parts(this.skin, this.chip, this.tool, !!state.uGlass, (program) => light.bind(program.use({ ...state, ...look.world, uMatrix: look.matrix, uEye: look.eye })))
     light.floor(show, tall ? [17, 17] : rig.test === BEND ? [28, 13.5] : rig.test === IMPACT ? [26, 13.5] : [18.5, 18.5])
     this.device.bare()

@@ -25,7 +25,7 @@ uniform sampler2D uImage;
 uniform vec4 uFrame;
 void main() {
   vec2 p = (vUv - 0.5) * uFrame.xy + uFrame.zw;
-  vec3 c = sharp(uImage, p).rgb;
+  vec3 c = crisp(uImage, p).rgb;
   vec2 e = vec2(1.0 / 768.0, 0.0);
   float dx = dot(texture(uImage, p + e.xy).rgb - texture(uImage, p - e.xy).rgb, vec3(0.5));
   float dy = dot(texture(uImage, p + e.yx).rgb - texture(uImage, p - e.yx).rgb, vec3(0.5));

@@ -81,7 +81,18 @@ void main() {
   color = vec4(c + (grain - 0.5) / 255.0, 1.0);
 }`
 
+const COPY = `${HEAD}
+in vec2 vUv;
+out vec4 color;
+uniform sampler2D uImage;
+void main() { color = vec4(texture(uImage, vUv).rgb, 1.0); }`
+
+/** Below this share of the pixels of the screen, a picture is finished at its own size and enlarged last. */
+const SMALL = 0.8
+
 export class Post {
+  private copy: Program
+  private small: Target | null = null
   private down: Program
   private up: Program
   private finish: Program
@@ -91,15 +102,18 @@ export class Post {
     this.down = device.program(SCREEN, DOWN)
     this.up = device.program(SCREEN, UP)
     this.finish = device.program(SCREEN, FINISH)
+    this.copy = device.program(SCREEN, COPY)
   }
 
   get programs() {
-    return [this.down, this.up, this.finish]
+    return [this.down, this.up, this.finish, this.copy]
   }
 
   resize(width: number, height: number) {
     for (const level of this.levels) level.dispose()
     this.levels = []
+    this.small?.dispose()
+    this.small = null
     for (let i = 1; i <= LEVELS; i++) {
       const w = Math.max(2, width >> i)
       const h = Math.max(2, height >> i)
@@ -116,6 +130,7 @@ export class Post {
     if (strength > 0.05) levels.forEach((level, i) => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, level.frame)
       gl.viewport(0, 0, level.width, level.height)
+      gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0])
       this.down.use({ uStep: [1 / source.width, 1 / source.height], uFirst: i === 0 }).texture("uImage", 0, source.texture)
       device.fill()
       source = level
@@ -131,10 +146,17 @@ export class Post {
       device.fill()
     }
     gl.disable(gl.BLEND)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-    gl.viewport(0, 0, width, height)
+    const small = image.width * image.height < width * height * SMALL ? (this.small ??= device.target(image.width, image.height, false, undefined, true)) : null
+    gl.bindFramebuffer(gl.FRAMEBUFFER, small?.frame ?? null)
+    gl.viewport(0, 0, small?.width ?? width, small?.height ?? height)
+    if (small) gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0])
     this.finish.use({ uFade: fade, uTime: time % 10, uStrength: strength > 0.05 ? strength : 0 })
     this.finish.texture("uImage", 0, image.texture).texture("uBloom", 1, levels[0].texture)
+    device.fill()
+    if (!small) return
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.viewport(0, 0, width, height)
+    this.copy.use().texture("uImage", 0, small.texture)
     device.fill()
   }
 }

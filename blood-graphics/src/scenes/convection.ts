@@ -28,7 +28,7 @@ uniform sampler2D uImage;
 uniform vec4 uFrame;
 void main() {
   vec2 p = (vUv - 0.5) * uFrame.xy + uFrame.zw;
-  float t = sharp(uImage, p).r;
+  float t = crisp(uImage, p).r;
   vec2 e = vec2(2.0 / 768.0, 0.0);
   vec2 slope = vec2(texture(uImage, p + e.xy).r - texture(uImage, p - e.xy).r, texture(uImage, p + e.yx).r - texture(uImage, p - e.yx).r);
   vec3 n = normalize(vec3(-slope, 0.16));

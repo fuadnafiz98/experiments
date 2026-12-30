@@ -45,7 +45,7 @@ uniform sampler2D uImage, uNoise;
 uniform vec4 uFrame;
 void main() {
   vec2 p = (vUv - 0.5) * uFrame.xy + uFrame.zw;
-  vec3 c = sharp(uImage, p).rgb;
+  vec3 c = crisp(uImage, p).rgb;
   float fibre = texture(uNoise, p * vec2(23.0, 7.0)).r + texture(uNoise, p.yx * vec2(31.0, 9.0)).g - 1.0;
   float cloud = texture(uNoise, p * 2.1).b - 0.5;
   color = vec4(c * (1.0 + fibre * 0.13 + cloud * 0.14) * 0.92, 1.0);

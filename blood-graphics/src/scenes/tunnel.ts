@@ -59,7 +59,7 @@ uniform float uTurn, uView, uWind;
 void main() {
   vec2 q = vUv - 0.5;
   vec2 p = (uTurn > 0.5 ? vec2(q.y, -q.x) * uFrame.yx : q * uFrame.xy) + uFrame.zw;
-  vec3 ink = sharp(uImage, p).rgb;
+  vec3 ink = crisp(uImage, p).rgb;
   vec2 e = vec2(1.0 / ${CELLS}.0, 0.0);
   vec3 c = vec3(0.004, 0.005, 0.008) + ink * 1.25;
   if (uView > 0.5) {

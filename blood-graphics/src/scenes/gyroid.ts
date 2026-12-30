@@ -25,6 +25,7 @@ float wall(vec3 p) {
   return uWall * mix(1.0, 0.18 + 1.75 * grade, uGrade);
 }
 vec3 moved(vec3 p) {
+  if (uHit.w > 8.5) return p;
   vec3 out1 = p - uHit.xyz;
   float r = length(out1) + 0.001;
   float x = r - uHit.w * 1.3;

@@ -1,6 +1,7 @@
 import type { Device, Program } from "../engine/gl"
 import { HEAD, PALETTE, SCREEN } from "../engine/glsl"
 import type { Block, Kernel } from "../engine/kernel"
+import { Layer } from "./layer"
 import type { Frame, Scene } from "./scene"
 
 const SIZE = 64
@@ -49,9 +50,8 @@ void main() {
     t += size;
     if (uCut > 0.5 && p.x > 0.0 && p.z > 0.0) continue;
     vec3 q = p * 0.5 + 0.5;
-    vec2 one = texture(uFrom, q).rg * uPeak.x;
-    vec2 two = texture(uTo, q).rg * uPeak.y;
-    vec2 wave = turn(one, uPhase.x) * cos(uBlend * 1.5707963) + turn(two, uPhase.y) * sin(uBlend * 1.5707963);
+    vec2 wave = turn(texture(uFrom, q).rg * uPeak.x, uPhase.x);
+    if (uBlend > 0.0) wave = wave * cos(uBlend * 1.5707963) + turn(texture(uTo, q).rg * uPeak.y, uPhase.y) * sin(uBlend * 1.5707963);
     float power = dot(wave, wave);
     float cloud = power / (power + 0.05) * (0.22 + power * 2.6);
     float phase = atan(wave.y, wave.x) / 6.2831853;
@@ -71,6 +71,7 @@ export class Orbitals implements Scene {
   bloom = 0.3
   programs: Program[]
   private volume: Program
+  private layer: Layer
   private block!: Block
   private from!: Cloud
   private to!: Cloud
@@ -80,7 +81,12 @@ export class Orbitals implements Scene {
 
   constructor(private device: Device, private kernel: Kernel) {
     this.volume = device.program(SCREEN, FRAGMENT)
-    this.programs = [this.volume]
+    this.layer = new Layer(device)
+    this.programs = [this.volume, this.layer.program]
+  }
+
+  release() {
+    this.layer.release()
   }
 
   enter() {
@@ -151,20 +157,19 @@ export class Orbitals implements Scene {
   }
 
   draw(frame: Frame) {
-    const { gl } = this.device
     const { camera, settings } = frame
-    frame.backdrop(1)
-    gl.enable(gl.BLEND)
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     const eased = this.blend * this.blend * (3 - 2 * this.blend)
-    this.volume.use({
-      uRight: camera.right, uUp: camera.up, uBack: camera.back, uEye: camera.eye, uShift: camera.shift,
-      uLens: [camera.tangent * camera.aspect, camera.tangent], uTint: frame.tint, uTime: frame.time % 100,
-      uPhase: [this.phases[0], this.phases[1], 0], uPeak: [1 / (this.from.peak || 1), 1 / (this.to.peak || 1)],
-      uBlend: eased, uDensity: settings.density / 50, uCut: settings.cut,
+    this.layer.paint(frame, () => {
+      this.volume.use({
+        uRight: camera.right, uUp: camera.up, uBack: camera.back, uEye: camera.eye, uShift: camera.shift,
+        uLens: [camera.tangent * camera.aspect, camera.tangent], uTint: frame.tint, uTime: frame.time % 100,
+        uPhase: [this.phases[0], this.phases[1], 0], uPeak: [1 / (this.from.peak || 1), 1 / (this.to.peak || 1)],
+        uBlend: eased, uDensity: settings.density / 50, uCut: settings.cut,
+      })
+      this.volume.volume("uFrom", 0, this.from.texture).volume("uTo", 1, this.to.texture)
+      this.device.fill()
     })
-    this.volume.volume("uFrom", 0, this.from.texture).volume("uTo", 1, this.to.texture)
-    this.device.fill()
-    gl.disable(gl.BLEND)
+    frame.backdrop(1)
+    this.layer.lay()
   }
 }

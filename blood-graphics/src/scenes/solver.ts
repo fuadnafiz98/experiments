@@ -465,13 +465,14 @@ export class Solver implements Scene {
         put(program, "plate foot", plateFoot, [0, -apart, 0])
       }
     }
-    frame.backdrop(0.55, true)
     const level = beam ? -30 : -HIGH - 14 - solid.travel * grow
     light.shine(beam ? 62 : 66, level, 0.14, (view, projection) => {
       const uMatrix = multiply(projection, view)
       part(this.shadows[0].use({ ...state, uMatrix }))
       tools(this.shadows[1].use({ ...state, uMatrix }))
     })
+    frame.backdrop(0.55, true)
+    gl.enable(gl.DEPTH_TEST)
     const show = (look: Look) => {
       const values = { ...state, ...look.world, uMatrix: look.matrix, uEye: look.eye }
       tools(light.bind(this.tool.use(values)))

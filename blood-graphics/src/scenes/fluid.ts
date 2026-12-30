@@ -20,24 +20,42 @@ vec2 flow(vec2 at) {
     mix(texture(uFlow, high).rg, texture(uFlow, vec2(low.x, high.y)).rg, s.x),
     mix(texture(uFlow, vec2(high.x, low.y)).rg, texture(uFlow, low).rg, s.x), s.y) / ${CELLS}.0;
 }
-vec2 origin(vec2 p) { return p - uStep * flow(p - 0.5 * uStep * flow(p)); }`
+/** Where the paint of a place was one step ago. The flow half a step back is read plainly, the flow at that place smoothly. */
+vec2 origin(vec2 p) { return p - uStep * flow(p - 0.5 * uStep * textureLod(uFlow, p, 0.0).rg / ${CELLS}.0); }`
 
-/** A sharp, smooth reading of a picture between its pixels. */
+/**
+ * Readings of a picture between its pixels that keep it sharp. `sharp` is for carrying paint: it never leaves the range
+ * of the four pixels around the place, and where those are equal it needs no more than them. `crisp` is for showing.
+ */
 export const SHARP = `
 vec4 sharp(sampler2D image, vec2 at) {
+  vec2 size = vec2(textureSize(image, 0));
+  vec2 p = at * size, m = floor(p - 0.5) + 0.5, f = p - m;
+  ivec2 i = ivec2(m), most = ivec2(size) - 1;
+  vec4 q = texelFetch(image, clamp(i, ivec2(0), most), 0), r = texelFetch(image, clamp(i + ivec2(1, 0), ivec2(0), most), 0);
+  vec4 s = texelFetch(image, clamp(i + ivec2(0, 1), ivec2(0), most), 0), t = texelFetch(image, clamp(i + 1, ivec2(0), most), 0);
+  vec4 low = min(min(q, r), min(s, t)), high = max(max(q, r), max(s, t));
+  if (low == high) return q;
+  vec2 a = f * (-0.5 + f * (1.0 - 0.5 * f)), b = 1.0 + f * f * (-2.5 + 1.5 * f);
+  vec2 c = f * (0.5 + f * (2.0 - 1.5 * f)), d = f * f * (-0.5 + 0.5 * f), e = b + c;
+  vec2 one = (m - 1.0) / size, two = (m + c / e) / size, three = (m + 2.0) / size;
+  vec4 sum = (q * b.x + r * c.x) * b.y + (s * b.x + t * c.x) * c.y;
+  sum += textureLod(image, vec2(two.x, one.y), 0.0) * e.x * a.y + textureLod(image, vec2(two.x, three.y), 0.0) * e.x * d.y;
+  sum += textureLod(image, vec2(one.x, two.y), 0.0) * a.x * e.y + textureLod(image, vec2(three.x, two.y), 0.0) * d.x * e.y;
+  sum /= e.x * e.y + e.x * (a.y + d.y) + e.y * (a.x + d.x);
+  return clamp(sum, low, high);
+}
+vec4 crisp(sampler2D image, vec2 at) {
   vec2 size = vec2(textureSize(image, 0));
   vec2 p = at * size, m = floor(p - 0.5) + 0.5, f = p - m;
   vec2 a = f * (-0.5 + f * (1.0 - 0.5 * f)), b = 1.0 + f * f * (-2.5 + 1.5 * f);
   vec2 c = f * (0.5 + f * (2.0 - 1.5 * f)), d = f * f * (-0.5 + 0.5 * f), e = b + c;
   vec2 one = (m - 1.0) / size, two = (m + c / e) / size, three = (m + 2.0) / size;
-  vec4 sum = texture(image, two) * e.x * e.y;
+  vec4 middle = texture(image, two);
+  vec4 sum = middle * e.x * e.y;
   sum += texture(image, vec2(two.x, one.y)) * e.x * a.y + texture(image, vec2(two.x, three.y)) * e.x * d.y;
   sum += texture(image, vec2(one.x, two.y)) * a.x * e.y + texture(image, vec2(three.x, two.y)) * d.x * e.y;
-  sum /= e.x * e.y + e.x * (a.y + d.y) + e.y * (a.x + d.x);
-  ivec2 i = ivec2(m), most = ivec2(size) - 1;
-  vec4 q = texelFetch(image, clamp(i, ivec2(0), most), 0), r = texelFetch(image, clamp(i + ivec2(1, 0), ivec2(0), most), 0);
-  vec4 s = texelFetch(image, clamp(i + ivec2(0, 1), ivec2(0), most), 0), t = texelFetch(image, clamp(i + 1, ivec2(0), most), 0);
-  return clamp(sum, min(min(q, r), min(s, t)), max(max(q, r), max(s, t)));
+  return clamp(sum / (e.x * e.y + e.x * (a.y + d.y) + e.y * (a.x + d.x)), min(middle * 0.5, middle * 1.5), max(middle * 0.5, middle * 1.5) + 0.02);
 }`
 
 /** The distance to a stroke of the pointer. */
@@ -172,6 +190,7 @@ export class Fluid {
     gl.disable(gl.DEPTH_TEST)
     gl.bindFramebuffer(gl.FRAMEBUFFER, next.frame)
     gl.viewport(0, 0, next.width, next.height)
+    gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0])
     program.use(values).texture("uImage", 0, old.texture).texture("uFlow", 1, this.flow)
     Object.entries(textures).forEach(([name, texture], i) => program.texture(name, 2 + i, texture))
     this.device.fill()

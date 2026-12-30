@@ -71,10 +71,11 @@ void main() {
   vec3 r = reflect(-v, n);
   vec3 sun = normalize(vec3(-0.6, 0.42, -0.5));
   float lit = 1.0;
-  for (int i = 1; i <= 9; i++) {
+  if (uMode < 0.5) for (int i = 1; i <= 9; i++) {
     float reach = 0.012 * float(i);
     vec2 at = vPlace + sun.xz * reach / vec2(2.0 * ${SPAN}, 2.0 * ${SPAN} * ${HEIGHT}.0 / ${WIDTH}.0);
     lit = min(lit, 1.0 - clamp((relief(textureLod(uField, at, 0.0)) - vWorld.y - sun.y * reach) * 90.0 / float(i), 0.0, 1.0));
+    if (lit <= 0.0) break;
   }
   float facing = max(dot(n, v), 0.0);
   float fresnel = 0.35 + 0.65 * pow(1.0 - facing, 4.0);

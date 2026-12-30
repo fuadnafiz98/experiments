@@ -31,7 +31,7 @@ uniform sampler2D uImage;
 uniform vec4 uFrame;
 void main() {
   vec2 p = (vUv - 0.5) * uFrame.xy + uFrame.zw;
-  vec4 c = sharp(uImage, p);
+  vec4 c = crisp(uImage, p);
   vec2 lamp = vec2(uFrame.z - uFrame.x * 0.55, uFrame.w + uFrame.y * 0.7);
   vec2 way = normalize(lamp - p);
   float before = 0.0, step = 0.005, gone = 0.0;

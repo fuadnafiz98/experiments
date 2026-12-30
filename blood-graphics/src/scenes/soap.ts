@@ -44,7 +44,7 @@ uniform vec4 uFrame;
 uniform float uNatural;
 void main() {
   vec2 p = (vUv - 0.5) * uFrame.xy + uFrame.zw;
-  float h = sharp(uImage, p).r;
+  float h = crisp(uImage, p).r;
   vec2 e = vec2(1.5 / 768.0, 0.0);
   vec2 slope = vec2(texture(uImage, p + e.xy).r - texture(uImage, p - e.xy).r, texture(uImage, p + e.yx).r - texture(uImage, p - e.yx).r);
   vec3 film = texture(uFilm, vec2(h / ${MOST / 1000}.0, 0.5)).rgb;

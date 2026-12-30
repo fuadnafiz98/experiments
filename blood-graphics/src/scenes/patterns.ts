@@ -49,7 +49,7 @@ uniform vec4 uFrame;
 uniform float uTime;
 void main() {
   vec2 p = (vUv - 0.5) * uFrame.xy + uFrame.zw;
-  vec4 c = sharp(uImage, p);
+  vec4 c = crisp(uImage, p);
   vec2 e = vec2(1.0 / float(textureSize(uImage, 0).x), 0.0);
   vec2 slope = vec2(texture(uImage, p + e.xy).g - texture(uImage, p - e.xy).g, texture(uImage, p + e.yx).g - texture(uImage, p - e.yx).g);
   vec3 n = normalize(vec3(-slope, 0.13));

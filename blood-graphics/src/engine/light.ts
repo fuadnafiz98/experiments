@@ -40,10 +40,11 @@ float shaded(vec3 p, vec3 n) {
     }
     if (met < 0.5) return 1.0;
     wide = clamp(gap / met * 0.5, 0.0012, 0.022);
+    if (met > 5.5 && wide < 0.011) return 0.0;
   }
-  float taps = soft ? floor(mix(6.0, 20.0, uQuality * uQuality)) : 4.0;
+  float taps = soft ? floor(mix(6.0, 14.0, uQuality * uQuality)) : 4.0;
   vec2 way = vec2(cos(turn), sin(turn));
-  for (int i = 0; i < 20; i++) {
+  for (int i = 0; i < 14; i++) {
     if (float(i) >= taps) break;
     float r = sqrt((float(i) + 0.5) / taps) * wide;
     sum += texture(uShadow, vec3(q.xy + way * r, q.z - 0.0015));
@@ -216,6 +217,7 @@ vec3 spot(vec2 uv) {
   uv = (floor(uv / uStep) + 0.5) * uStep;
   return place(uv, away(uv));
 }
+/** Red is the light of the rays, green how open the place is to the room, and blue its distance for the pass that joins them. */
 void main() {
   vec2 here = (floor(vUv / uStep + 0.25) + 0.5) * uStep;
   vec3 p = spot(here);
@@ -232,50 +234,61 @@ void main() {
     float across = min(wide / z * uTall, 0.16);
     float sum = 0.0;
     float taps = floor(mix(5.0, 18.0, uQuality * uQuality));
+    float angle = turn * 6.2831853;
+    vec2 way = vec2(cos(angle), sin(angle));
     for (int i = 0; i < 18; i++) {
       if (float(i) >= taps) break;
       float s = (float(i) + turn) / taps;
-      float a = (float(i) * 2.39996323 + turn * 6.2831853);
-      vec2 at = here + vec2(cos(a) * uLens.y / uLens.x, sin(a)) * s * across;
+      vec2 at = here + vec2(way.x * uLens.y / uLens.x, way.y) * s * across;
+      way = GOLDEN * way;
       vec3 to = spot(at) - p;
       float near = dot(to, to);
       sum += max(dot(to, n) - 0.02 * wide, 0.0) / (near + 0.02 * wide * wide) * smoothstep(wide * wide * 2.0, 0.0, near);
     }
     open = clamp(1.0 - sum / taps * wide * 1.8, 0.12, 1.0);
   }
-  vec3 heading = place(vUv, 1.0);
-  float start = uFar - uReach * 1.3;
-  float stop = min(z, uFar + uReach * 1.6);
   float glow = 0.0;
-  float marks = floor(mix(5.0, 12.0, uQuality));
-  for (int i = 0; i < 12; i++) {
-    if (float(i) >= marks) break;
-    float t = mix(start, stop, (float(i) + turn) / marks);
-    vec3 q = (uShadowMatrix * vec4(heading * max(t, 0.0), 1.0)).xyz;
-    float beam = smoothstep(0.46, 0.08, length(q.xy - 0.5)) * step(0.0, q.z) * step(q.z, 1.0);
-    if (beam > 0.0) glow += beam * texture(uShadow, vec3(q.xy, q.z - 0.0015));
+  if (uRays > 0.0) {
+    vec3 heading = place(vUv, 1.0);
+    float start = uFar - uReach * 1.3;
+    float stop = min(z, uFar + uReach * 1.6);
+    float marks = floor(mix(5.0, 12.0, uQuality));
+    for (int i = 0; i < 12; i++) {
+      if (float(i) >= marks) break;
+      float t = mix(start, stop, (float(i) + turn) / marks);
+      vec3 q = (uShadowMatrix * vec4(heading * max(t, 0.0), 1.0)).xyz;
+      float beam = smoothstep(0.46, 0.08, length(q.xy - 0.5)) * step(0.0, q.z) * step(q.z, 1.0);
+      if (beam > 0.0) glow += beam * texture(uShadow, vec3(q.xy, q.z - 0.0015));
+    }
+    glow *= max(stop - start, 0.0) / (uReach * 2.9) / marks * uRays;
   }
-  glow *= max(stop - start, 0.0) / (uReach * 2.9) / marks;
-  color = vec4((uRoom > 0.5 ? vec3(1.0, 0.68, 0.4) : KEY * 0.7 + tint(0.62) * 0.3) * glow * uRays, open);
+  color = vec4(glow, open, z, 1.0);
 }`
 
-const JOIN = `${HEAD}
+const JOIN = `${HEAD}${PALETTE}
 in vec2 vUv;
 out vec4 color;
 uniform sampler2D uAir, uDepth;
-uniform vec2 uStep, uPlanes;
-float away(vec2 uv) { return uPlanes.y / (textureLod(uDepth, uv, 0.0).r * 2.0 - 1.0 + uPlanes.x); }
+uniform vec2 uPlanes;
+uniform float uRoom;
+const vec3 KEY = vec3(1.0, 0.94, 0.86);
+/** Each pixel of the small picture carries its own distance, so only those on the same surface as this pixel count. */
 void main() {
-  float z = away(vUv);
-  vec4 sum = textureLod(uAir, vUv, 0.0) * 0.05;
-  float total = 0.05;
-  for (int i = 0; i < 9; i++) {
-    vec2 at = vUv + (vec2(float(i % 3), float(i / 3)) - 1.0) * uStep;
-    float w = exp(-abs(away(at) - z) / z * 60.0);
-    sum += textureLod(uAir, at, 0.0) * w;
+  float z = uPlanes.y / (textureLod(uDepth, vUv, 0.0).r * 2.0 - 1.0 + uPlanes.x);
+  ivec2 most = textureSize(uAir, 0) - 1;
+  vec2 place = vUv * vec2(most + 1) - 0.5, f = fract(place);
+  ivec2 first = ivec2(floor(place)) - 1;
+  vec4 across = vec4(1.0 - f.x, 1.0, 1.0, f.x), down = vec4(1.0 - f.y, 1.0, 1.0, f.y);
+  vec2 sum = vec2(0.0);
+  float total = 0.0;
+  for (int i = 0; i < 16; i++) {
+    vec3 air = texelFetch(uAir, clamp(first + ivec2(i & 3, i >> 2), ivec2(0), most), 0).rgb;
+    float w = (exp(-abs(air.b - z) / z * 60.0) + 0.0001) * across[i & 3] * down[i >> 2];
+    sum += air.rg * w;
     total += w;
   }
-  color = sum / total;
+  sum /= total;
+  color = vec4((uRoom > 0.5 ? vec3(1.0, 0.68, 0.4) : KEY * 0.7 + tint(0.62) * 0.3) * sum.r, sum.g);
 }`
 
 const shift = new Float32Array([0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 0.5, 0.5, 0.5, 1])
@@ -353,7 +366,7 @@ export class Light {
   }
 
   /**
-   * Draws the shadow map. The light keeps its place beside the camera, as if the object turned on a stand.
+   * Draws the shadow map. This comes before anything else in a frame, because the scene starts empty after it. The light keeps its place beside the camera, as if the object turned on a stand.
    * `cast` draws every object that blocks light, with the view, the projection and the pixels per unit of the light.
    */
   shine(reach: number, level: number, rays: number, cast: (view: Float32Array, projection: Float32Array, pixels: number) => void) {
@@ -373,6 +386,8 @@ export class Light {
     const view = new Float32Array([side[0], up[0], x, 0, 0, up[1], y, 0, side[2], up[2], z, 0, 0, 0, 0, 1])
     const projection = new Float32Array([1 / reach, 0, 0, 0, 0, 1 / reach, 0, 0, 0, 0, -0.4 / reach, 0, 0, 0, 0, 1])
     this.matrix = multiply(shift, multiply(projection, view))
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.output.frame)
+    gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT])
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.frame)
     gl.viewport(0, 0, this.size, this.size)
     gl.enable(gl.DEPTH_TEST)
@@ -382,6 +397,8 @@ export class Light {
     cast(view, projection, this.size / 2 / reach)
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.output.frame)
     gl.viewport(0, 0, this.output.width, this.output.height)
+    gl.clearColor(0, 0, 0, 0)
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
   }
 
   /** The camera, or its mirror image under the floor, with the light in both view space and world space. The faint image
@@ -432,8 +449,9 @@ export class Light {
     gl.disable(gl.BLEND)
     gl.bindFramebuffer(gl.FRAMEBUFFER, half.frame)
     gl.viewport(0, 0, half.width, half.height)
+    gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0])
     this.bind(this.air.use({
-      ...this.look().space, uTint: this.tint, uPlanes: planes, uLens: [camera.tangent * camera.aspect, camera.tangent], uShift: camera.shift,
+      ...this.look().space, uPlanes: planes, uLens: [camera.tangent * camera.aspect, camera.tangent], uShift: camera.shift,
       uStep: [1 / output.width, 1 / output.height], uFar: camera.distance, uRays: this.rays * (this.room > 0 ? 1.4 : 1), uTall: 0.5 / camera.tangent,
     })).texture("uDepth", 0, depth)
     device.fill()
@@ -441,7 +459,7 @@ export class Light {
     gl.viewport(0, 0, output.width, output.height)
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.SRC_ALPHA)
-    this.join.use({ uStep: [1 / half.width, 1 / half.height], uPlanes: planes }).texture("uAir", 0, half.texture).texture("uDepth", 1, depth)
+    this.join.use({ uPlanes: planes, uTint: this.tint, uRoom: this.room }).texture("uAir", 0, half.texture).texture("uDepth", 1, depth)
     device.fill()
     gl.disable(gl.BLEND)
   }

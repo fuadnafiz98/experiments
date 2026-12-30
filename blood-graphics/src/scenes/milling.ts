@@ -411,13 +411,14 @@ export class Milling implements Scene {
     }
     const flying = new Float32Array(this.chips.flatMap(({ p, turn, size, age, curl }) => [...p, size * Math.min(1, (2.6 - age) * 2), ...turn, curl]))
     if (this.chips.length) this.strips.write(flying)
-    frame.backdrop(0.55, true)
     gl.enable(gl.DEPTH_TEST)
     light.shine(58, FLOOR, 0.1, (view, projection) => {
       const uMatrix = multiply(projection, view)
       body(this.bodyShadow.use({ ...state, uMatrix }))
       machine(this.toolShadow.use({ ...state, uMatrix }))
     })
+    frame.backdrop(0.55, true)
+    gl.enable(gl.DEPTH_TEST)
     const show = (look: Look) => {
       const values = { ...state, ...look.world, uMatrix: look.matrix, uEye: look.eye }
       body(light.bind(this.body.use(values)).texture("uNoise", 0, frame.noise), look.eye[1] > FLOOR ? near : undefined)

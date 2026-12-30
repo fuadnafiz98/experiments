@@ -11,6 +11,16 @@ void main() {
   gl_Position = vec4(vUv * 2.0 - 1.0, 0.0, 1.0);
 }`
 
+/** Reads a small picture as a smooth surface, with four readings, so that its pixels do not show when it is enlarged. */
+export const SOFT = `
+vec4 soft(sampler2D image, vec2 uv) {
+  vec2 size = vec2(textureSize(image, 0));
+  vec2 p = uv * size - 0.5, i = floor(p), f = p - i, g = 1.0 - f;
+  vec2 a = g * g * g / 6.0, d = f * f * f / 6.0, b = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0, s = a + b, t = 1.0 - s;
+  vec2 low = (i - 0.5 + b / s) / size, high = (i + 1.5 + d / t) / size;
+  return mix(mix(texture(image, high), texture(image, vec2(low.x, high.y)), s.x), mix(texture(image, vec2(high.x, low.y)), texture(image, low), s.x), s.y);
+}`
+
 export const PALETTE = `
 uniform mat4 uTint;
 vec3 tint(float t) {

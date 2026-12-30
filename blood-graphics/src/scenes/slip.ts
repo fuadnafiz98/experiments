@@ -251,7 +251,6 @@ export class Slip implements Scene {
     const { device } = this
     const { gl } = device
     const { camera, settings, light, tint } = frame
-    frame.backdrop(0.55, true)
     const loose = 1 - Math.min(1, age(settings.mg, settings.si, settings.celsius, settings.hours).needles) * 0.8
     const state = { uTint: tint, uTime: frame.time, uMg: settings.mg * 0.011 * loose, uSi: settings.si * 0.0096 * loose, uRough: 0.4, uNeedles: this.uniform }
     const balls = (programs: Program[], shared: Parameters<Program["use"]>[0], bind: (program: Program) => Program) => {
@@ -262,6 +261,8 @@ export class Slip implements Scene {
     }
     light.shine(7.6, -1.35, 0.07, (view, projection, pixels) =>
       balls(this.shadows, { uView: view, uProjection: projection, uPixels: pixels, uFlat: 1 }, (program) => program))
+    frame.backdrop(0.55, true)
+    gl.enable(gl.DEPTH_TEST)
     const show = (look: Look) =>
       balls([this.atoms, this.needle], { ...look.space, uView: look.view, uProjection: camera.projection, uPixels: (0.5 * frame.height) / camera.tangent, uFlat: 0 }, (program) => light.bind(program))
     light.floor(show)

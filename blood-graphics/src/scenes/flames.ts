@@ -52,7 +52,7 @@ uniform sampler2D uImage;
 uniform float uNatural;
 void main() {
   vec2 p = (vUv - 0.5) * uFrame.xy + uFrame.zw;
-  vec4 fire = sharp(uImage, p);
+  vec4 fire = crisp(uImage, p);
   float hot = fire.a;
   int i = nearest(p.x);
   float wide = min(gap() * 0.25, 0.026);

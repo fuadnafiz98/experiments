@@ -76,7 +76,7 @@ void main() {
     vec2 slope = vec2(texture(uImage, p + e.xy).r - texture(uImage, p - e.xy).r, texture(uImage, p + e.yx).r - texture(uImage, p - e.yx).r);
     float light = max(dot(normalize(n - vec3(slope * 0.35, 0.0)), sun), 0.0);
     light = light * 1.45 * mix(0.55, 1.0, pow(max(n.z, 0.0), 0.5));
-    vec3 body = clouds(sharp(uImage, p).rg) * light;
+    vec3 body = clouds(crisp(uImage, p).rg) * light;
     body += air * pow(1.0 - n.z, 3.0) * 0.45 * max(dot(n, sun) + 0.15, 0.0);
     c = mix(c, body, disk);
   }

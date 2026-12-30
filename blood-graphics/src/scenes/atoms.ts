@@ -383,7 +383,7 @@ export class Atoms implements Scene {
     const { device } = this
     const { gl } = device
     const { camera, settings } = frame
-    frame.backdrop(settings.look === 0 ? 0.55 : 1, settings.look === 0)
+    if (settings.look !== 0) frame.backdrop(1)
     const pixels = (0.5 * frame.height) / camera.tangent
     const shared = {
       uMatrix: camera.matrix, uView: camera.view, uProjection: camera.projection, uEye: camera.eye,
@@ -429,6 +429,8 @@ export class Atoms implements Scene {
       this.shadow.use({ ...state, uView: view, uProjection: projection, uPixels: size, uFlat: 1 }).texture("uState", 0, this.texture)
       gl.drawArrays(gl.POINTS, 0, this.count)
     })
+    frame.backdrop(0.55, true)
+    gl.enable(gl.DEPTH_TEST)
     const show = (look: Look) => {
       light.bind(this.balls.use({ ...state, ...look.space, uView: look.view, uProjection: camera.projection, uPixels: pixels, uFlat: 0 })).texture("uState", 0, this.texture)
       gl.drawArrays(gl.POINTS, 0, this.count)

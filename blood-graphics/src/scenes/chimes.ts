@@ -149,7 +149,6 @@ export class Chimes implements Scene {
     const { device } = this
     const { gl } = device
     const { settings, light, tint } = frame
-    frame.backdrop(0.55, true)
     gl.enable(gl.DEPTH_TEST)
     device.bare()
     const bars = new Float32Array(COUNT * 4)
@@ -172,6 +171,8 @@ export class Chimes implements Scene {
       this.shadow.use({ ...state, uMatrix: multiply(projection, view) })
       draw()
     })
+    frame.backdrop(0.55, true)
+    gl.enable(gl.DEPTH_TEST)
     const show = (look: Look) => {
       light.bind(this.bars.use({ ...state, ...look.world, uMatrix: look.matrix, uEye: look.eye })).texture("uNoise", 0, frame.noise)
       draw()

@@ -262,13 +262,14 @@ export class Rotor implements Scene {
       program.use({ uRigid: 1, uStill: 0 })
       for (const { disc, x, y } of this.weights) if (disc < discs.length) this.shop.put(program, "weight", weight, [X(discs[disc]), 0, 0], this.angle + Math.atan2(y, x))
     }
-    frame.backdrop(0.55, true)
     gl.enable(gl.DEPTH_TEST)
     light.shine(64, FLOOR, 0.1, (view, projection) => {
       const uMatrix = multiply(projection, view)
       turning(this.turningShadow.use({ ...state, uMatrix }))
       this.shop.put(this.toolShadow.use({ ...state, uMatrix }), "bed", bed, [0, 0, 0])
     })
+    frame.backdrop(0.55, true)
+    gl.enable(gl.DEPTH_TEST)
     const show = (look: Look) => {
       const values = { ...state, ...look.world, uMatrix: look.matrix, uEye: look.eye }
       const program = light.bind(this.turning.use(values))

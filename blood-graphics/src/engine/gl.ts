@@ -127,9 +127,10 @@ export class Device {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, format, type, data)
   }
 
-  target(width: number, height: number, alpha: boolean, depth?: WebGLTexture): Target {
+  /** A picture to draw on. `screen` gives it the range of a screen instead of that of light. */
+  target(width: number, height: number, alpha: boolean, depth?: WebGLTexture, screen = false): Target {
     const { gl } = this
-    const format = this.hdr ? (alpha ? gl.RGBA16F : gl.R11F_G11F_B10F) : gl.RGBA8
+    const format = this.hdr && !screen ? (alpha ? gl.RGBA16F : gl.R11F_G11F_B10F) : gl.RGBA8
     const texture = this.texture(width, height, format, gl.LINEAR)
     const attach = () => {
       const frame = gl.createFramebuffer()
