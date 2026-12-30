@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import zipfile
 from pathlib import Path
 
 import bpy
@@ -75,3 +76,21 @@ def image(path, data=False):
     if data:
         loaded.colorspace_settings.name = "Non-Color"
     return loaded
+
+
+def facade(name, size="2K"):
+    """Return the maps of a photographed building front from ambientCG, which are CC0."""
+    folder = CACHE / "facades" / name
+    if not folder.exists():
+        archive = _get(f"https://ambientcg.com/get?file={name}_{size}-JPG.zip", CACHE / "facades" / f"{name}.zip")
+        folder.mkdir()
+        with zipfile.ZipFile(archive) as bundle:
+            for item in bundle.namelist():
+                if item.endswith(".jpg") and "/" not in item:
+                    (folder / item).write_bytes(bundle.read(item))
+        archive.unlink()
+    found = {}
+    for key, word in (("color", "_Color"), ("rough", "_Roughness"), ("height", "_Displacement"), ("light", "_Emission"), ("metal", "_Metalness")):
+        for path in folder.glob(f"*{word}.jpg"):
+            found[key] = path
+    return found

@@ -14,7 +14,7 @@ import bpy
 import numpy as np
 from PIL import Image
 
-from . import lamps
+from . import compose, lamps
 from .stage import Stage
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -34,7 +34,10 @@ def reel():
 def load(name):
     """Build a scene file on a new stage."""
     stage = Stage()
-    importlib.import_module(f"mini.scenes.{name}").build(stage)
+    if name in compose.names():
+        compose.build(name, stage)
+    else:
+        importlib.import_module(f"mini.scenes.{name}").build(stage)
     return stage
 
 

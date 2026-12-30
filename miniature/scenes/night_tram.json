@@ -1,0 +1,652 @@
+{
+ "about": "Tram 808 runs towards the lens down a wet shopping street at night.",
+ "seed": 4,
+ "lens": {
+  "eye": [
+   10.4,
+   -3.9,
+   0.85
+  ],
+  "target": [
+   -1.2,
+   0.42,
+   2.05
+  ],
+  "focus": [
+   0.2,
+   -0.4,
+   1.6
+  ],
+  "field": 36.5,
+  "aperture": 0.016,
+  "plain": true
+ },
+ "sky": {
+  "top": "#070910",
+  "horizon": "#2b2530",
+  "strength": 0.35
+ },
+ "finish": {
+  "exposure": 0.35,
+  "warmth": 0.0,
+  "contrast": 1.14,
+  "saturation": 1.08,
+  "bloom": 0.11,
+  "bloom_level": 1.0,
+  "clarity": 0.18,
+  "vignette": 0.24,
+  "sharpen": 0.3,
+  "grain": 0.005
+ },
+ "materials": {
+  "road": {
+   "wet_road": "asphalt_02",
+   "size": 3.0,
+   "puddles": 0.75,
+   "patch": 2.2
+  },
+  "pavement": {
+   "wet_road": "concrete_floor_worn_001",
+   "size": 3.0,
+   "puddles": 0.35,
+   "tint": "#77736c",
+   "patch": 2.0
+  },
+  "line paint": {
+   "wet_road": "asphalt_02",
+   "size": 2.0,
+   "puddles": 0.3,
+   "tint": "#ffffff"
+  },
+  "kerb": {
+   "photo": "concrete_floor_02",
+   "size": 2,
+   "tint": "#8a867e",
+   "tint_amount": 0.7,
+   "brightness": 1.0,
+   "wet": 0.5
+  }
+ },
+ "lines": {
+  "track": {
+   "smooth": false,
+   "through": [
+    [
+     -140,
+     0
+    ],
+    [
+     40,
+     0
+    ]
+   ]
+  },
+  "other": {
+   "smooth": false,
+   "through": [
+    [
+     -140,
+     3.3
+    ],
+    [
+     40,
+     3.3
+    ]
+   ]
+  },
+  "left kerb": {
+   "smooth": false,
+   "through": [
+    [
+     -140,
+     7.0
+    ],
+    [
+     40,
+     7.0
+    ]
+   ]
+  },
+  "right kerb": {
+   "smooth": false,
+   "through": [
+    [
+     -140,
+     -6.6
+    ],
+    [
+     40,
+     -6.6
+    ]
+   ]
+  }
+ },
+ "add": [
+  {
+   "kind": "ground",
+   "area": [
+    [
+     -150,
+     -6.6
+    ],
+    [
+     45,
+     -6.6
+    ],
+    [
+     45,
+     7.0
+    ],
+    [
+     -150,
+     7.0
+    ]
+   ],
+   "material": "road",
+   "top": 0.0
+  },
+  {
+   "kind": "ground",
+   "area": [
+    [
+     -150,
+     7.0
+    ],
+    [
+     45,
+     7.0
+    ],
+    [
+     45,
+     12
+    ],
+    [
+     -150,
+     12
+    ]
+   ],
+   "material": "pavement",
+   "top": 0.16
+  },
+  {
+   "kind": "ground",
+   "area": [
+    [
+     -150,
+     -12
+    ],
+    [
+     45,
+     -12
+    ],
+    [
+     45,
+     -6.6
+    ],
+    [
+     -150,
+     -6.6
+    ]
+   ],
+   "material": "pavement",
+   "top": 0.16
+  },
+  {
+   "kind": "section",
+   "line": "left kerb",
+   "shape": [
+    [
+     -0.12,
+     0
+    ],
+    [
+     -0.12,
+     0.18
+    ],
+    [
+     0.12,
+     0.18
+    ],
+    [
+     0.12,
+     0
+    ]
+   ],
+   "material": "kerb"
+  },
+  {
+   "kind": "section",
+   "line": "right kerb",
+   "shape": [
+    [
+     -0.12,
+     0
+    ],
+    [
+     -0.12,
+     0.18
+    ],
+    [
+     0.12,
+     0.18
+    ],
+    [
+     0.12,
+     0
+    ]
+   ],
+   "material": "kerb"
+  },
+  {
+   "kind": "street_rails",
+   "line": "track",
+   "z": 0.0,
+   "color": "#c9c4bc"
+  },
+  {
+   "kind": "street_rails",
+   "line": "other",
+   "z": 0.0,
+   "color": "#c9c4bc"
+  },
+  {
+   "kind": "marks",
+   "material": "#e8e6de",
+   "width": 0.14,
+   "z": 0.006,
+   "lines": [
+    [
+     [
+      -140,
+      5.2
+     ],
+     [
+      40,
+      5.2
+     ]
+    ]
+   ]
+  },
+  {
+   "kind": "marks",
+   "material": "#e0a020",
+   "width": 0.14,
+   "z": 0.006,
+   "lines": [
+    [
+     [
+      -140,
+      1.65
+     ],
+     [
+      40,
+      1.65
+     ]
+    ]
+   ]
+  },
+  {
+   "kind": "street_front",
+   "at": [
+    -88,
+    10.2
+   ],
+   "turn": 0,
+   "length": 100,
+   "seed": 11,
+   "glow": 2.6,
+   "low": 12.5,
+   "high": 17
+  },
+  {
+   "kind": "street_front",
+   "at": [
+    14,
+    -9.8
+   ],
+   "turn": 180,
+   "length": 100,
+   "seed": 7,
+   "glow": 2.6
+  },
+  {
+   "kind": "street_front",
+   "at": [
+    -100,
+    -14
+   ],
+   "turn": 90,
+   "length": 28,
+   "low": 18,
+   "high": 30,
+   "seed": 9,
+   "glow": 2.6
+  },
+  {
+   "kind": "street_lamps",
+   "line": "track",
+   "side": 6.9,
+   "spacing": 22,
+   "start": 34,
+   "watts": 900
+  },
+  {
+   "kind": "street_lamps",
+   "line": "track",
+   "side": -7.4,
+   "spacing": 22,
+   "start": 45,
+   "watts": 900
+  },
+  {
+   "kind": "kit",
+   "thing": "guard_rail",
+   "at": [
+    -80,
+    7.4,
+    0.16
+   ],
+   "length": 88
+  },
+  {
+   "kind": "kit",
+   "thing": "guard_rail",
+   "at": [
+    -80,
+    -7.0,
+    0.16
+   ],
+   "length": 88
+  },
+  {
+   "kind": "wires",
+   "line": "track",
+   "height": 5.5,
+   "sag": 0.1,
+   "radius": 0.01
+  },
+  {
+   "kind": "wires",
+   "line": "other",
+   "height": 5.5,
+   "sag": 0.1,
+   "radius": 0.01
+  },
+  {
+   "kind": "kit",
+   "thing": "car",
+   "at": [
+    -26,
+    -4.2
+   ],
+   "turn": 0,
+   "color": "#2f5f8f",
+   "lamps": [
+    "#fff3dc",
+    18.0
+   ],
+   "tail": [
+    "#ff2408",
+    3.0
+   ],
+   "tall": true
+  },
+  {
+   "kind": "kit",
+   "thing": "car",
+   "at": [
+    -20,
+    5.9
+   ],
+   "turn": 180,
+   "color": "#c9ccce",
+   "lamps": [
+    "#fff3dc",
+    5.0
+   ],
+   "tail": [
+    "#ff2408",
+    14.0
+   ]
+  },
+  {
+   "kind": "kit",
+   "thing": "car",
+   "at": [
+    -34,
+    5.9
+   ],
+   "turn": 180,
+   "color": "#30323a",
+   "lamps": [
+    "#fff3dc",
+    5.0
+   ],
+   "tail": [
+    "#ff2408",
+    14.0
+   ],
+   "tall": true
+  },
+  {
+   "kind": "crowd",
+   "at": [
+    [
+     -6,
+     8.6,
+     0.16
+    ],
+    [
+     -9,
+     9.0,
+     0.16
+    ],
+    [
+     -14,
+     8.4,
+     0.16
+    ],
+    [
+     -15,
+     8.8,
+     0.16
+    ],
+    [
+     -22,
+     8.7,
+     0.16
+    ],
+    [
+     -30,
+     8.5,
+     0.16
+    ],
+    [
+     -12,
+     -8.2,
+     0.16
+    ],
+    [
+     -19,
+     -8.5,
+     0.16
+    ],
+    [
+     -20,
+     -8.0,
+     0.16
+    ]
+   ]
+  },
+  {
+   "kind": "train",
+   "train": "hiroden_800",
+   "line": "track",
+   "front": 140,
+   "speed": 0,
+   "lift": 0.012,
+   "changes": {
+    "interior": {
+     "light": 9,
+     "people": 9
+    },
+    "finish": {
+     "rain": 0.9,
+     "dirt": 0.1
+    },
+    "lamp_power": 14
+   }
+  },
+  {
+   "kind": "glow",
+   "at": [
+    -0.8,
+    0,
+    2.75
+   ],
+   "color": "#fff1d6",
+   "watts": 45,
+   "size": 0.15,
+   "gloss": false
+  },
+  {
+   "kind": "glow",
+   "at": [
+    -3.4,
+    0,
+    2.75
+   ],
+   "color": "#fff1d6",
+   "watts": 45,
+   "size": 0.15,
+   "gloss": false
+  },
+  {
+   "kind": "glow",
+   "at": [
+    -6.0,
+    0,
+    2.75
+   ],
+   "color": "#fff1d6",
+   "watts": 45,
+   "size": 0.15,
+   "gloss": false
+  },
+  {
+   "kind": "glow",
+   "at": [
+    -9.0,
+    0,
+    2.75
+   ],
+   "color": "#fff1d6",
+   "watts": 45,
+   "size": 0.15,
+   "gloss": false
+  },
+  {
+   "kind": "glow",
+   "at": [
+    -11.5,
+    0,
+    2.75
+   ],
+   "color": "#fff1d6",
+   "watts": 45,
+   "size": 0.15,
+   "gloss": false
+  },
+  {
+   "kind": "glow",
+   "at": [
+    2.2,
+    -0.86,
+    1.0
+   ],
+   "color": "#fff0d4",
+   "watts": 30,
+   "size": 0.1,
+   "gloss": false
+  },
+  {
+   "kind": "glow",
+   "at": [
+    2.2,
+    0.86,
+    1.0
+   ],
+   "color": "#fff0d4",
+   "watts": 30,
+   "size": 0.1,
+   "gloss": false
+  },
+  {
+   "kind": "glow",
+   "at": [
+    -14,
+    7.8,
+    5.5
+   ],
+   "color": "#ffb060",
+   "watts": 260,
+   "size": 0.8,
+   "gloss": false
+  },
+  {
+   "kind": "glow",
+   "at": [
+    -26,
+    7.8,
+    5.5
+   ],
+   "color": "#ff7a50",
+   "watts": 260,
+   "size": 0.8,
+   "gloss": false
+  },
+  {
+   "kind": "glow",
+   "at": [
+    -38,
+    7.8,
+    5.5
+   ],
+   "color": "#ffc890",
+   "watts": 260,
+   "size": 0.8,
+   "gloss": false
+  },
+  {
+   "kind": "glow",
+   "at": [
+    -52,
+    7.8,
+    5.5
+   ],
+   "color": "#90b8ff",
+   "watts": 260,
+   "size": 0.8,
+   "gloss": false
+  },
+  {
+   "kind": "glow",
+   "at": [
+    -2,
+    7.8,
+    5.5
+   ],
+   "color": "#c890ff",
+   "watts": 260,
+   "size": 0.8,
+   "gloss": false
+  }
+ ],
+ "rush": {
+  "way": [
+   -0.05,
+   0,
+   0
+  ]
+ }
+}

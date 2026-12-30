@@ -46,7 +46,8 @@ def _mask(scene, graph, lens, point, right, up, visible):
             far = np.linalg.norm(way)
             hit = scene.ray_cast(graph, mathutils.Vector(start), mathutils.Vector(way / far), distance=max(far - visible, 0.01))[0]
             mask[j, i] = 0.0 if hit else 1.0
-    return mask
+    soft = np.pad(mask, 1, mode="edge")
+    return sum(soft[1 + j : GRID + 1 + j, 1 + i : GRID + 1 + i] * w for i, j, w in ((0, 0, 0.4), (1, 0, 0.15), (-1, 0, 0.15), (0, 1, 0.15), (0, -1, 0.15)))
 
 
 def _sample(grid, x, y):
@@ -65,7 +66,7 @@ def draw(stage, light):
     graph = bpy.context.evaluated_depsgraph_get()
     out = light.copy()
     unit = height / 2 / half
-    for lamp in stage.lamps:
+    for number, lamp in enumerate(stage.lamps):
         point = lamp.position()
         d = point - lens.eye
         depth = d @ forward
@@ -87,7 +88,9 @@ def draw(stage, light):
         yy, xx = np.mgrid[y0:y1, x0:x1]
         u, v = (xx + 0.5 - px) / radius, (yy + 0.5 - py) / radius
         r = np.hypot(u, v)
-        edge = 1.2 / radius
+        edge = 1.2 / radius + min(0.13, radius / 260)
+        grain = np.random.default_rng(number)
+        uneven = 1 + 0.1 * np.sin(u * grain.uniform(1.5, 4) + v * grain.uniform(-4, 4) + grain.uniform(0, 6)) if radius > 7 else 1.0
         sign = -1.0 if blur > 0 else 1.0
         seen = _sample(mask, (sign * u + 1) / 2 * GRID - 0.5, (-sign * v + 1) / 2 * GRID - 0.5)
         cx, cy = (px / width - 0.5) * 2 * width / height, (py / height - 0.5) * 2
@@ -97,6 +100,6 @@ def draw(stage, light):
         for c, grow in enumerate((1.012, 1.0, 0.985)):
             q = r / grow
             disc = np.clip((1 - q) / edge + 0.5, 0, 1) * np.clip((1.1 - clip) / (edge + 0.03) + 0.5, 0, 1)
-            rim = 0.82 + 0.75 * np.exp(-(((q - 0.95) / 0.05) ** 2)) + 0.12 * q**2 if radius > 5 else 1.0
+            rim = (0.8 + 0.42 * np.exp(-(((q - 0.88) / 0.09) ** 2)) + 0.2 * q**2 + 0.025 * np.cos(q * 34)) * uneven if radius > 5 else 1.0
             out[y0:y1, x0:x1, c] += (disc * rim * seen * level * color[c]).astype(np.float32)
     return out

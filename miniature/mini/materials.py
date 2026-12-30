@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import functools
+import inspect
+import json
 
 import bpy
 
@@ -14,6 +16,20 @@ def rgb(value):
     value = value.lstrip("#")
     c = [int(value[i : i + 2], 16) / 255 for i in (0, 2, 4)]
     return tuple(v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c) + (1.0,)
+
+
+def noted(make):
+    """Write the settings of a material on it, so that other renderers can read them."""
+
+    @functools.wraps(make)
+    def made(*args, **kwargs):
+        material = make(*args, **kwargs)
+        bound = inspect.signature(make).bind(*args, **kwargs)
+        bound.apply_defaults()
+        material["facts"] = json.dumps({"kind": make.__name__, **bound.arguments}, default=str)
+        return material
+
+    return made
 
 
 class Nodes:
@@ -63,6 +79,15 @@ class Nodes:
                 node.inputs[index].default_value = value
         return node.outputs[0]
 
+    def quick(self, shader, color, metal=0.0, rough=0.4):
+        """Use a plain version of a surface for bounced light, which makes renders much faster."""
+        if metal:
+            simple = self.add("BsdfAnisotropic", {"Color": color, "Roughness": rough}).outputs[0]
+        else:
+            simple = self.add("BsdfDiffuse", {"Color": color}).outputs[0]
+        seen = self.add("LightPath").outputs["Is Camera Ray"]
+        return self.finish(self.add("MixShader", {0: seen, 1: simple, 2: shader}).outputs[0])
+
     def finish(self, shader):
         output = self.add("OutputMaterial")
         self.tree.links.new(shader, output.inputs[0])
@@ -70,6 +95,7 @@ class Nodes:
 
 
 @functools.lru_cache(maxsize=None)
+@noted
 def paint(color, rough=0.45, metal=0.0, dirt=0.35, dirt_color="#4a4036", size=1.0, bump=0.0, coat=0.0):
     """Painted plastic or metal with uneven colour and a little grime."""
     n = Nodes("paint " + color)
@@ -82,10 +108,11 @@ def paint(color, rough=0.45, metal=0.0, dirt=0.35, dirt_color="#4a4036", size=1.
     shader = n.add("BsdfPrincipled", {"Base Color": base, "Roughness": n.math("ADD", rough, n.math("MULTIPLY", grime, 0.35)), "Metallic": metal, "Coat Weight": coat, "Coat Roughness": 0.12})
     if bump:
         n.tree.links.new(n.add("Bump", {"Height": fine, "Strength": bump, "Distance": 0.03 * size}).outputs[0], shader.inputs["Normal"])
-    return n.finish(shader.outputs[0])
+    return n.quick(shader.outputs[0], rgb(color), metal, rough)
 
 
 @functools.lru_cache(maxsize=None)
+@noted
 def glass(color="#0c1318", rough=0.08):
     """Dark window glass."""
     n = Nodes("glass")
@@ -93,6 +120,7 @@ def glass(color="#0c1318", rough=0.08):
 
 
 @functools.lru_cache(maxsize=None)
+@noted
 def light(color, strength):
     """A glowing surface."""
     n = Nodes("light " + color)
@@ -100,6 +128,7 @@ def light(color, strength):
 
 
 @functools.lru_cache(maxsize=None)
+@noted
 def lit_windows(wall, glow, strength, width=1.6, height=3.2, share=0.6, gap=0.22):
     """A facade whose window grid is partly lit."""
     n = Nodes("lit windows")
@@ -119,6 +148,7 @@ def lit_windows(wall, glow, strength, width=1.6, height=3.2, share=0.6, gap=0.22
 
 
 @functools.lru_cache(maxsize=None)
+@noted
 def ground(colors, scale=1.0, rough=0.95, bump=0.5, stretch=(1.0, 1.0, 1.0), wet=0.0):
     """Mix two to four colours into soil, sand, gravel, asphalt or concrete."""
     n = Nodes("ground")
@@ -141,6 +171,7 @@ def ground(colors, scale=1.0, rough=0.95, bump=0.5, stretch=(1.0, 1.0, 1.0), wet
 
 
 @functools.lru_cache(maxsize=None)
+@noted
 def foliage(colors, translucent=0.35, spread=0.5):
     """Leaves and grass that vary between plants and across a field."""
     n = Nodes("foliage")
@@ -157,6 +188,7 @@ def foliage(colors, translucent=0.35, spread=0.5):
 
 
 @functools.lru_cache(maxsize=None)
+@noted
 def stripes(a, b, width=0.6, angle=45.0, rough=0.5):
     """Diagonal warning stripes."""
     n = Nodes("stripes")
@@ -166,6 +198,7 @@ def stripes(a, b, width=0.6, angle=45.0, rough=0.5):
 
 
 @functools.lru_cache(maxsize=None)
+@noted
 def photo(name, size=3.0, tint=None, tint_amount=0.6, brightness=1.0, rough=None, bump=0.6, stain=0.35, stain_color="#3a2f25", stain_size=1.0, wet=0.0, turn=0.0, metal=0.0, contrast=1.0, saturation=1.0):
     """A photographed surface wrapped around any shape.
 
@@ -207,10 +240,14 @@ def photo(name, size=3.0, tint=None, tint_amount=0.6, brightness=1.0, rough=None
     if bump:
         height = sample("height", 1.0, True) if "height" in maps else color
         inputs["Normal"] = n.add("Bump", {"Height": height, "Strength": bump, "Distance": 0.02 * size}).outputs[0]
-    return n.finish(n.add("BsdfPrincipled", inputs).outputs[0])
+    plain = n.mix(stain * 0.5, sample("color"), rgb(stain_color), "MULTIPLY")
+    if tint:
+        plain = n.mix(tint_amount, plain, rgb(tint))
+    return n.quick(n.add("BsdfPrincipled", inputs).outputs[0], plain)
 
 
 @functools.lru_cache(maxsize=None)
+@noted
 def enamel(color, rough=0.22, dirt=0.35, dirt_color="#3b2f24", streaks=0.35, metal=0.0, coat=0.6, size=1.0):
     """Vehicle paint with clear lacquer, rain streaks, road dust and dark seams."""
     n = Nodes("enamel " + color)
@@ -228,10 +265,11 @@ def enamel(color, rough=0.22, dirt=0.35, dirt_color="#3b2f24", streaks=0.35, met
     roughness = n.math("ADD", rough, n.math("MULTIPLY", grime, 0.5))
     clear = n.math("MULTIPLY", n.math("SUBTRACT", 1.0, grime), coat)
     ripple = n.add("Bump", {"Height": n.noise(where, 1.3 / size, 2.0), "Strength": 0.08, "Distance": 0.05}).outputs[0]
-    return n.finish(n.add("BsdfPrincipled", {"Base Color": base, "Roughness": roughness, "Metallic": metal, "Coat Weight": clear, "Coat Roughness": 0.06, "Normal": ripple}).outputs[0])
+    return n.quick(n.add("BsdfPrincipled", {"Base Color": base, "Roughness": roughness, "Metallic": metal, "Coat Weight": clear, "Coat Roughness": 0.04, "Normal": ripple}).outputs[0], rgb(color), metal, rough)
 
 
 @functools.lru_cache(maxsize=None)
+@noted
 def matte(colors, size=20.0, haze=None, haze_amount=0.0):
     """A soft surface without shine, for far hills. haze adds light from the air in between."""
     n = Nodes("matte")
@@ -247,4 +285,41 @@ def matte(colors, size=20.0, haze=None, haze_amount=0.0):
         n.tree.links.new(shader, mixer.inputs[1])
         n.tree.links.new(air, mixer.inputs[2])
         shader = mixer.outputs[0]
+    return n.finish(shader)
+
+
+@functools.lru_cache(maxsize=None)
+@noted
+def clear_pane(tint="#cfdcdc", gloss=1.8):
+    """Thin window glass: see-through from the front and mirror-like at an angle."""
+    n = Nodes("pane")
+    wave = n.add("Bump", {"Height": n.noise(n.add("NewGeometry").outputs["Position"], 0.8, 2.0), "Strength": 0.03, "Distance": 0.05}).outputs[0]
+    edge = n.math("MULTIPLY", n.add("Fresnel", {"IOR": 1.52, "Normal": wave}).outputs[0], gloss)
+    through = n.add("BsdfTransparent", {"Color": rgb(tint)}).outputs[0]
+    mirror = n.add("BsdfAnisotropic", {"Color": (1, 1, 1, 1), "Roughness": 0.02, "Normal": wave}).outputs[0]
+    return n.finish(n.add("MixShader", {0: n.math("MINIMUM", edge, 0.95), 1: through, 2: mirror}).outputs[0])
+
+
+@functools.lru_cache(maxsize=None)
+@noted
+def wet_road(name="asphalt_02", size=3.0, puddles=0.5, tint="#3a3b40", patch=3.0, film=1.0):
+    """Rain-soaked asphalt: rough stone under a thin film of water that turns to mirror in puddles."""
+    n = Nodes("wet road")
+    maps = assets.texture(name)
+    place = n.add("NewGeometry").outputs["Position"]
+    where = n.add("Mapping", {"Vector": place, "Scale": (1 / size,) * 3}).outputs[0]
+
+    def sample(kind):
+        node = n.add("TexImage", {"Vector": where})
+        node.image = assets.image(maps[kind], kind != "color")
+        return node.outputs[0]
+
+    color = n.mix(0.6, sample("color"), rgb(tint), "MULTIPLY")
+    height = sample("height") if "height" in maps else n.noise(place, 40.0, 4.0)
+    broad = n.noise(place, 1 / patch, 4.0, 0.55, 0.3)
+    pool = n.ramp(n.math("SUBTRACT", broad, n.math("MULTIPLY", height, 0.12)), 0.62 - puddles * 0.3, 0.7 - puddles * 0.3)
+    ripple = n.add("Bump", {"Height": n.noise(place, 5.0, 3.0), "Strength": 0.05, "Distance": 0.02}).outputs[0]
+    grain = n.add("Bump", {"Height": height, "Strength": n.math("SUBTRACT", 0.34, n.math("MULTIPLY", pool, 0.34)), "Distance": 0.012, "Normal": ripple}).outputs[0]
+    base = n.add("Bump", {"Height": height, "Strength": 0.8, "Distance": 0.012}).outputs[0]
+    shader = n.add("BsdfPrincipled", {"Base Color": n.mix(n.math("MULTIPLY", pool, 0.5), color, (0.0, 0.0, 0.0, 1.0)), "Roughness": 0.55, "Normal": base, "Coat Weight": film, "Coat IOR": 1.5, "Coat Roughness": n.math("SUBTRACT", 0.16, n.math("MULTIPLY", pool, 0.13)), "Coat Normal": grain}).outputs[0]
     return n.finish(shader)

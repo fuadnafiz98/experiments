@@ -22,7 +22,7 @@ Play with a blooming orchid, a fluttering butterfly and a drifting jellyfish. Ad
 
 ## [Miniature](miniature/)
 
-Build small worlds in 3D and photograph them through a simulated tilt-shift lens, so they look like model railways. It has a kit of reusable parts and three finished scenes to copy from.
+Build small worlds in 3D and photograph them through a simulated tilt-shift lens, so they look like model railways. Scenes and trains are plain data sheets, so new ones can be added without code.
 
 ![Three rendered scenes: a tram terminal, a night city with blurred lights, and an orange railcar beside winter fields](docs/screenshots/miniature.jpg)
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path as File
 
@@ -37,6 +38,7 @@ class Lens:
     roll: float = 0.0
     shift: tuple = (0.0, 0.0)
     ring: float = 0.2
+    plain: bool = False
 
     def basis(self):
         """Return the camera's right, up and forward directions."""
@@ -147,6 +149,7 @@ class Finish:
     sharpen: float = 0.35
     lift: float = 0.0
     clarity: float = 0.25
+    roll: float = 0.0
 
     def apply(self, light, seed=0):
         """Turn linear light into display values between 0 and 1."""
@@ -154,9 +157,19 @@ class Finish:
         x = x * np.array([1 + self.warmth, 1.0, 1 - self.warmth], np.float32)
         if self.bloom:
             x = x + self.bloom * _glow(np.clip(x - self.bloom_level, 0, 12))
+        if self.roll:
+            peak = x.max(2, keepdims=True) + 1e-6
+            shown = peak / (1 + np.maximum(peak - 0.35, 0) * 0.55)
+            pale = np.clip((peak - 9) / 60, 0, 1) ** 0.8 * 0.55
+            kept = x / peak * shown
+            kept = kept + (shown - kept) * pale
+            x = x + (kept - x) * self.roll
         x = x * (0.45 * x + 0.03 * 12) / (x * (0.43 * x + 0.62) + 0.14 * 2.6)
         x = np.clip(x, 0, 1) ** (1 / 2.2)
-        x = np.clip(0.42 + (x - 0.42) * self.contrast + self.lift, 0, 1)
+        x = 0.42 + (x - 0.42) * self.contrast + self.lift
+        if self.roll:
+            x = np.where(x > 0.78, 0.78 + 0.22 * (1 - np.exp(-(x - 0.78) / 0.22)), x)
+        x = np.clip(x, 0, 1)
         if self.clarity:
             wide = _blur(x.mean(2, keepdims=True), x.shape[0] / 90)
             x = np.clip(x + self.clarity * (x.mean(2, keepdims=True) - wide), 0, 1)
@@ -218,8 +231,11 @@ class Stage:
 
     def __post_init__(self):
         bpy.ops.wm.read_factory_settings(use_empty=True)
-        for name in ("paint", "glass", "light", "lit_windows", "ground", "foliage", "stripes", "photo", "enamel", "matte"):
-            getattr(materials, name).cache_clear()
+        for name, module in list(sys.modules.items()):
+            if name.startswith(f"{__package__}."):
+                for thing in vars(module).values():
+                    if hasattr(thing, "cache_clear"):
+                        thing.cache_clear()
         self.scene = bpy.context.scene
 
     def sun(self, azimuth, height, strength=4.0, color="#fff1dc", softness=0.6):
@@ -278,13 +294,14 @@ class Stage:
         """Add a small bright lamp that blurs into a clean disc. at is local when obj is given."""
         self.lamps.append(Lamp(tuple(at), materials.rgb(color), power, size, obj))
 
-    def glow(self, at, color, watts, size=1.0):
+    def glow(self, at, color, watts, size=1.0, gloss=True):
         """Add an invisible light that brightens its surroundings."""
         data = bpy.data.lights.new("glow", "POINT")
         data.energy, data.color, data.shadow_soft_size = watts, materials.rgb(color)[:3], size
         obj = bpy.data.objects.new("glow", data)
         obj.location = at
         obj.visible_camera = False
+        obj.visible_glossy = gloss
         self.scene.collection.objects.link(obj)
         return obj
 
@@ -307,6 +324,21 @@ class Stage:
 
             self.move(obj, motion)
 
+    def rush(self, way, still):
+        """Blur the world as it passes. way is how far it moves during one exposure, in metres."""
+        kept = {obj.name for obj in still}
+        bpy.context.preferences.edit.keyframe_new_interpolation_type = "LINEAR"
+        for obj in self.scene.objects:
+            if obj.type != "MESH" or obj.name in kept:
+                continue
+            home = np.array(obj.location)
+            for frame, step in ((0, -1), (2, 1)):
+                obj.location = tuple(home + np.multiply(way, step))
+                obj.keyframe_insert("location", frame=frame)
+        self.scene.render.use_motion_blur = True
+        self.scene.render.motion_blur_shutter = 1.0
+        self.scene.frame_set(1)
+
     def pose(self, t):
         """Put every moving object where it belongs at a time in seconds."""
         for obj, motion in self.movers:
@@ -327,6 +359,18 @@ class Stage:
         obj.matrix_world = mathutils.Matrix(np.r_[np.c_[right, up, -forward, lens.eye], [[0, 0, 0, 1]]].tolist())
         self.scene.collection.objects.link(obj)
         self.scene.camera = obj
+        data.clip_end = 100000
+        self.scene.render.engine = "CYCLES"
+        if lens.plain:
+            data.type, data.sensor_fit, data.lens_unit = "PERSP", "VERTICAL", "MILLIMETERS"
+            data.sensor_height = 24.0
+            data.lens = 12.0 / math.tan(math.radians(lens.field / 2))
+            data.shift_x, data.shift_y = lens.shift[0] / 2, lens.shift[1] / 2
+            data.dof.use_dof = lens.aperture > 0
+            data.dof.focus_distance = float(np.subtract(lens.focus, lens.eye) @ forward)
+            data.dof.aperture_fstop = data.lens / 1000 / max(2 * lens.aperture, 1e-6)
+            data.dof.aperture_blades = 9
+            return data
         data.type = "CUSTOM"
         data.custom_mode = "INTERNAL"
         text = bpy.data.texts.new("lens.osl")

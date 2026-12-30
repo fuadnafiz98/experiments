@@ -119,6 +119,34 @@ class Part:
         v = v @ rotation(*rot).T + np.asarray(at, float)
         return self.raw(v, _BOX_FACES, material)
 
+    def pill(self, size, at, material, radius=0.04, rot=(0, 0, 0), steps=4):
+        """Add a box with smoothly rounded edges, which catch highlights."""
+        half = np.asarray(size, float) / 2
+        r = min(radius, half.min() * 0.98)
+        n = steps * 2
+        line = np.tan(np.linspace(-math.pi / 4, math.pi / 4, n))
+        core = np.r_[np.full(n // 2, -1.0), np.full(n // 2, 1.0)]
+        v, faces = [], []
+        for axis in range(3):
+            for side in (-1, 1):
+                a, b = np.meshgrid(np.arange(n), np.arange(n), indexing="ij")
+                u, w = (axis + 1) % 3, (axis + 2) % 3
+                d = np.zeros((n, n, 3))
+                corner = np.zeros((n, n, 3))
+                d[..., axis], d[..., u], d[..., w] = side, line[a], line[b]
+                corner[..., axis], corner[..., u], corner[..., w] = side, core[a], core[b]
+                d[..., u] = np.where(core[a] < 0, np.minimum(line[a] * 2 + 1, 0), np.maximum(line[a] * 2 - 1, 0))
+                d[..., w] = np.where(core[b] < 0, np.minimum(line[b] * 2 + 1, 0), np.maximum(line[b] * 2 - 1, 0))
+                d /= np.linalg.norm(d, axis=-1)[..., None]
+                start = len(v) * n * n
+                v.append((corner * (half - r) + d * r).reshape(-1, 3))
+                for i in range(n - 1):
+                    for j in range(n - 1):
+                        f = [start + i * n + j, start + (i + 1) * n + j, start + (i + 1) * n + j + 1, start + i * n + j + 1]
+                        faces.append(f if side > 0 else f[::-1])
+        v = np.concatenate(v) @ rotation(*rot).T + np.asarray(at, float)
+        return self.raw(v, faces, material, True)
+
     def slab(self, x0, x1, y0, y1, z0, z1, material, bevel=0.03):
         """Add a chamfered box from its limits."""
         return self.box((x1 - x0, y1 - y0, z1 - z0), ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), material, bevel)
@@ -146,7 +174,7 @@ class Part:
         tangent /= np.linalg.norm(tangent, axis=1)[:, None] + 1e-12
         up = np.where(np.abs(tangent[:, 2:]) > 0.95, [[1.0, 0, 0]], [[0, 0, 1.0]])
         side = np.cross(up, tangent)
-        side /= np.linalg.norm(side, axis=1)[:, None]
+        side /= np.linalg.norm(side, axis=1)[:, None] + 1e-12
         above = np.cross(tangent, side)
         a = np.linspace(0, 2 * math.pi, segments, endpoint=False)
         r = np.broadcast_to(np.asarray(radius, float), (n,))

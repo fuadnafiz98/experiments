@@ -102,6 +102,37 @@ def bush(seed=0, size=1.6, colors=("#3d5524", "#68763a", "#a08a3e"), leaves=900,
     return mesh_from_arrays("bush", v, f, [foliage(colors)])
 
 
+def reeds(seed=0, height=0.9, colors=("#a98f60", "#dcc490", "#f6e8c4"), blades=260, width=0.012, root=0.12, lean=0.55, plume=0.0):
+    """Return the mesh of a clump of long dry grass that arches outwards. plume adds feathery tips."""
+    rng = np.random.default_rng(seed)
+    turn = rng.uniform(0, 2 * math.pi, blades)
+    out = np.stack([np.cos(turn), np.sin(turn), np.zeros(blades)], 1)
+    side = np.stack([-np.sin(turn), np.cos(turn), np.zeros(blades)], 1)
+    long = (height * rng.uniform(0.45, 1.15, blades))[:, None]
+    bend = (lean * rng.beta(1.6, 2.2, blades) * 2)[:, None]
+    base = out * (root * np.sqrt(rng.random(blades)))[:, None] * (height / 0.9)
+    wind = np.array([0.18, -0.06, 0]) * rng.uniform(0.5, 1.4, (blades, 1))
+    steps = np.linspace(0, 1, 6)
+    rings = []
+    for t in steps:
+        at = base + (out * bend * 0.75 + wind) * long * t**1.8 + np.array([0, 0, 1.0]) * long * (t - 0.42 * np.minimum(bend, 1.2) * t**2.4)
+        wide = width * (1 - 0.85 * t) * (height / 0.9) ** 0.4 * rng.uniform(0.8, 1.3, (blades, 1))
+        rings.append(np.stack([at - side * wide / 2, at + side * wide / 2], 1))
+    v = np.stack(rings, 1)
+    k = np.arange(blades)[:, None, None] * 12 + np.arange(5)[None, :, None] * 2 + np.array([0, 1, 3, 2])
+    faces = k.reshape(-1, 4)
+    points = v.reshape(-1, 3)
+    if plume:
+        tip = rng.random(blades) < plume
+        ends, near = v[tip][:, 5].mean(1), v[tip][:, 3].mean(1)
+        n = 26
+        t = rng.random((len(ends), n, 1))
+        at = (near[:, None] * (1 - t) + ends[:, None] * t).reshape(-1, 3)
+        fluff, f = _leaves(at, np.tile((0, 0, 1.0), (len(at), 1)), 0.022, rng, 3.5)
+        points, faces = np.r_[points, fluff], np.r_[faces, f + len(points)]
+    return mesh_from_arrays("reeds", points, faces, [foliage(colors, 0.5, 0.75)])
+
+
 def rock(seed=0, size=1.0, color="#8d877c"):
     """Return the mesh of a rock."""
     rng = np.random.default_rng(seed)

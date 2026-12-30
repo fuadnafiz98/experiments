@@ -1,0 +1,108 @@
+namespace bloodshot.miniature
+
+priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+
+priv fn three(a: Vec<f32>, o: u64) -> bloodshot.V3 { v(a[o], a[o + 1], a[o + 2]) }
+
+pub struct Table {
+    priv parts: Vec<bloodshot.GlbInstance3D>
+    priv looks: Vec<bloodshot.Material3D>
+    priv places: Vec<f32>
+    priv lamps: Vec<f32>
+    priv lens: Vec<f32>
+    priv sky: Vec<f32>
+    priv dot: bloodshot.MeshId
+}
+
+priv fn expose(r: Table, mut s: bloodshot.Scene3D) {
+    s.begin(
+        bloodshot.Camera3D { eye: three(r.lens, 0), target: three(r.lens, 3), fov_y_deg: r.lens[6], focus_distance: r.lens[7], lens_radius: r.lens[8] }
+        bloodshot.Trace3D {
+            spp: 64u32, bounces: 6u32, denoise_passes: 0u32, exposure: 1.0, sample_key: .Some(1u64), firefly_limit: 6.0, split_glass: true
+            environment: three(r.sky, 3), zenith: three(r.sky, 6)
+        }
+    )
+    for k in 0..(r.places.len() / 14) {
+        let q = k * 14
+        let pose = bloodshot.Transform3D { x: three(r.places, q + 2), y: three(r.places, q + 5), z: three(r.places, q + 8), origin: three(r.places, q + 11) }
+        s.instance(r.parts[r.places[q].to_u64()].part.mesh, pose, r.looks[r.places[q + 1].to_u64()])
+    }
+    for k in 0..(r.lamps.len() / 8) {
+        let q = k * 8
+        s.point_light(r.dot, bloodshot.PointLight3D { position: three(r.lamps, q), intensity: three(r.lamps, q + 3), softening2: 0.0004, radius: r.lamps[q + 6], specular_scale: r.lamps[q + 7] })
+    }
+}
+
+impl bloodshot.Painter for Table {
+    fn draw(r: Table, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        v.stack("miniature", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut _v =>
+            expose(r, mut stage.scene3d)
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade { agx_ocio: true, log_contrast: 1.1 })
+        }
+    }
+}
+
+priv fn read(path: str) -> Vec<u8> needs { std.sys.Fs } fails { bloodshot.Error } {
+    try { std.sys.Fs.read(path)? } catch {
+        std.sys.IoError { .. } => fail bloodshot.err(bloodshot.ErrorKind.Io, "cannot read '$path'")
+    }
+}
+
+priv fn numbers(path: str) -> Vec<f32> needs { std.sys.Fs } fails { bloodshot.Error } {
+    let b = read(path)?
+    let out: Vec<f32> = []
+    for i in 0..(b.len() / 4) {
+        let o = i * 4
+        out.push(std.f32.from_bits(b[o].to_u32() | (b[o + 1].to_u32() << 8u32) | (b[o + 2].to_u32() << 16u32) | (b[o + 3].to_u32() << 24u32)))
+    }
+    out
+}
+
+priv fn pick(maps: Vec<bloodshot.Map3D>, i: f32) -> bloodshot.Map3D { if i >= 0.0 { maps[i.to_u64()] } else { bloodshot.Map3D {} } }
+
+priv fn film(job: str) -> bloodshot.Scene<Table> needs { std.sys.Fs } fails { bloodshot.Error } {
+    let g = bloodshot.Geometry3D {}
+    let shapes = read("$job/parts.glb")?
+    let parts = g.glb_scene(shapes.view_of())?
+    let sky = numbers("$job/counts.bin")?
+    let maps: Vec<bloodshot.Map3D> = []
+    for i in 0..sky[0].to_u64() {
+        let png = read("$job/tex$i.png")?
+        maps.push(g.encoded_image(png.view_of())?)
+    }
+    let m = numbers("$job/materials.bin")?
+    let looks: Vec<bloodshot.Material3D> = []
+    for i in 0..(m.len() / 17) {
+        let q = i * 17
+        looks.push(bloodshot.Material3D {
+            albedo: three(m, q), roughness: m[q + 3], metallic: m[q + 4], emission: three(m, q + 5), ior: m[q + 8]
+            clearcoat: m[q + 9], coat_roughness: m[q + 10], thin_thickness: m[q + 11], transparent_shadows: m[q + 8] > 1.0
+            albedo_map: pick(maps, m[q + 12]), metallic_roughness_map: pick(maps, m[q + 13]), normal_map: pick(maps, m[q + 14])
+            emissive_map: pick(maps, m[q + 15]), coat_normal_map: pick(maps, m[q + 16])
+        })
+    }
+    let dot = g.add(bloodshot.Mesh3D.panel())
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Still")
+    seq.seek(bloodshot.ms(1000))
+    bloodshot.Scene<Table> {
+        title: "Miniature", duration_ns: bloodshot.ms(1000), geometry: move g
+        rig: Table {
+            parts: move parts, looks: move looks, places: numbers("$job/places.bin")?, lamps: numbers("$job/lights.bin")?, lens: numbers("$job/lens.bin")?, sky: move sky, dot
+        }
+        spec: bloodshot.CanvasSpec {
+            width_px: bloodshot.EvenPx(1080u32), height_px: bloodshot.EvenPx(1920u32), fps: bloodshot.Fps(24u32), scale: bloodshot.BackingScale.OneX
+            ..bloodshot.CanvasSpec.hd1080p60()
+        }
+        tl: seq.compile_timeline()?, audio: []
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        let job = std.sys.Env.var("MINIATURE_JOB") ?? "job"
+        try { bloodshot.run_cli(film(job)?) } catch {
+            e => { std.sys.Stdio.eprintln("Miniature: ${e.detail}"); 1u8 }
+        }
+    }
+}

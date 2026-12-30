@@ -2,27 +2,103 @@
 
 from __future__ import annotations
 
+import functools
+import math
+
 import numpy as np
 
-from ..geometry import Part, Path
-from ..materials import ground, paint
+from ..geometry import Part, Path, mesh_from_arrays, place
+from ..materials import Nodes, enamel, ground, paint, photo, rgb
 
 
-def track(path, gauge=1.067, ballast=("#8a7a66", "#6f6153", "#a39480"), sleepers="#5d5148", bed=True, rail="#7b6a5c"):
-    """Lay rails, sleepers and ballast along a path."""
+def _stone_shapes(count=14, seed=3):
+    """Return jagged stone shapes built from a jittered icosahedron."""
+    g = (1 + 5**0.5) / 2
+    base = np.array([(-1, g, 0), (1, g, 0), (-1, -g, 0), (1, -g, 0), (0, -1, g), (0, 1, g), (0, -1, -g), (0, 1, -g), (g, 0, -1), (g, 0, 1), (-g, 0, -1), (-g, 0, 1)], float)
+    base /= np.linalg.norm(base[0])
+    faces = np.array([(0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11), (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8), (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9), (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1)])
+    rng = np.random.default_rng(seed)
+    return np.stack([base * rng.uniform(0.62, 1.25, (12, 1)) * rng.uniform((0.8, 0.7, 0.5), (1.3, 1.1, 0.8)) for _ in range(count)]), faces
+
+
+def stones(points, size=0.035, seed=0, colors=("#8d7f6d", "#6d6156", "#a89a86", "#574d45")):
+    """Scatter loose angular stones, about size metres in radius, at points."""
+    rng = np.random.default_rng(seed)
+    points = np.asarray(points, float)
+    n = len(points)
+    shapes, faces = _stone_shapes()
+    v = shapes[rng.integers(len(shapes), size=n)]
+    q = rng.normal(size=(n, 4))
+    q /= np.linalg.norm(q, axis=1)[:, None]
+    a, b, c, d = q.T
+    turn = np.stack([1 - 2 * (c * c + d * d), 2 * (b * c - a * d), 2 * (b * d + a * c), 2 * (b * c + a * d), 1 - 2 * (b * b + d * d), 2 * (c * d - a * b), 2 * (b * d - a * c), 2 * (c * d + a * b), 1 - 2 * (b * b + c * c)], 1).reshape(n, 3, 3)
+    v = np.einsum("nij,nkj->nki", turn, v) * (size * rng.lognormal(0, 0.32, n))[:, None, None] + points[:, None]
+    f = (faces[None] + np.arange(n)[:, None, None] * 12).reshape(-1, 3)
+    return place(mesh_from_arrays("stones", v.reshape(-1, 3), f, [grit(colors)]))
+
+
+@functools.lru_cache(maxsize=None)
+def grit(colors):
+    """Broken stone, each piece its own shade, with rust and dust in patches."""
+    n = Nodes("grit")
+    geometry = n.add("NewGeometry")
+    island, here = geometry.outputs["Random Per Island"], geometry.outputs["Position"]
+    color = n.mix(n.ramp(island, 0.1, 0.45), rgb(colors[0]), rgb(colors[1]))
+    color = n.mix(n.ramp(island, 0.62, 0.7), color, rgb(colors[2]))
+    color = n.mix(n.ramp(island, 0.88, 0.92), color, rgb(colors[3]))
+    color = n.mix(n.math("MULTIPLY", n.ramp(n.noise(here, 0.9, 5.0), 0.45, 0.7), 0.45), color, rgb("#6e4a30"))
+    fine = n.noise(here, 60.0, 4.0, 0.7)
+    color = n.mix(0.35, color, n.add("CombineColor", {"Red": fine, "Green": fine, "Blue": fine}).outputs[0], "OVERLAY")
+    return n.finish(n.add("BsdfPrincipled", {"Base Color": color, "Roughness": 0.85, "Normal": n.add("Bump", {"Height": fine, "Strength": 0.5, "Distance": 0.01}).outputs[0]}).outputs[0])
+
+
+def track(path, gauge=1.067, ballast=("#8d7f6d", "#6d6156", "#a89a86", "#574d45"), sleepers="wood", bed=True, rail="#6a4a36", spacing=0.61, reach=None, density=420, seed=0, fine=None):
+    """Lay rails, sleepers and loose ballast along a path.
+
+    sleepers is wood, concrete, steel or a material. reach limits loose stones to a stretch of the path,
+    given as two distances, because they are heavy.
+    """
     p = Part("track")
     line = path.points
+    under = photo("gravel_floor_02", 2.2, brightness=0.8, tint=ballast[1], tint_amount=0.4, stain=0.4)
+    shape = [(-2.35, -0.42), (-1.5, 0.05), (1.5, 0.05), (2.35, -0.42)]
     if bed:
-        p.sweep(line, [(-2.3, -0.25), (-1.55, 0.02), (1.55, 0.02), (2.3, -0.25)], ground(ballast, 0.25, bump=1.0))
-    wood = paint(sleepers, 0.9, dirt=0.6, bump=0.4)
-    for s in np.arange(0.3, path.length, 0.62):
+        p.sweep(line, shape, under)
+    tie = {"wood": photo("weathered_planks", 1.6, tint="#6d5a48", tint_amount=0.55, stain=0.5, bump=1.0), "concrete": photo("concrete_floor_worn_001", 2.0, brightness=1.15, stain=0.35), "steel": enamel("#5b4334", 0.6, 0.7, coat=0.0)}[sleepers] if isinstance(sleepers, str) else sleepers
+    rust, dark = enamel("#5a3d2c", 0.7, 0.6, "#3a2a20", metal=0.2, coat=0.0), enamel("#4d4540", 0.5, 0.5, metal=0.6)
+    half = gauge / 2 + 0.52
+    rng = np.random.default_rng(seed)
+    near = reach or (0, path.length)
+    for s in np.arange(0.3, path.length, spacing):
         at, heading = path.pose(s, 0.5)
-        p.box((0.22, 2.1, 0.14), (at[0], at[1], at[2] + 0.05), wood, 0.02, (0, 0, heading))
-    steel, shine = paint(rail, 0.6, 0.4, dirt=0.6), paint("#c9c6c0", 0.22, 0.9, dirt=0.1)
+        close = near[0] - 3 < s < near[1] + 3
+        with p.at((at[0], at[1], at[2]), (0, 0, heading + rng.normal(0, 0.5))):
+            if close:
+                p.pill((0.23, half * 2 + rng.normal(0, 0.015), 0.16), (0, rng.normal(0, 0.01), 0.055), tie, 0.018, steps=2)
+                for y in (-gauge / 2, gauge / 2):
+                    p.box((0.17, 0.32, 0.018), (0, y, 0.143), rust, 0.004)
+                    for d in (-0.105, 0.105):
+                        p.cylinder(0.02, 0.05, (d * 0.55, y + d, 0.165), dark, "z", 6)
+                        p.box((0.06, 0.05, 0.016), (d * 0.55, y + d * 0.8, 0.158), dark, 0.004)
+            else:
+                p.box((0.23, half * 2, 0.16), (0, 0, 0.055), tie, 0.01)
+    web, head = enamel(rail, 0.7, 0.6, "#3c2a20", metal=0.3, coat=0.0), paint("#cfcac8", 0.34, 0.9, dirt=0.1)
     for side in (-gauge / 2, gauge / 2):
-        q = path.offset(side).points
-        p.sweep(q, [(-0.07, 0.1), (-0.035, 0.13), (-0.035, 0.25), (0.035, 0.25), (0.035, 0.13), (0.07, 0.1)], steel)
-        p.sweep(q, [(-0.036, 0.252), (0.036, 0.252)], shine)
+        q = path.offset(side + math.copysign(0.032, side)).points
+        base = 0.15
+        section = [(-0.064, 0), (-0.064, 0.011), (-0.02, 0.024), (-0.008, 0.04), (-0.008, 0.108), (-0.03, 0.122), (-0.032, 0.146), (-0.026, 0.153)]
+        section = section + [(-a, b) for a, b in section[::-1]]
+        p.sweep(q, [(a, b + base) for a, b in section], web)
+        p.sweep(q, [(-0.027, 0.1525 + base), (-0.014, 0.156 + base), (0.014, 0.156 + base), (0.027, 0.1525 + base)], head, True)
+    if density:
+        count = int((near[1] - near[0]) * 4.6 * density)
+        s, across = rng.uniform(*near, count), rng.uniform(-2.35, 2.35, count)
+        q = path.point(s)
+        turn = np.radians(path.heading(s))
+        level = np.interp(across, [a for a, _ in shape], [b for _, b in shape])
+        keep = ~((np.abs(np.abs(across) - gauge / 2) < 0.075) | ((np.abs((s - 0.3 + spacing / 2) % spacing - spacing / 2) < 0.125) & (np.abs(across) < half) & (rng.random(count) < 0.93)))
+        at = np.stack([q[:, 0] + np.sin(turn) * across, q[:, 1] - np.cos(turn) * across, q[:, 2] + level + rng.uniform(-0.03, 0.02, count)], 1)[keep]
+        stones(at, 0.034, seed, tuple(ballast) if len(ballast) == 4 else (*ballast, ballast[1])[:4])
     return p
 
 

@@ -1,0 +1,159 @@
+{
+  "about": "A vermilion railcar runs beside golden winter fields at the foot of a dark mountain, lit from behind.",
+  "traced": true,
+  "seed": 3,
+  "lens": {
+    "eye": [0, 0, 12.7], "down": 4.3, "field": 23.8, "ring": 0.3,
+    "blur": [[[720, 1290], 0], [{"x": 720, "y": 1120, "depth": 86}, 0], [[720, 1700], 24], [{"x": 500, "y": 300, "depth": 900}, -28], [[300, 830], -11]]
+  },
+  "sky": {"photo": "kloofendal_48d_partly_cloudy_puresky", "strength": 0.8, "turn": 35, "seen": 5.3},
+  "sun": {"azimuth": 52, "height": 34, "strength": 6.0, "color": "#ffdfae", "softness": 0.5},
+  "finish": {"exposure": 0.42, "warmth": 0.05, "roll": 0.6, "contrast": 1.36, "saturation": 1.08, "clarity": 0.2, "vignette": 0.16, "sharpen": 0.4, "bloom": 0.05},
+  "materials": {
+    "straw": {"photo": "withered_grass", "size": 3.2, "tint": "#cb9f52", "tint_amount": 0.62, "brightness": 0.95, "stain": 0.55, "stain_color": "#7a552a", "stain_size": 4, "bump": 1.0, "rough": 0.9},
+    "stubble": {"photo": "withered_grass", "size": 2.2, "tint": "#b28b48", "tint_amount": 0.55, "brightness": 0.9, "stain": 0.65, "stain_color": "#5f4323", "stain_size": 3, "bump": 1.2, "rough": 0.9},
+    "olive": {"photo": "withered_grass", "size": 3, "tint": "#5c5531", "tint_amount": 0.8, "brightness": 0.6, "stain": 0.5, "stain_size": 4, "bump": 1.0, "rough": 0.95},
+    "soil": {"photo": "brown_mud_leaves_01", "size": 2.6, "tint": "#5a4330", "tint_amount": 0.6, "brightness": 0.75, "stain": 0.5, "stain_size": 3, "bump": 1.2, "rough": 0.95},
+    "ditch": {"photo": "brown_mud_dry", "size": 2, "tint": "#2e2418", "tint_amount": 0.7, "brightness": 0.45, "rough": 0.9},
+    "cream": {"photo": "white_stucco", "size": 2.4, "tint": "#a89f8a", "tint_amount": 0.92, "brightness": 0.95, "stain": 0.25, "bump": 0.3},
+    "sand": {"photo": "white_stucco", "size": 2.4, "tint": "#877b67", "tint_amount": 0.9, "brightness": 0.95, "stain": 0.3, "bump": 0.3},
+    "slate": {"photo": "white_stucco", "size": 2.4, "tint": "#4e4b52", "tint_amount": 0.9, "brightness": 0.85, "stain": 0.3, "bump": 0.3},
+    "brick": {"photo": "brick_wall_006", "size": 2.4, "tint": "#6b2f24", "tint_amount": 0.55, "brightness": 0.85, "stain": 0.3},
+    "maroon": {"enamel": "#4c1712", "rough": 0.3, "dirt": 0.35, "coat": 0.4},
+    "whitewash": {"photo": "white_stucco", "size": 2.0, "tint": "#c4c1c4", "tint_amount": 0.9, "brightness": 0.95, "stain": 0.35, "bump": 0.25},
+    "iron": {"photo": "box_profile_metal_sheet", "size": 1.6, "brightness": 0.45, "tint": "#4a2a22", "tint_amount": 0.8, "stain": 0.5},
+    "teal": {"photo": "white_stucco", "size": 2.4, "tint": "#6d7a7e", "tint_amount": 0.9, "brightness": 0.95, "stain": 0.35},
+    "pink": {"photo": "white_stucco", "size": 2.4, "tint": "#7d6353", "tint_amount": 0.9, "brightness": 0.9, "stain": 0.3},
+    "white tin": {"enamel": "#d5d4ce", "rough": 0.34, "dirt": 0.4, "dirt_color": "#8b7a66", "metal": 0.15, "coat": 0.2},
+    "sleeper": {"photo": "concrete_floor_worn_001", "size": 1.6, "tint": "#dcc28c", "tint_amount": 0.8, "brightness": 1.9, "stain": 0.45},
+    "rusty tin": {"photo": "corrugated_iron", "size": 3, "tint": "#8a5a44", "tint_amount": 0.55, "brightness": 1.1, "stain": 0.5}
+  },
+  "plants": {
+    "golden reeds": {"kind": "reeds", "count": 6, "height": 0.95, "blades": 150, "lean": 0.8, "root": 0.24, "plume": 0.35, "colors": ["#7d6b45", "#cba973", "#f4e6bd"]},
+    "low reeds": {"kind": "reeds", "count": 6, "height": 0.5, "blades": 240, "lean": 0.9, "root": 0.18, "colors": ["#7c683f", "#c09f64", "#ecd29e"]},
+    "brown reeds": {"kind": "reeds", "count": 6, "height": 1.0, "blades": 130, "lean": 0.75, "root": 0.26, "plume": 0.2, "first": 20, "colors": ["#3f3426", "#7d6a4d", "#c4ac80"]},
+    "marsh": {"kind": "reeds", "count": 5, "height": 1.7, "blades": 240, "width": 0.02, "lean": 0.4, "root": 0.3, "first": 40, "colors": ["#34331b", "#5f5a30", "#9c8a50"]},
+    "scrub": {"kind": "bare_tree", "count": 4, "height": 1.5, "bark": "#5d452f"},
+    "bare tree": {"kind": "bare_tree", "count": 4, "height": 3.2, "bark": "#5a4430"},
+    "shrub": {"kind": "bush", "count": 3, "size": 1.5, "colors": ["#3a4420", "#6d7434", "#a7a052"], "leaves": 2600, "leaf": 0.07},
+    "broadleaf": {"kind": "tree", "count": 4, "height": 11, "width": 9, "colors": ["#1b2c1f", "#2a3d24", "#434f2c"], "leaves": 3500, "leaf": 0.5},
+    "cedar": {"kind": "conifer", "count": 3, "height": 14, "width": 6, "colors": ["#16261c", "#213424", "#36452b"], "leaves": 2600, "leaf": 0.5},
+    "bamboo": {"kind": "tree", "count": 3, "height": 12, "width": 8, "first": 20, "colors": ["#2f4219", "#56692a", "#7f8540"], "leaves": 7000, "leaf": 0.4, "trunk": 0.08},
+    "stone": {"kind": "rock", "count": 5, "size": 0.35, "color": "#8a7a68"}
+  },
+  "lines": {
+    "main": [[345, 795], [392, 865], [452, 960], [505, 1040], [640, 1205], [732, 1340], [846, 1500], [985, 1700], [1130, 1910], [1290, 2140]],
+    "bank": [[-150, 1062], [40, 1042], [130, 1044], [210, 1072], [310, 1092], [430, 1116]],
+    "ditch 1": {"smooth": false, "through": [[-200, 1110], [372, 1110]]},
+    "ditch 2": {"smooth": false, "through": [[-200, 1452], [430, 1444]]},
+    "ditch 3": {"smooth": false, "through": [[-200, 1762], [300, 1782], [520, 1815]]}
+  },
+  "add": [
+    {"kind": "ground", "area": [{"m": [-400, 12]}, {"m": [400, 12]}, {"m": [400, 640]}, {"m": [-400, 640]}], "material": "straw", "top": -0.02},
+    {"kind": "ground", "area": [[-400, 1114], [370, 1114], [380, 1215], [-400, 1222]], "material": "stubble", "top": 0.0},
+    {"kind": "ground", "area": [[-400, 812], [372, 812], [398, 940], [-400, 950]], "material": "olive", "top": 0.02},
+    {"kind": "ground", "area": [[362, 800], [430, 860], [510, 1000], [600, 1160], [700, 1340], [830, 1560], [1000, 1850], [1040, 2100], [420, 2100], [470, 1600], [420, 1300], [370, 1120], [385, 960], [350, 800]], "material": "soil", "top": 0.03},
+    {"kind": "strip", "line": "ditch 1", "width": 0.55, "material": "ditch"},
+    {"kind": "strip", "line": "ditch 2", "width": 0.35, "material": "ditch"},
+    {"kind": "strip", "line": "ditch 3", "width": 0.35, "material": "ditch"},
+    {"kind": "section", "line": "bank", "shape": [[-2.2, -0.05], [-1.2, 0.5], [-0.2, 0.8], [0.8, 0.55], [2.0, -0.05]], "material": "soil", "smooth": true},
+
+    {"kind": "grass", "note": "mown stubble", "area": [[-10, 1112], [372, 1112], [440, 1300], [470, 1700], [560, 1930], [-10, 1930]], "count": 42000, "height": 0.09, "width": 0.012, "colors": ["#8e7a4e", "#c9a767", "#ead9a4"], "blades": 4, "spread": 0.1, "patches": 0.7, "patch": 3.0, "clear": [["ditch 1", 0.7], ["ditch 2", 0.4], ["ditch 3", 0.4]]},
+    {"kind": "grass", "note": "far field", "area": [[-10, 966], [390, 966], [380, 1100], [-10, 1100]], "count": 9000, "height": 0.12, "width": 0.02, "colors": ["#98844f", "#cab06c", "#ebdaa4"], "blades": 4, "spread": 0.2, "patches": 0.6},
+    {"kind": "scatter", "note": "reed bed", "plant": "golden reeds", "area": [[-10, 1216], [120, 1200], [250, 1214], [400, 1196], [455, 1300], [420, 1420], [250, 1446], [120, 1424], [-10, 1440]], "count": 1000, "size": [0.35, 1.25], "patches": 2.4, "patch": 1.7},
+    {"kind": "scatter", "plant": "low reeds", "area": [[-10, 1200], [390, 1200], [455, 1300], [440, 1442], [-10, 1446]], "count": 900, "size": [0.5, 1.4], "patches": 1.0, "patch": 1.2, "seed": 2},
+    {"kind": "scatter", "plant": "low reeds", "area": [[-10, 1456], [470, 1450], [560, 1700], [640, 1930], [-10, 1930]], "count": 620, "size": [0.4, 1.1], "patches": 1.6, "patch": 1.6, "seed": 3},
+    {"kind": "scatter", "plant": "golden reeds", "area": [[-10, 960], [396, 940], [400, 972], [-10, 972]], "count": 420, "size": [0.7, 1.2], "seed": 4},
+    {"kind": "scatter", "plant": "golden reeds", "area": [[330, 975], [440, 985], [470, 1060], [420, 1115], [330, 1080]], "count": 150, "size": [0.5, 1.0], "patches": 0.6, "seed": 5},
+    {"kind": "scatter", "plant": "golden reeds", "area": [[-10, 1006], [70, 1010], [150, 1040], [230, 1068], [330, 1090], [420, 1112], [300, 1100], [120, 1056], [-10, 1052]], "count": 620, "size": [0.25, 0.7], "z": 0.45, "seed": 6},
+    {"kind": "scatter", "note": "dark tufts on the bank", "plant": "brown reeds", "area": [[-10, 1020], [70, 1022], [150, 1050], [230, 1078], [330, 1100], [420, 1120], [300, 1112], [120, 1070], [-10, 1064]], "count": 420, "size": [0.2, 0.6], "z": 0.3, "seed": 33},
+    {"kind": "scatter", "note": "loose dark tufts in the mown field", "plant": "low reeds", "area": [[-10, 1120], [360, 1120], [375, 1200], [-10, 1200]], "count": 160, "size": [0.15, 0.5], "patches": 1.6, "patch": 1.4, "seed": 34},
+    {"kind": "scatter", "plant": "marsh", "area": [[-10, 818], [370, 818], [396, 938], [-10, 944]], "count": 2600, "size": [0.6, 1.1], "seed": 7},
+    {"kind": "scatter", "note": "dark undergrowth between the reeds", "plant": "brown reeds", "area": [[-10, 1230], [400, 1220], [450, 1310], [430, 1430], [-10, 1436]], "count": 380, "size": [0.25, 0.75], "patches": 2.0, "patch": 1.2, "seed": 22},
+    {"kind": "scatter", "note": "brush beside the line", "plant": "brown reeds", "area": [[400, 1090], [490, 1050], [590, 1200], [660, 1370], [780, 1580], [950, 1880], [970, 1930], [560, 1930], [470, 1700], [440, 1440], [400, 1230]], "count": 1250, "size": [0.25, 1.05], "patches": 1.8, "patch": 1.8, "seed": 8},
+    {"kind": "scatter", "plant": "scrub", "area": [[430, 1180], [520, 1180], [620, 1340], [740, 1560], [860, 1800], [560, 1800], [470, 1500]], "count": 260, "size": [0.4, 1.0], "seed": 9},
+    {"kind": "scatter", "plant": "golden reeds", "area": [[480, 1400], [620, 1420], [740, 1700], [800, 1930], [560, 1930], [480, 1600]], "count": 210, "size": [0.4, 0.9], "patches": 1.4, "seed": 10},
+    {"kind": "scatter", "plant": "brown reeds", "area": [[395, 850], [440, 880], [520, 1000], [560, 1090], [470, 1060], [400, 960]], "count": 420, "size": [0.4, 0.9], "seed": 11},
+    {"kind": "scatter", "plant": "golden reeds", "area": [[410, 830], [480, 860], [560, 955], [520, 950], [440, 880]], "count": 300, "size": [0.6, 1.2], "seed": 12},
+    {"kind": "grass", "note": "right verge", "area": [[800, 1285], [1090, 1290], [1090, 1800], [960, 1560]], "count": 16000, "height": 0.16, "width": 0.014, "colors": ["#8e7a4e", "#c9a767", "#ead9a4"], "blades": 4, "patches": 0.5, "seed": 13},
+    {"kind": "scatter", "plant": "low reeds", "area": [[800, 1295], [870, 1295], [1090, 1520], [1090, 1800], [960, 1560]], "count": 330, "size": [0.4, 1.0], "patches": 1.0, "seed": 14},
+    {"kind": "scatter", "plant": "stone", "area": [[790, 1280], [860, 1300], [1080, 1620], [1080, 1760]], "count": 140, "size": [0.25, 0.8], "flat": true, "seed": 15},
+    {"kind": "scatter", "plant": "stone", "area": [[260, 1040], [370, 1044], [372, 1058], [262, 1054]], "count": 90, "size": [0.4, 0.9], "flat": true, "seed": 16},
+
+    {"kind": "track", "line": "main", "reach": [[505, 1040], [1130, 1910]], "lift": 0.25, "sleepers": "sleeper", "spacing": 1.3, "rail": "#9c948e", "ballast": ["#5a4030", "#3c2a20", "#7d5f4a", "#2c211b"], "density": 300},
+    {"kind": "train", "train": "jnr_kiha_47", "line": "main", "front": [716, 1312], "speed": 11, "lift": 0.556},
+
+    {"kind": "ridge", "note": "mountain", "depth": 900, "crest": [[-300, 230], [0, 205], [60, 190], [180, 138], [260, 152], [430, 186], [620, 230], [760, 275], [880, 312], [985, 352], [1100, 350], [1400, 330]], "colors": ["#0f1c1b", "#152724", "#0a1513"], "rough": 20, "haze": "#6f8f92", "mist": 0.035, "scale": 14},
+    {"kind": "ridge", "note": "wooded foothill", "depth": 520, "crest": [[-300, 640], [0, 650], [150, 640], [330, 610], [480, 560], [600, 505], [700, 470], [850, 440], [1000, 420], [1400, 400]], "colors": ["#121f17", "#1a2c1e", "#0d1812"], "rough": 7, "haze": "#6f8f92", "mist": 0.02, "scale": 5, "woods": {"plants": ["broadleaf", "cedar"], "count": 3400, "side": 0.29, "size": [0.7, 1.2]}},
+    {"kind": "scatter", "plant": "broadleaf", "area": [[560, 700], [1080, 640], [1080, 770], [560, 775]], "count": 1, "size": [0.7, 1.1]},
+    {"kind": "scatter", "plant": "bamboo", "area": [{"x": 570, "y": 676, "depth": 318}, {"x": 561, "y": 673, "depth": 318}, {"x": 641, "y": 730, "depth": 334}, {"x": 568, "y": 709, "depth": 312}, {"x": 563, "y": 676, "depth": 310}, {"x": 642, "y": 732, "depth": 336}, {"x": 629, "y": 683, "depth": 314}, {"x": 611, "y": 724, "depth": 338}, {"x": 637, "y": 675, "depth": 327}, {"x": 616, "y": 707, "depth": 308}, {"x": 595, "y": 675, "depth": 342}, {"x": 636, "y": 710, "depth": 314}, {"x": 640, "y": 712, "depth": 340}, {"x": 634, "y": 707, "depth": 319}, {"x": 608, "y": 701, "depth": 307}, {"x": 577, "y": 731, "depth": 302}, {"x": 704, "y": 711, "depth": 313}, {"x": 848, "y": 690, "depth": 315}, {"x": 984, "y": 654, "depth": 319}, {"x": 750, "y": 712, "depth": 312}, {"x": 795, "y": 727, "depth": 314}, {"x": 855, "y": 747, "depth": 305}, {"x": 708, "y": 658, "depth": 334}, {"x": 872, "y": 659, "depth": 315}, {"x": 742, "y": 689, "depth": 302}, {"x": 896, "y": 746, "depth": 343}, {"x": 907, "y": 755, "depth": 301}, {"x": 775, "y": 756, "depth": 335}, {"x": 811, "y": 753, "depth": 328}, {"x": 931, "y": 667, "depth": 309}, {"x": 821, "y": 646, "depth": 317}, {"x": 974, "y": 672, "depth": 300}, {"x": 703, "y": 650, "depth": 335}, {"x": 797, "y": 666, "depth": 304}, {"x": 980, "y": 684, "depth": 309}, {"x": 708, "y": 635, "depth": 308}, {"x": 890, "y": 648, "depth": 302}, {"x": 835, "y": 661, "depth": 345}, {"x": 726, "y": 698, "depth": 335}, {"x": 811, "y": 758, "depth": 321}, {"x": 761, "y": 682, "depth": 302}, {"x": 814, "y": 661, "depth": 340}, {"x": 935, "y": 694, "depth": 301}, {"x": 765, "y": 660, "depth": 309}, {"x": 758, "y": 743, "depth": 306}, {"x": 705, "y": 751, "depth": 325}, {"x": 982, "y": 681, "depth": 341}, {"x": 883, "y": 732, "depth": 334}, {"x": 836, "y": 640, "depth": 309}, {"x": 948, "y": 747, "depth": 342}, {"x": 789, "y": 715, "depth": 336}, {"x": 880, "y": 736, "depth": 324}, {"x": 883, "y": 719, "depth": 312}, {"x": 962, "y": 754, "depth": 303}, {"x": 976, "y": 755, "depth": 330}, {"x": 703, "y": 747, "depth": 306}, {"x": 976, "y": 716, "depth": 303}, {"x": 739, "y": 712, "depth": 326}, {"x": 910, "y": 750, "depth": 310}, {"x": 691, "y": 750, "depth": 301}], "z": -6, "size": [0.35, 0.95]},
+
+    {"kind": "home", "note": "tiled villa", "at": [920, 1250], "turn": 5, "seed": 1, "blocks": [
+      {"area": [0, 7.4, 0, 7.5], "walls": [[6.1, "sand"]], "pipes": [[-0.08, -0.08]],
+        "windows": [{"side": "front", "at": 2.15, "z": 4.65, "size": [1.7, 1.1], "curtain": "full"}, {"side": "left", "at": 3.4, "z": 4.7, "size": [1.2, 0.9]}],
+        "roof": {"kind": "hip", "cover": "tile", "color": "#3a3d42", "rise": 2.0, "over": 0.7}},
+      {"area": [-1.4, 7.4, -1.7, 3.2], "walls": [[3.0, "sand"]], "pipes": [[-1.48, -1.78]],
+        "windows": [{"side": "front", "at": -0.2, "z": 1.7, "size": [1.0, 1.0]}, {"side": "left", "at": 0.4, "z": 1.6, "size": [1.4, 1.1]}],
+        "roof": {"kind": "hip", "cover": "tile", "color": "#24272c", "rise": 1.25, "over": 0.65}}
+    ]},
+    {"kind": "parts", "note": "low storehouse with a red-brown roof edge", "at": [855, 1272], "turn": 5, "items": [
+      ["slab", {"x0": 0.5, "x1": 7, "y0": 0, "y1": 2.2, "z0": 0, "z1": 0.68, "material": "iron", "bevel": 0.01}],
+      ["slab", {"x0": 0.5, "x1": 7, "y0": 0.03, "y1": 2.2, "z0": 0.68, "z1": 1.9, "material": "whitewash", "bevel": 0.01}],
+      ["slab", {"x0": 0, "x1": 7.2, "y0": -0.35, "y1": 2.3, "z0": 1.85, "z1": 2.68, "material": "maroon", "bevel": 0.02}],
+      ["slab", {"x0": -0.06, "x1": 7.26, "y0": -0.41, "y1": 2.36, "z0": 2.68, "z1": 2.74, "material": "#3b1510", "bevel": 0.01}]
+    ]},
+    {"kind": "home", "note": "cream house with a white tin roof", "at": [757, 1037], "turn": 2, "seed": 3, "blocks": [
+      {"area": [0, 9.8, 0, 7.5], "walls": [[2.6, "slate"], [4.45, "cream"]], "frame": "#4a5358", "trim": "#3d3b40",
+        "windows": [{"side": "front", "at": 2.3, "z": 3.5, "size": [0.75, 1.2], "style": "cross"}, {"side": "front", "at": 6.4, "z": 3.5, "size": [1.3, 1.1]}, {"side": "front", "at": 3.4, "z": 1.05, "size": [0.8, 1.9], "style": "single"}, {"side": "front", "at": 6.6, "z": 1.3, "size": [1.6, 1.2], "curtain": "part"}],
+        "roof": {"cover": "sheet", "color": "white tin", "rise": 2.3, "over": 0.45, "gable": "cream", "gutter": "#d0cdc4"}},
+      {"area": [-3.0, 0.02, -0.5, 6.0], "walls": [[2.95, "brick"], [5.1, "cream"]], "frame": "#4a5358", "trim": "#2f2b2c",
+        "windows": [{"side": "front", "at": -0.9, "z": 3.95, "size": [1.35, 1.05]}, {"side": "left", "at": 1.2, "z": 3.95, "size": [0.6, 1.1], "style": "single"}, {"side": "left", "at": 3.4, "z": 3.95, "size": [0.6, 1.1], "style": "single"}],
+        "roof": {"cover": "slate", "color": "rusty tin", "rise": 1.75, "over": 0.4, "gable": "cream", "gutter": "#cfc3a6"}}
+    ]},
+    {"kind": "parts", "note": "tin lean-to roofs", "at": [735, 1050], "turn": 4, "items": [
+      ["box", {"size": [3.2, 1.8, 0.05], "at": [-0.6, 0.6, 2.0], "material": "white tin", "rot": [16, -6, 8]}],
+      ["box", {"size": [1.9, 1.6, 0.05], "at": [1.3, 1.4, 2.7], "material": "white tin", "rot": [22, 5, -12]}],
+      ["box", {"size": [2.6, 1.2, 1.9], "at": [-0.4, 0.8, 0.9], "material": "slate"}],
+      ["cylinder", {"radius": 0.04, "length": 2.6, "at": [1.9, 0.7, 1.3], "material": "#5b5650"}]
+    ]},
+    {"kind": "home", "note": "white shed", "at": [738, 1132], "turn": 4, "seed": 6, "blocks": [
+      {"area": [0, 2.3, 0, 1.9], "walls": [[1.85, "whitewash"]], "windows": [{"side": "front", "at": 0.7, "z": 0.85, "size": [0.75, 1.6], "style": "single", "sill": false}], "roof": {"kind": "lean", "cover": "corrugated", "color": "white tin", "rise": 0.22, "over": 0.18}}
+    ]},
+    {"kind": "home", "note": "blue-grey house", "at": [536, 956], "turn": 5, "seed": 7, "blocks": [
+      {"area": [0, 4.9, 0, 5], "walls": [[2.7, "teal"]], "windows": [{"side": "front", "at": 1.4, "z": 1.4, "size": [1.5, 1.5]}, {"side": "front", "at": 3.6, "z": 1.4, "size": [1.4, 1.5], "curtain": "part"}], "roof": {"kind": "hip", "cover": "tile", "color": "#2c3036", "rise": 1.1}},
+      {"area": [0.6, 5.6, 1.5, 8], "walls": [[5.0, "pink"]], "windows": [{"side": "front", "at": 4.0, "z": 3.9, "size": [0.9, 0.9]}], "roof": {"kind": "hip", "cover": "slate", "color": "#7a5a4a", "rise": 1.3}}
+    ]},
+    {"kind": "home", "note": "white house", "at": [452, 858], "turn": 6, "seed": 8, "blocks": [
+      {"area": [0, 4.6, 0, 6], "walls": [[2.2, "slate"], [4.2, "teal"]], "windows": [{"side": "front", "at": 1.3, "z": 3.1, "size": [1.0, 1.0]}, {"side": "front", "at": 3.2, "z": 3.1, "size": [1.0, 1.0]}], "roof": {"cover": "tile", "along": "y", "color": "#6e747c", "rise": 1.5, "gable": "teal"}}
+    ]},
+    {"kind": "scatter", "note": "gardens in the village", "plant": "broadleaf", "area": [[470, 790], [1080, 790], [1080, 860], [900, 850], [560, 835]], "count": 150, "size": [0.3, 0.8], "seed": 31},
+    {"kind": "scatter", "plant": "shrub", "area": [[400, 790], [700, 800], [760, 860], [480, 850]], "count": 60, "size": [0.8, 2.2], "seed": 32},
+    {"kind": "village", "area": [[480, 800], [1080, 800], [1080, 880], [940, 880], [560, 850]], "count": 8, "wide": [4.5, 7.0], "high": [3.0, 4.0], "walls": ["#8d8577", "#6f665f", "#7f776a", "#5f5b58", "#77675a"], "roofs": ["#3e4146", "#4f3a32", "#55575b", "#2c2f35", "#5f5d59"], "seed": 2},
+    {"kind": "village", "area": [[210, 786], [590, 786], [470, 812], [215, 800]], "count": 9, "wide": [3.0, 4.8], "high": [2.0, 2.8], "walls": ["#8d8577", "#6f665f", "#7f685e", "#6a6662"], "roofs": ["#3e4146", "#4f3a32", "#55575b"], "seed": 5},
+
+    {"kind": "plant", "plant": "bare tree", "at": [212, 1034], "size": 1.0},
+    {"kind": "plant", "plant": "bare tree", "at": [778, 1122], "size": 1.05},
+    {"kind": "plant", "plant": "bare tree", "at": [802, 1144], "size": 0.95},
+    {"kind": "plant", "plant": "bare tree", "at": [826, 1190], "size": 0.8},
+    {"kind": "plant", "plant": "bare tree", "at": [694, 1010], "size": 1.1},
+    {"kind": "scatter", "plant": "shrub", "area": [[812, 1190], [850, 1200], [850, 1275], [806, 1240]], "count": 14, "size": [0.35, 0.8]},
+    {"kind": "scatter", "plant": "shrub", "area": [[836, 1050], [880, 1045], [880, 1095], [820, 1095]], "count": 9, "size": [0.6, 1.1]},
+    {"kind": "scatter", "plant": "shrub", "area": [[470, 880], [530, 890], [560, 960], [500, 940]], "count": 14, "size": [0.6, 1.2]},
+    {"kind": "parts", "note": "line-side signs", "at": [446, 1088], "items": [
+      ["cylinder", {"radius": 0.035, "length": 1.6, "at": [0, 0, 0.8], "material": "#2b2a28"}],
+      ["box", {"size": [0.2, 0.05, 0.42], "at": [0, 0, 1.45], "material": "#20201f"}],
+      ["cylinder", {"radius": 0.035, "length": 1.9, "at": [0.85, -0.6, 0.95], "material": "#2b2a28"}],
+      ["pill", {"size": [0.2, 0.05, 0.4], "at": [0.85, -0.6, 1.75], "material": "#7fb0c8"}],
+      ["cylinder", {"radius": 0.03, "length": 0.9, "at": [1.1, -2.6, 0.45], "material": "#2b2a28"}],
+      ["pill", {"size": [0.14, 0.05, 0.3], "at": [1.1, -2.6, 0.75], "material": "#e4e4e0"}]
+    ]},
+    {"kind": "parts", "note": "relay box on a post", "at": [932, 1434], "items": [
+      ["cylinder", {"radius": 0.04, "length": 1.5, "at": [0, 0, 0.6], "material": "#5a5650"}],
+      ["pill", {"size": [0.46, 0.34, 0.66], "at": [0.16, 0, 1.24], "material": "#cfd2d2"}],
+      ["pill", {"size": [0.52, 0.42, 0.05], "at": [0.16, 0, 1.6], "material": "#dcdedd"}],
+      ["pill", {"size": [0.4, 0.02, 0.56], "at": [0.16, -0.175, 1.23], "material": "#c4c8c8", "radius": 0.01}]
+    ]},
+    {"kind": "kit", "thing": "pole", "at": [1075, 1000], "turn": 10, "height": 9, "arms": 2, "color": "#8a857c"},
+    {"kind": "kit", "thing": "pole", "at": [640, 985], "turn": 10, "height": 8, "arms": 2, "color": "#8a857c"}
+  ]
+}

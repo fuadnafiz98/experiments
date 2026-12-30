@@ -294,24 +294,75 @@ def ladder(p, a, b, width, depth, color, rungs):
         p.beam(m - side * width / 2, m + side * width / 2, 0.06, metal)
 
 
-def car(color="#c8ccce", lamps=None, tail=None, tall=False):
-    """Build a passenger car, or a boxy one when tall is set."""
+def car(color="#c8ccce", lamps=None, tail=None, tall=False, taxi=False):
+    """Build a passenger car, or a boxy one when tall is set, as one smooth curved body."""
     p = Part("car")
-    skin = paint(color, 0.25, coat=0.8, dirt=0.1)
-    roof = 1.72 if tall else 1.45
-    p.prism([(-2.15, 0.35), (2.15, 0.35), (2.2, 0.7), (1.95, 0.88), (1.0, 0.98), (-2.05, 1.0), (-2.2, 0.75)], -0.87, 0.87, skin)
-    p.prism([(-1.95, 0.98), (1.0, 0.96), (0.35, roof - 0.04), (0.1, roof), (-1.35, roof), (-1.6, roof - 0.05)], -0.77, 0.77, skin)
-    p.box((0.04, 1.36, 0.6), (0.72, 0, (roof + 0.95) / 2), glass(), 0.03, (0, -math.degrees(math.atan2(0.65, roof - 1.0)), 0))
-    p.box((0.04, 1.3, 0.5), (-1.79, 0, (roof + 0.98) / 2), glass(), 0.03, (0, math.degrees(math.atan2(0.35, roof - 1.03)), 0))
+    skin = enamel(color, 0.18, 0.12)
+    pane, rubber = glass(), enamel("#101113", 0.5, 0.3)
+    roof = 1.7 if tall else 1.44
+    if tall:
+        low = [(-2.15, 0.72), (-2.12, 0.98), (-1.9, 1.02), (0.95, 1.0), (1.75, 0.93), (2.08, 0.8), (2.18, 0.62)]
+        high = [(-2.12, 0.99), (-1.98, roof - 0.12), (-1.8, roof - 0.02), (-0.6, roof), (0.35, roof - 0.04), (0.62, roof - 0.14), (1.4, 0.97)]
+    else:
+        low = [(-2.2, 0.7), (-2.16, 0.93), (-1.95, 1.0), (0.95, 0.95), (1.7, 0.85), (2.08, 0.72), (2.2, 0.56)]
+        high = [(-1.92, 1.0), (-1.45, roof - 0.12), (-1.2, roof - 0.03), (-0.4, roof), (0.15, roof - 0.04), (0.4, roof - 0.13), (1.25, 0.93)]
+    low, high = np.array(low), np.array(high)
+    stations = np.linspace(low[0, 0], low[-1, 0], 57)
+    rows = []
+    for x in stations:
+        shoulder = np.interp(x, low[:, 0], low[:, 1])
+        crown = np.interp(x, high[:, 0], high[:, 1], left=shoulder, right=shoulder)
+        crown = max(crown, shoulder + 0.012)
+        end = min(x - stations[0], stations[-1] - x)
+        half = 0.86 * (1 - 0.2 * max(0.0, 1 - end / 0.45) ** 2.2)
+        arch = 0.0
+        for wheel_x in (-1.32, 1.34):
+            arch = max(arch, math.sqrt(max(0.0, 0.37**2 - (x - wheel_x) ** 2)))
+        foot = max(0.24 + 0.16 * max(0.0, 1 - end / 0.3), 0.32 + arch if arch else 0.0)
+        foot = min(foot, shoulder - 0.05)
+        lean = 0.17 * (crown - shoulder) / 0.5
+        ring = [(half - 0.05, foot), (half, foot + 0.05), (half + 0.012, (foot + shoulder) / 2), (half, shoulder - 0.06), (half - 0.03, shoulder)]
+        for t in (0.12, 0.45, 0.78):
+            ring.append((half - 0.06 - lean * t, shoulder + (crown - shoulder) * t))
+        ring += [(half - 0.12 - lean, crown - (crown - shoulder) * 0.06), (half * 0.55, crown + 0.012), (0.0, crown + 0.025)]
+        ring = [(y, z) for y, z in ring]
+        rows.append([(x, y, z) for y, z in ring] + [(x, -y, z) for y, z in ring[-2::-1]])
+    v = np.array(rows)
+    n = v.shape[1]
+    half_ring = (n + 1) // 2
+    faces, windows = [], []
+    front, back = high[-1, 0], high[0, 0]
+    roof_front, roof_back = high[-2, 0], high[1, 0]
+    pillar = (roof_front + roof_back) / 2 + 0.12
+    for i in range(len(stations) - 1):
+        x = (stations[i] + stations[i + 1]) / 2
+        for k in range(n - 1):
+            m = min(k, n - 2 - k)
+            f = [i * n + k, i * n + k + 1, (i + 1) * n + k + 1, (i + 1) * n + k]
+            sloped = roof_front + 0.03 < x < front - 0.03 or back + 0.05 < x < roof_back - 0.03
+            side = 5 <= m <= 6 and back + 0.28 < x < front - 0.3 and abs(x - pillar) > 0.05
+            screen = m >= half_ring - 3 and sloped
+            (windows if side or screen else faces).append(f)
+    faces += [list(range(n)), list(range((len(stations) - 1) * n, len(stations) * n))[::-1]]
+    points = v.reshape(-1, 3)
+    p.raw(points, faces, skin, True)
+    p.raw(points, windows, pane, True)
+    p.pill((3.9, 1.5, 0.2), (0, 0, 0.33), rubber, 0.05)
     for s in (-1, 1):
-        p.prism([(-1.7, 1.0), (0.8, 1.0), (0.3, roof - 0.1), (-1.4, roof - 0.1)], s * 0.775 - 0.015, s * 0.775 + 0.015, glass())
-        for x in (-1.3, 1.35):
-            wheel(p, x, s * 0.76, 0.32, 0.22)
-        p.box((0.08, 0.36, 0.14), (2.14, s * 0.62, 0.72), light(*lamps) if lamps else paint("#f1efe2", 0.1, coat=1.0), 0.03)
-        p.box((0.08, 0.34, 0.18), (-2.15, s * 0.64, 0.82), light(*tail) if tail else paint("#a3150c", 0.15, coat=1.0), 0.03)
-        p.box((0.12, 0.2, 0.13), (0.75, s * 0.95, 1.05), skin, 0.03)
+        for x in (-1.32, 1.34):
+            wheel(p, x, s * 0.75, 0.32, 0.22)
+        p.pill((0.16, 0.36, 0.13), (2.03, s * 0.58, 0.68), light(*lamps) if lamps else paint("#f1efe2", 0.1, coat=1.0), 0.05, (0, 0, -s * 14))
+        if tall:
+            p.pill((0.09, 0.15, 0.42), (-2.09, s * 0.71, 0.93), light(*tail) if tail else paint("#a3150c", 0.15, coat=1.0), 0.04)
+        else:
+            p.pill((0.1, 0.44, 0.15), (-2.13, s * 0.55, 0.8), light(*tail) if tail else paint("#a3150c", 0.15, coat=1.0), 0.045)
+        p.pill((0.12, 0.2, 0.13), (0.75, s * 0.95, 1.02), skin, 0.04)
+    p.pill((0.02, 0.36, 0.17), (-2.2, 0, 0.72), light("#f4f2e6", 0.7) if tail else paint("#f4f2e6", 0.4), 0.01)
+    p.pill((0.02, 0.36, 0.17), (2.17, 0, 0.45), paint("#f4f2e6", 0.4), 0.01)
     if tail:
-        p.box((0.05, 0.4, 0.06), (-1.72, 0, roof - 0.12), light(*tail), 0.01)
+        p.pill((0.05, 0.4, 0.05), (roof_back - 0.02, 0, roof - 0.13), light(*tail), 0.015)
+    if taxi:
+        p.pill((0.16, 0.46, 0.15), (-0.2, 0, roof + 0.09), light("#ffd63a", 7.0), 0.05)
     return p
 
 
