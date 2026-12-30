@@ -30,7 +30,7 @@ function scale({ points, also = [], dots = [], equal }: Curve, width: number, he
 const DASHES = ["4 3", "1 3"]
 
 function Chart({ curve, side, base }: { curve: Curve; side: string[]; base: string[] }) {
-  const [WIDTH, HEIGHT] = matchMedia("(min-width: 640px)").matches ? [232, innerHeight < 660 ? 64 : 124] : [188, innerHeight < 660 ? 64 : 80]
+  const [WIDTH, HEIGHT] = matchMedia("(min-width: 640px)").matches ? [232, innerHeight < 660 ? 64 : innerHeight < 800 ? 90 : 124] : [188, innerHeight < 660 ? 64 : 80]
   const [over, setOver] = useState<number | null>(null)
   const { points, mark, also = [], dots = [], equal } = curve
   const { count, left, right, x, y, draw } = scale(curve, WIDTH, HEIGHT)
