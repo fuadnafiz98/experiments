@@ -27,7 +27,7 @@ python -m mini.closeup vehicles.tram
 
 `film` joins the shots in `reel.json` with their sound and writes `output/film.mp4`. `--together` renders the shots at the same time, which needs about 8 GB of memory. The still background of a shot is rendered once and kept with its frames, so a stopped render resumes. Delete `output/frames` after changing a scene.
 
-A draft still takes under a minute on four processor cores. A final 1080 x 1920 still takes about ten, and a final film frame about 45 seconds. Rendering uses the processor, because the lens is an OSL camera and Blender runs those only on the processor or on NVIDIA cards.
+A draft still takes under a minute on four processor cores. A final 1080 x 1920 still takes about ten, and a final film frame about 45 seconds. Blender prints `No module named 'oslquery'` while it starts a render, which is harmless. Rendering uses the processor, because the lens is an OSL camera and Blender runs those only on the processor or on NVIDIA cards.
 
 The sound is mixed from CC0 recordings on Freesound: [163431](https://freesound.org/s/163431/), [254778](https://freesound.org/s/254778/), [729433](https://freesound.org/s/729433/), [417658](https://freesound.org/s/417658/), [833749](https://freesound.org/s/833749/) and [842032](https://freesound.org/s/842032/).
 
