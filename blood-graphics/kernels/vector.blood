@@ -114,6 +114,12 @@ pub fn held(v: simd<f32, 4>, low: f32, high: f32) -> simd<f32, 4> {
     std.simd.f32x4.min(std.simd.f32x4.max(v, splat(low)), splat(high))
 }
 
+/// `v` with the lanes whose size is below `floor` set to zero.
+@inline(always)
+pub fn settled(v: simd<f32, 4>, floor: f32) -> simd<f32, 4> {
+    std.simd.f32x4.select(std.simd.f32x4.abs(v) >= splat(floor), v, splat(0.0))
+}
+
 /// `e` to the power of every lane, for `-80..80`, within about 4 parts in 100,000.
 @inline(always)
 @overflow(wrap)

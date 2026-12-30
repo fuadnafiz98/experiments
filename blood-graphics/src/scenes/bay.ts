@@ -393,18 +393,22 @@ export class Bay implements Scene {
       const block = kernel.reserve(side * side)
       const solid = kernel.floats(block)
       const turns = ROCKS.map((rock) => [Math.cos(rock.turn), Math.sin(rock.turn)])
-      for (let j = 0; j < side; j++)
-        for (let i = 0; i < side; i++) {
-          const [x, z] = [((i + 0.5) / side - 0.5) * WIDE, -((j + 0.5) / side) * WIDE - START]
-          for (let k = 0; k < ROCKS.length; k++) {
-            const rock = ROCKS[k]
-            const [a, b] = [x - rock.x, z - rock.z]
-            if (Math.abs(a) > 1.6 || Math.abs(b) > 1.6) continue
-            const [c, s] = turns[k]
+      for (let j = 0; j < side; j++) {
+        const z = -((j + 0.5) / side) * WIDE - START
+        for (let k = 0; k < ROCKS.length; k++) {
+          const rock = ROCKS[k]
+          const b = z - rock.z
+          if (Math.abs(b) > 1.6) continue
+          const c = turns[k][0]
+          const s = turns[k][1]
+          for (let i = 0; i < side; i++) {
+            const a = ((i + 0.5) / side - 0.5) * WIDE - rock.x
+            if (Math.abs(a) > 1.6) continue
             const far = Math.hypot((a * c + b * s) / rock.size[0], (-a * s + b * c) / rock.size[2])
             solid[j * side + i] = Math.max(solid[j * side + i], Math.min(1, Math.max(0, (0.95 - far) * 5)))
           }
         }
+      }
       return block
     }
     this.solid = walls(CELLS)

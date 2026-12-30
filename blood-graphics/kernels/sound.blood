@@ -101,12 +101,21 @@ pub fn water(mut out: [f32], rate: f32, many: u32, low: f32, high: f32, spread: 
                 if again < 0.5 { break }
                 at -= size
             }
-            if at < size { out[at] += turn.sin() * level * open }
+            if at < size { out[at] += sine(turn) * level * open }
             level *= less
             i += 1
         }
     }
     if again < 0.5 { finish(mut out) } else { even(mut out) }
+}
+
+/// The sine of an angle between minus pi and pi, within about 1 part in 100,000.
+@inline(always)
+priv fn sine(angle: f32) -> f32 {
+    let half = std.f32.PI * 0.5
+    let x = if angle > half { std.f32.PI - angle } else if angle < 0.0 - half { 0.0 - std.f32.PI - angle } else { angle }
+    let x2 = x * x
+    x * (1.0 + x2 * (-0.166_666_67 + x2 * (0.008_333_331 + x2 * (-0.000_198_409 + x2 * 0.000_002_752_6))))
 }
 
 /// A calm sea: soft noise that swells and draws back. It repeats without a seam.
@@ -116,18 +125,43 @@ pub fn sea(mut out: [f32], rate: f32, seed: u32) {
     let deep: f32 = 0.0
     let soft: f32 = 0.0
     let slow: f32 = 0.0
+    let step = 2.0 * std.f64.PI / size.to_f64()
+    let long = Turning { sine: 0.0, cosine: 1.0, sine_step: (step * 2.0).sin(), cosine_step: (step * 2.0).cos() }
+    let start: f64 = 1.0
+    let short = Turning { sine: start.sin(), cosine: start.cos(), sine_step: (step * 5.0).sin(), cosine_step: (step * 5.0).cos() }
     for k in 0..size * 2 {
         let i = if k >= size { k - size } else { k }
         let noise = graphics.hash01(seed + i.to_u32()) * 2.0 - 1.0
-        let t = i.to_f32() / size.to_f32() * 2.0 * std.f32.PI
-        let swell = 0.55 + 0.3 * (t * 2.0).sin() + 0.15 * (t * 5.0 + 1.0).sin()
+        let swell = 0.55 + 0.3 * long.sine.to_f32() + 0.15 * short.sine.to_f32()
         let wash = swell * swell
         soft += (noise - soft) * (0.03 + 0.16 * wash)
         slow += (soft - slow) * 0.35
         deep += (slow - deep) * 0.012
         if k >= size { out[i] = (slow - deep) * (0.12 + wash) }
+        long = turned(long)
+        short = turned(short)
     }
     even(mut out)
+}
+
+/// The sine and cosine of an angle that grows by the same step for every sample.
+@derive(Copy)
+struct Turning {
+    sine: f64
+    cosine: f64
+    sine_step: f64
+    cosine_step: f64
+}
+
+/// The angle one step on, which costs four products and no sine.
+@inline(always)
+priv fn turned(angle: Turning) -> Turning {
+    Turning {
+        sine: angle.sine * angle.cosine_step + angle.cosine * angle.sine_step,
+        cosine: angle.cosine * angle.cosine_step - angle.sine * angle.sine_step,
+        sine_step: angle.sine_step,
+        cosine_step: angle.cosine_step,
+    }
 }
 
 /// Sets the loudest sample to 0.9.

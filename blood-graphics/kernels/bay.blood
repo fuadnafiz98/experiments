@@ -4,32 +4,54 @@ namespace graphics.bay
 
 const SIZE: u64 = 384
 
+/// Heights and speeds below this are taken as none. Still water would otherwise reach the smallest numbers a
+/// processor can hold, which most processors work with many times more slowly.
+const REST: f32 = 0.000_000_000_001
+
+@inline(always)
+@overflow(wrap)
+priv fn row(plane: [f32], j: u64) -> [f32] { plane[j * SIZE..j * SIZE + SIZE] }
+
 /// One step. `pull` is the square of the cells that a wave crosses in the step, `keep` what is left of the
 /// motion, and `solid` is one where a rock stands. It rises near the edges, so that waves do not return from them.
+/// A row of heights moves once the row below it has read it, so that the water is crossed only once.
 @overflow(wrap)
 pub fn wave(mut high: [f32], mut rise: [f32], solid: [f32], pull: f32, keep: f32) {
-    let row: u64 = 1
-    while row < SIZE - 1 {
-        let from = row * SIZE
-        let i = from + 1
-        while i + 4 <= from + SIZE - 1 {
-            let here = graphics.load(high, i)
-            let sides = graphics.load(high, i - 1) + graphics.load(high, i + 1) + graphics.load(high, i - SIZE) + graphics.load(high, i + SIZE)
-            let bend = sides - here * graphics.splat(4.0)
-            let speed = (graphics.load(rise, i) + bend * graphics.splat(pull)) * graphics.splat(keep) * (graphics.splat(1.0) - graphics.load(solid, i))
-            graphics.store(speed, mut rise, i)
-            i += 4
-        }
-        while i < from + SIZE - 1 {
-            let bend = high[i - 1] + high[i + 1] + high[i - SIZE] + high[i + SIZE] - high[i] * 4.0
-            rise[i] = (rise[i] + bend * pull) * keep * (1.0 - solid[i])
-            i += 1
-        }
-        row += 1
+    for j in 1..SIZE - 1 {
+        swell(row(high, j - 1), row(high, j), row(high, j + 1), row(solid, j), mut rise[j * SIZE..j * SIZE + SIZE], pull, keep)
+        lift(mut high[(j - 1) * SIZE..(j - 1) * SIZE + SIZE], row(rise, j - 1))
     }
+    lift(mut high[(SIZE - 2) * SIZE..(SIZE - 2) * SIZE + SIZE], row(rise, SIZE - 2))
+    lift(mut high[(SIZE - 1) * SIZE..(SIZE - 1) * SIZE + SIZE], row(rise, SIZE - 1))
+}
+
+/// The new speeds of one row, from its heights and those of the rows above and below it.
+@inline(always)
+@overflow(wrap)
+priv fn swell(above: [f32], here: [f32], below: [f32], solid: [f32], mut rise: [f32], pull: f32, keep: f32) {
+    let i: u64 = 1
+    while i + 4 <= SIZE - 1 {
+        let sides = graphics.load(here, i - 1) + graphics.load(here, i + 1) + graphics.load(above, i) + graphics.load(below, i)
+        let bend = sides - graphics.load(here, i) * graphics.splat(4.0)
+        let speed = (graphics.load(rise, i) + bend * graphics.splat(pull)) * graphics.splat(keep) * (graphics.splat(1.0) - graphics.load(solid, i))
+        graphics.store(graphics.settled(speed, REST), mut rise, i)
+        i += 4
+    }
+    while i < SIZE - 1 {
+        let bend = here[i - 1] + here[i + 1] + above[i] + below[i] - here[i] * 4.0
+        let speed = (rise[i] + bend * pull) * keep * (1.0 - solid[i])
+        rise[i] = if speed.abs() >= REST { speed } else { 0.0 }
+        i += 1
+    }
+}
+
+/// Moves one row of heights by its speeds.
+@inline(always)
+@overflow(wrap)
+priv fn lift(mut high: [f32], rise: [f32]) {
     let i: u64 = 0
-    while i + 4 <= SIZE * SIZE {
-        graphics.store((graphics.load(high, i) + graphics.load(rise, i)) * graphics.splat(0.9995), mut high, i)
+    while i < SIZE {
+        graphics.store(graphics.settled((graphics.load(high, i) + graphics.load(rise, i)) * graphics.splat(0.9995), REST), mut high, i)
         i += 4
     }
 }

@@ -3,6 +3,12 @@
 namespace graphics.ink
 
 pub const SIZE: u64 = 192
+const CELLS: u64 = 36864
+/// The last cell that a flow can come from, so that the cell above and to the right of it is still in the square.
+const LAST: u64 = 36670
+/// Speeds, pressures and warmth below this are taken as none. A fluid that comes to rest would otherwise
+/// reach the smallest numbers a processor can hold, which most processors work with many times more slowly.
+const REST: f32 = 0.000_000_000_1
 
 @inline(always)
 @overflow(wrap)
@@ -11,8 +17,9 @@ priv fn row(plane: [f32], j: u64) -> [f32] { plane[j * SIZE..j * SIZE + SIZE] }
 /// Drags the fluid around `(x, y)` along with the speed `(sx, sy)`.
 @overflow(wrap)
 pub fn stir(mut u: [f32], mut v: [f32], x: f32, y: f32, sx: f32, sy: f32, radius: f32) {
-    for j in 1..SIZE - 1 {
-        for i in 1..SIZE - 1 {
+    let reach = radius * 2.45
+    for j in first(y - reach)..last(y + reach) {
+        for i in first(x - reach)..last(x + reach) {
             let dx = i.to_f32() - x
             let dy = j.to_f32() - y
             let near = (dx * dx + dy * dy) / (radius * radius)
@@ -26,6 +33,12 @@ pub fn stir(mut u: [f32], mut v: [f32], x: f32, y: f32, sx: f32, sy: f32, radius
     }
 }
 
+/// The first cell inside the walls at or after a place.
+priv fn first(place: f32) -> u64 { std.f32.min(std.f32.max(place, 1.0), (SIZE - 1).to_f32()).to_u64() }
+
+/// The cell after the last one inside the walls at or before a place.
+priv fn last(place: f32) -> u64 { std.f32.min(std.f32.max(place + 2.0, 1.0), (SIZE - 1).to_f32()).to_u64() }
+
 /// Advances the flow. `a` and `b` are scratch planes and `p` keeps the pressure between calls.
 /// `swirl` strengthens small eddies. Fluid wells up around `(x, y)` at the rate `burst`.
 @overflow(wrap)
@@ -34,7 +47,8 @@ pub fn step(mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], mut p: [f32]
     curl(a, b, mut u, mut v)
     confine(u, v, mut a, mut b, swirl * dt)
     diverge(a, b, mut u, x, y, burst)
-    for _ in 0..14u32 { relax(mut p, u) }
+    for _ in 0..15u32 { relax(mut p, u) }
+    rest(mut p)
     project(a, b, p, mut u, mut v)
     calm(mut u, mut a)
     calm(mut v, mut b)
@@ -101,7 +115,7 @@ pub fn warm(mut heat: [f32], mut scratch: [f32], u: [f32], mut v: [f32], dt: f32
             let low = heat[from] + (heat[from + 1] - heat[from]) * fx
             let high = heat[from + SIZE] + (heat[from + SIZE + 1] - heat[from + SIZE]) * fx
             let value = (low + (high - low) * fy) * fade + grade * dt * v[at]
-            scratch[at] = std.f32.min(std.f32.max(value, -4.0), 4.0)
+            scratch[at] = settled(std.f32.min(std.f32.max(value, -4.0), 4.0))
         }
     }
     for j in 1..SIZE - 1 {
@@ -113,26 +127,59 @@ pub fn warm(mut heat: [f32], mut scratch: [f32], u: [f32], mut v: [f32], dt: f32
     }
 }
 
+/// Where the fluid of every cell of row `j` comes from: the cell below and to the left of that place, and
+/// how far the place lies to the right of and above that cell.
+@inline(always)
+@overflow(wrap)
+priv fn trace(across: [f32], up: [f32], j: u64, dt: f32, mut place: [i32], mut right: [f32], mut above: [f32]) {
+    let most = graphics.splat((SIZE - 2).to_f32() + 0.499)
+    let least = graphics.splat(0.5)
+    let step = graphics.splat(dt)
+    let ramp = std.simd.f32x4.from_array([0.0, 1.0, 2.0, 3.0])
+    let wide = std.simd.i32x4.splat(192)
+    let height = graphics.splat(j.to_f32())
+    let i: u64 = 0
+    while i < SIZE {
+        let x = std.simd.f32x4.min(std.simd.f32x4.max(ramp + graphics.splat(i.to_f32()) - step * graphics.load(across, i), least), most)
+        let y = std.simd.f32x4.min(std.simd.f32x4.max(height - step * graphics.load(up, i), least), most)
+        let ix = std.simd.f32x4.to_i32(x)
+        let iy = std.simd.f32x4.to_i32(y)
+        graphics.store(x - std.simd.i32x4.to_f32(ix), mut right, i)
+        graphics.store(y - std.simd.i32x4.to_f32(iy), mut above, i)
+        std.simd.i32x4.store_slice(iy * wide + ix, mut place, i)
+        i += 4
+    }
+}
+
+/// The value of a plane between four cells.
+@inline(always)
+@overflow(wrap)
+priv fn between(plane: [f32], from: u64, right: f32, above: f32) -> f32 {
+    let low = plane[from] + (plane[from + 1] - plane[from]) * right
+    let high = plane[from + SIZE] + (plane[from + SIZE + 1] - plane[from + SIZE]) * right
+    low + (high - low) * above
+}
+
+/// `value`, or zero when it is too small to matter.
+@inline(always)
+priv fn settled(value: f32) -> f32 {
+    if value.abs() >= REST { value } else { 0.0 }
+}
+
 /// Moves the velocity along itself.
 @overflow(wrap)
 priv fn carry(u: [f32], v: [f32], mut a: [f32], mut b: [f32], dt: f32, fade: f32) {
-    let most = (SIZE - 2).to_f32() + 0.499
+    let place: [i32; 192] = [0; 192]
+    let right: [f32; 192] = [0.0; 192]
+    let above: [f32; 192] = [0.0; 192]
+    let from_u = u[0..CELLS]
+    let from_v = v[0..CELLS]
     for j in 1..SIZE - 1 {
+        trace(row(u, j), row(v, j), j, dt, mut place, mut right, mut above)
         for i in 1..SIZE - 1 {
-            let at = j * SIZE + i
-            let x = std.f32.min(std.f32.max(i.to_f32() - dt * u[at], 0.5), most)
-            let y = std.f32.min(std.f32.max(j.to_f32() - dt * v[at], 0.5), most)
-            let ix = x.to_u64()
-            let iy = y.to_u64()
-            let fx = x - ix.to_f32()
-            let fy = y - iy.to_f32()
-            let from = iy * SIZE + ix
-            let w00 = (1.0 - fx) * (1.0 - fy) * fade
-            let w10 = fx * (1.0 - fy) * fade
-            let w01 = (1.0 - fx) * fy * fade
-            let w11 = fx * fy * fade
-            a[at] = u[from] * w00 + u[from + 1] * w10 + u[from + SIZE] * w01 + u[from + SIZE + 1] * w11
-            b[at] = v[from] * w00 + v[from + 1] * w10 + v[from + SIZE] * w01 + v[from + SIZE + 1] * w11
+            let from = std.num.min(place[i].to_u64(), LAST)
+            a[j * SIZE + i] = between(from_u, from, right[i], above[i]) * fade
+            b[j * SIZE + i] = between(from_v, from, right[i], above[i]) * fade
         }
     }
 }
@@ -200,14 +247,35 @@ priv fn diverge(a: [f32], b: [f32], mut out: [f32], x: f32, y: f32, burst: f32) 
 @overflow(wrap)
 priv fn relax(mut p: [f32], divergence: [f32]) {
     for j in 1..SIZE - 1 {
-        let source = row(divergence, j)
-        let i: u64 = 4
-        while i < SIZE - 4 {
-            let at = j * SIZE + i
-            let around = graphics.load(p, at - 1) + graphics.load(p, at + 1) + graphics.load(p, at - SIZE) + graphics.load(p, at + SIZE)
-            graphics.store((around - graphics.load(source, i)) * graphics.splat(0.25), mut p, at)
-            i += 4
-        }
+        relax_row(mut p[(j - 1) * SIZE..(j - 1) * SIZE + 3 * SIZE], row(divergence, j))
+    }
+}
+
+/// Relaxes the middle one of three rows of pressure. Each group of four cells is stored only after the
+/// next group has read its neighbours, so that no group waits for the one before it. The fixed lengths
+/// let the compiler drop every bounds check.
+@inline(always)
+@overflow(wrap)
+priv fn relax_row(mut rows: [f32], source: [f32]) {
+    let quarter = graphics.splat(0.25)
+    let ready = (graphics.load(rows, SIZE + 3) + graphics.load(rows, SIZE + 5) + graphics.load(rows, 4) + graphics.load(rows, 2 * SIZE + 4) - graphics.load(source, 4)) * quarter
+    let i: u64 = 8
+    while i < SIZE - 4 {
+        let around = graphics.load(rows, SIZE + i - 1) + graphics.load(rows, SIZE + i + 1) + graphics.load(rows, i) + graphics.load(rows, 2 * SIZE + i)
+        graphics.store(ready, mut rows, SIZE + i - 4)
+        ready = (around - graphics.load(source, i)) * quarter
+        i += 4
+    }
+    graphics.store(ready, mut rows, 2 * SIZE - 8)
+}
+
+/// Sets what is too small to matter to zero.
+@overflow(wrap)
+priv fn rest(mut plane: [f32]) {
+    let i: u64 = 0
+    while i + 4 <= plane.len() {
+        graphics.store(graphics.settled(graphics.load(plane, i), REST), mut plane, i)
+        i += 4
     }
 }
 
@@ -224,8 +292,8 @@ priv fn project(a: [f32], b: [f32], p: [f32], mut u: [f32], mut v: [f32]) {
         while i < SIZE - 4 {
             let gx = (graphics.load(here, i + 1) - graphics.load(here, i - 1)) * half
             let gy = (graphics.load(below, i) - graphics.load(above, i)) * half
-            graphics.store(graphics.held(graphics.load(from_a, i) - gx, -900.0, 900.0), mut u, j * SIZE + i)
-            graphics.store(graphics.held(graphics.load(from_b, i) - gy, -900.0, 900.0), mut v, j * SIZE + i)
+            graphics.store(graphics.settled(graphics.held(graphics.load(from_a, i) - gx, -900.0, 900.0), REST), mut u, j * SIZE + i)
+            graphics.store(graphics.settled(graphics.held(graphics.load(from_b, i) - gy, -900.0, 900.0), REST), mut v, j * SIZE + i)
             i += 4
         }
     }
@@ -245,8 +313,9 @@ pub fn blow(mut u: [f32], rows: [f32], share: f32, left: u64, right: u64) {
 /// Adds an eddy around `(x, y)` whose fastest ring turns at `speed`.
 @overflow(wrap)
 pub fn spin(mut u: [f32], mut v: [f32], x: f32, y: f32, radius: f32, speed: f32) {
-    for j in 1..SIZE - 1 {
-        for i in 1..SIZE - 1 {
+    let reach = std.f32.max(radius, 0.0 - radius) * 2.83
+    for j in first(y - reach)..last(y + reach) {
+        for i in first(x - reach)..last(x + reach) {
             let dx = (i.to_f32() - x) / radius
             let dy = (j.to_f32() - y) / radius
             let near = dx * dx + dy * dy

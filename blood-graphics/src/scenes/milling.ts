@@ -155,6 +155,8 @@ export class Milling implements Scene {
   private chip: Program
   private shop: Shop
   private heights: Block
+  /** Whether the block has changed since its heights went to the graphics card. */
+  private stale = true
   private shape: Block
   private texture: WebGLTexture
   private grids: { buffer: WebGLBuffer; count: number }[] = []
@@ -215,8 +217,8 @@ export class Milling implements Scene {
 
   private path(part: number) {
     let path = this.paths.get(part)
-    this.kernel.call("mill_shape", part, this.shape)
     if (!path) {
+      this.kernel.call("mill_shape", part, this.shape)
       path = plan((x, y, tool) => this.kernel.call("mill_drop", this.shape, x, y, tool.width / 2, tool.ball) as number)
       this.paths.set(part, path)
     }
@@ -225,6 +227,7 @@ export class Milling implements Scene {
 
   private fresh() {
     this.kernel.floats(this.heights).fill(0)
+    this.stale = true
     this.step = 1
     this.at = [-6, 0, 12]
     this.volume = this.real = this.power = 0
@@ -257,6 +260,7 @@ export class Milling implements Scene {
     const { width, ball } = TOOLS[tool]
     const volume = this.kernel.call("mill_sweep", this.heights, ...from, ...to, width / 2, ball) as number
     this.volume += volume
+    this.stale = true
     return volume
   }
 
@@ -370,7 +374,8 @@ export class Milling implements Scene {
       frame.sounds.crack(tool ? 3200 : 1500, 0.15, Math.min(0.12, 0.03 + this.power * 0.0001), null)
     }
     const { gl } = this.device
-    this.device.upload(this.texture, CELLS, CELLS, gl.RED, gl.FLOAT, this.kernel.floats(this.heights))
+    if (this.stale) this.device.upload(this.texture, CELLS, CELLS, gl.RED, gl.FLOAT, this.kernel.floats(this.heights))
+    this.stale = false
     this.wait -= dt
     if (this.wait > 0) return
     this.wait = 0.12

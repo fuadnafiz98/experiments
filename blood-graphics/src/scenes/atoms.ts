@@ -360,7 +360,8 @@ export class Atoms implements Scene {
       }
       if (steps) this.cost += ((performance.now() - start) / steps - this.cost) * 0.1
     }
-    if (--this.wait <= 0) {
+    if (!settings.bonds || settings.look !== 1) this.wait = 0
+    else if (--this.wait <= 0) {
       this.wait = 4
       this.made = this.pair(this.pairs, REACH[this.shown])
       gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer)
