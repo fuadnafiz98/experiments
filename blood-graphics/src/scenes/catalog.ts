@@ -103,7 +103,7 @@ export const SCENES: SceneInfo[] = [
       { kind: "range", key: "load", label: "Load", min: 0, max: 120, step: 1, value: 80, unit: "%", place: "right" },
       { kind: "choice", key: "metal", label: "Material", options: METALS.map((metal) => metal.name), value: 1, place: "top" },
       { kind: "choice", key: "graph", label: "Graph", options: ["Load", "Shaking"], value: 0, place: "chart" },
-      { kind: "range", key: "grow", label: "Movement", min: 1, max: 50, step: 1, value: 10, unit: "×", extra: true },
+      { kind: "range", key: "grow", label: "Enlarge", min: 0, max: 100, step: 5, value: 50, unit: "%", extra: true },
       { kind: "toggle", key: "mesh", label: "Elements", value: 1, extra: true },
       room(true),
     ],

@@ -20,9 +20,13 @@ OUT = pathlib.Path(__file__).parent.parent / "src" / "meshes"
 occ = gmsh.model.occ
 
 
-def beam():
-    occ.addBox(0, -10, -10, 120, 20, 20)
-    return 6.7, 0, lambda x, y, z: x < 0.01, lambda x, y, z: x > 119.99
+def girder():
+    """An I-beam with round openings, held at both ends."""
+    web = occ.addBox(0, -20, -2.5, 140, 40, 5)
+    flanges = [(3, occ.addBox(0, y, -14, 140, 5, 28)) for y in (-20, 15)]
+    whole, _ = occ.fuse([(3, web)], flanges)
+    whole, _ = occ.cut(whole, [(3, occ.addCylinder(x, 0, -6, 0, 0, 12, 9)) for x in (22, 46, 70, 94, 118)])
+    return 7.6, 12, lambda x, y, z: x < 0.01 or x > 139.99, lambda x, y, z: y > 19.99 and abs(x - 70) < 13
 
 
 def prism(points, low, high):
@@ -102,22 +106,21 @@ def stop():
     return 11, 10, lambda x, y, z: y < -59.9, lambda x, y, z: z < -17.9 and y > 71
 
 
-def rod():
-    big = occ.addCylinder(0, 0, -11, 0, 0, 22, 27)
-    small = occ.addCylinder(120, 0, -10, 0, 0, 20, 15)
-    web = prism([(10, -13), (118, -8.5), (118, 8.5), (10, 13)], -7, 7)
-    whole, _ = occ.fuse([(3, big)], [(3, small)] + web)
-    whole = rounded(whole, 6, lambda a, b: upright(a, b) and 12 < a[0] < 114)
-    for side in (-1, 1):
-        low, high = (2.5, 12) if side > 0 else (-12, -2.5)
-        pocket = prism([(37, -7.2), (98, -4.8), (98, 4.8), (37, 7.2)], low, high)
-        pocket = rounded(pocket, 3.5, lambda a, b: upright(a, b))
-        whole, _ = occ.cut(whole, pocket)
-    whole, _ = occ.cut(whole, [(3, occ.addCylinder(0, 0, -15, 0, 0, 30, 18)), (3, occ.addCylinder(120, 0, -15, 0, 0, 30, 9))])
-    return 7.2, 10, lambda x, y, z: math.hypot(x, y) < 18.05, lambda x, y, z: math.hypot(x - 120, y) < 9.05
+def wheel():
+    ring = [(3, occ.addCylinder(0, 0, -8, 0, 0, 16, 45))]
+    ring, _ = occ.cut(ring, [(3, occ.addCylinder(0, 0, -9, 0, 0, 18, 38))])
+    hub = [(3, occ.addCylinder(0, 0, -11, 0, 0, 22, 14))]
+    spokes = []
+    for k in range(5):
+        one = prism([(8, -5), (41, -3.4), (41, 3.4), (8, 5)], -4, 4)
+        occ.rotate(one, 0, 0, 0, 0, 0, 1, math.radians(18 + 72 * k))
+        spokes += one
+    whole, _ = occ.fuse(ring, hub + spokes)
+    whole, _ = occ.cut(whole, [(3, occ.addCylinder(0, 0, -15, 0, 0, 30, 8))])
+    return 7.4, 12, lambda x, y, z: math.hypot(x, y) < 8.05, lambda x, y, z: math.hypot(x, y) > 44 and y > 42
 
 
-PARTS = {"beam": beam, "wrench": wrench, "bracket": bracket, "rod": rod, "stop": stop}
+PARTS = {"girder": girder, "wrench": wrench, "bracket": bracket, "wheel": wheel, "stop": stop}
 FACES = [(0, 1, 2, 4, 5, 6), (0, 3, 1, 7, 9, 4), (1, 3, 2, 9, 8, 5), (0, 2, 3, 6, 8, 7)]
 
 

@@ -37,9 +37,9 @@ export const PAGES: Record<string, Page> = {
     picture: "A steel stop on two rods, red where they bend, as a parcel hits it.",
   },
   tester: {
-    title: "Part tester: bend a wrench, beam or bracket in live 3D",
-    description: "Push on real 3D parts and see how they bend, where they break and how they ring. Quadratic finite elements, solved in your browser with a hand check.",
-    picture: "A bent beam coloured by its movement, over the outline of its first shape.",
+    title: "Part tester: bend a wrench, I-beam or wheel in live 3D",
+    description: "Push on real 3D parts and see how they bend, where they break and how they ring. Quadratic finite elements, solved live in your browser.",
+    picture: "An I-beam between two striped columns, coloured by its stress.",
   },
   slip: {
     title: "Why aluminium 6061 is strong: dislocations in 3D",

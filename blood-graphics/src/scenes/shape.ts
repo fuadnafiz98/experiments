@@ -24,13 +24,13 @@ const VERTEX = `${HEAD}
 layout(location = 0) in vec3 aPlace;
 layout(location = 1) in vec3 aNormal;
 uniform mat4 uMatrix;
-uniform float uTop;
+uniform float uTop, uUnder;
 out vec3 vWorld, vNormal;
 out vec2 vPlan;
 void main() {
   vPlan = aPlace.xy;
-  vNormal = uTop > 0.5 ? vec3(0.0, 1.0, 0.0) : vec3(aNormal.x, 0.0, -aNormal.y);
-  vWorld = vec3((aPlace.x - ${NX / 2}.0) * ${UNIT}, aPlace.z * ${UNIT}, (${NY / 2}.0 - aPlace.y) * ${UNIT});
+  vNormal = uTop > 0.5 ? vec3(0.0, 1.0 - 2.0 * uUnder, 0.0) : vec3(aNormal.x, 0.0, -aNormal.y);
+  vWorld = vec3((aPlace.x - ${NX / 2}.0) * ${UNIT}, aPlace.z * (1.0 - 2.0 * uUnder) * ${UNIT}, (${NY / 2}.0 - aPlace.y) * ${UNIT});
   gl_Position = uMatrix * vec4(vWorld, 1.0);
 }`
 
@@ -225,10 +225,12 @@ export class Shape implements Scene {
     const state = { uTint: tint, uShow: settings.view, uMost: settings.view === 1 ? this.most[0] * 0.8 : this.most[1], uStops: STOPS.rainbow, uHoles: rings, uCelsius: 20, uTurn: 0 }
     const plate = (program: Program) => {
       program.texture("uPicture", 0, this.picture)
-      program.use({ uTop: 1 })
+      program.use({ uTop: 1, uUnder: 0 })
       this.top.bind()
       gl.drawArrays(gl.TRIANGLES, 0, this.counts[0])
-      program.use({ uTop: 0 })
+      program.use({ uUnder: 1 })
+      gl.drawArrays(gl.TRIANGLES, 0, this.counts[0])
+      program.use({ uTop: 0, uUnder: 0 })
       this.walls.bind()
       gl.drawArrays(gl.TRIANGLES, 0, this.counts[1])
       this.device.bare()

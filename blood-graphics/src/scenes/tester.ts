@@ -1,14 +1,14 @@
-import beam from "../meshes/beam.bin?url"
+import girder from "../meshes/girder.bin?url"
 import wrench from "../meshes/wrench.bin?url"
 import bracket from "../meshes/bracket.bin?url"
-import rod from "../meshes/rod.bin?url"
+import wheel from "../meshes/wheel.bin?url"
 import type { Orbit } from "../engine/camera"
 import type { Device, Program } from "../engine/gl"
 import type { Kernel } from "../engine/kernel"
 import type { Look } from "../engine/light"
 import { multiply, type Vec3 } from "../engine/math"
 import { METALS } from "./alloys"
-import { arrow, Cover, css, free, pin, RAINBOW, STOPS, VIRIDIS, Wire } from "./cover"
+import { arrow, Cover, css, free, RAINBOW, STOPS, VIRIDIS, Wire } from "./cover"
 import { TOOL_FRAGMENT, TOOL_SHADOW, TOOL_VERTEX } from "./lab"
 import { block, BRIGHT, cut, DARK, put, screw, STRIPES, THREAD, turned, wall, type Model } from "./parts"
 import type { Frame, Scene } from "./scene"
@@ -44,6 +44,8 @@ const hexagon = (radius: number, half: number, lean: number, finish: number) =>
 
 type Part = {
   name: string; shift: Vec3; floor: number; reach: number; distance: number; load: number
+  /** How many times larger its movement is shown, in the middle of the setting. */
+  grow: number
   /** Where the arrow points at, in mm, and how far it keeps away. */
   tip: Vec3; off: number
   fixed: () => Model
@@ -51,9 +53,12 @@ type Part = {
 
 /** The parts with their full loads in kN, and what holds them. */
 const PARTS: Part[] = [
-  { name: "Beam", shift: [-30, 6, 0], floor: -24, reach: 50, distance: 135, load: 3.1, tip: [120, 0, 0], off: 6.5, fixed: () => wall() },
   {
-    name: "Wrench", shift: [-37, 5, 0], floor: -27, reach: 60, distance: 160, load: 0.55, tip: [150, 0, 0], off: 8.5,
+    name: "I-beam", shift: [-35, 1, 0], floor: -29, reach: 56, distance: 158, load: 9.4, grow: 45, tip: [70, 20, 0], off: 0.6,
+    fixed: () => [...wall(), ...put(wall(), 84, 0, 0)],
+  },
+  {
+    name: "Wrench", shift: [-37, 5, 0], floor: -27, reach: 60, distance: 160, load: 0.55, grow: 6, tip: [150, 0, 0], off: 9.1,
     fixed: () => [
       ...hexagon(5.12, 3.4, -Math.PI / 12, BRIGHT),
       ...put(turned([[0, 3.2], [2.6, 3.2, 0.3], [2.6, -13]], THREAD, 48), 0, 0, 3, 1),
@@ -61,7 +66,7 @@ const PARTS: Part[] = [
     ],
   },
   {
-    name: "Bracket", shift: [-20, -14, 0], floor: -23, reach: 50, distance: 135, load: 6.6, tip: [72, 8, 0], off: 0.6,
+    name: "Bracket", shift: [-20, -14, 0], floor: -23, reach: 50, distance: 135, load: 6.6, grow: 12, tip: [72, 8, 0], off: 0.6,
     fixed: () => [
       ...put(block(1.6, 26, 17, 0.4, DARK), -1.6, 17, 0),
       ...put(block(1.66, 0.8, 17.06, 0.06, STRIPES), -1.6, 41.6, 0),
@@ -70,8 +75,8 @@ const PARTS: Part[] = [
     ],
   },
   {
-    name: "Rod", shift: [-30, 6, 0], floor: -28, reach: 56, distance: 145, load: 3.4, tip: [120, 0, 0], off: 8,
-    fixed: () => [...put(turned([[0, 8], [8.92, 8, 0.4], [8.92, -8, 0.4], [0, -8]], BRIGHT), 0, 0, 0, 1), ...stand(0, 0, -34)],
+    name: "Wheel", shift: [0, 2, 0], floor: -28, reach: 50, distance: 135, load: 16, grow: 60, tip: [0, 45, 0], off: 0.6,
+    fixed: () => [...put(turned([[0, 7], [3.92, 7, 0.4], [3.92, -11, 0.4], [0, -11]], BRIGHT), 0, 0, 0, 1), ...stand(0, 0, -30)],
   },
 ]
 
@@ -90,7 +95,7 @@ export class Tester implements Scene {
   private tool: Program
   private toolShadow: Program
   private free: Program[]
-  private load = meshes([beam, wrench, bracket, rod])
+  private load = meshes([girder, wrench, bracket, wheel])
   private work: Generator<void> | null = null
   private part = -1
   private ready = false
@@ -209,6 +214,7 @@ export class Tester implements Scene {
     }
     const { tetra } = this
     const part = PARTS[this.part]
+    const grow = (settings.grow / 50) * part.grow
     const metal = METALS[settings.metal]
     const swing = settings.view === SWING
     const ease = dt > 0 ? 1 - Math.exp(-dt * 9) : 1
@@ -235,7 +241,7 @@ export class Tester implements Scene {
     for (let i = 0; i < moved.length; i += 4) far = Math.max(far, Math.hypot(moved[i], moved[i + 1], moved[i + 2]))
     let top = 0
     for (const node of this.open) if (moved[node * 4 + 3] > top) [top, this.hot] = [moved[node * 4 + 3], node]
-    this.grow = swing ? (settings.grow * 0.55) / far : settings.grow
+    this.grow = swing ? (settings.grow * 0.11) / far : grow
     this.cover.update(tetra, swing ? this.grow * this.sway : this.grow)
     this.share = (top * stiff) / metal.yield
     this.most = swing ? far : settings.view === MOVEMENT ? Math.max(far, 1e-9) : metal.yield / stiff
@@ -248,7 +254,7 @@ export class Tester implements Scene {
 
   private tell(frame: Frame, far: number, top: number) {
     const { settings } = frame
-    const { tetra, part } = this
+    const { tetra } = this
     const metal = METALS[settings.metal]
     const stiff = metal.stiffness * 1e3
     const grams = (tetra.weight * metal.density) / 1e3
@@ -286,13 +292,12 @@ export class Tester implements Scene {
       return
     }
     const limit = this.share > 0 ? this.pull / this.share : 0
-    const theory = part === 0 && Math.abs(this.turn % 180) < 1 ? `\nBeam theory ${((this.pull * 1e3 * 120 ** 3) / (3 * stiff * (20 ** 4 / 12))).toFixed(3)} mm` : ""
     const here = this.spot === null ? "" : `\nTapped point ${(tetra.moved[this.spot * 4 + 3] * stiff).toFixed(0)} MPa`
     frame.curve({
       points: [0, 0, far, this.pull], axes: ["Force, kN", "Movement, mm"], ...common,
       also: limit ? [{ name: "Until it yields", points: [0, 0, (far * limit) / this.pull, limit] }] : [],
-      about: this.pull < 0.001 ? "Raise Load to push on the part." : `It moves ${far.toFixed(far < 0.1 ? 3 : 2)} mm and springs back, because the solver assumes that it never yields. The picture shows this ${settings.grow} times larger.`,
-      note: `Highest stress ${top.toFixed(0)} of ${metal.yield} MPa${here}${theory}\nFirst swing ${first.toFixed(0)} Hz, ${grams.toFixed(0)} g\n${size}`,
+      about: this.pull < 0.001 ? "Raise Load to push on the part." : `It moves ${far.toFixed(far < 0.1 ? 3 : 2)} mm and springs back, because the solver assumes that it never yields. The picture shows this ${this.grow.toFixed(0)} times larger.`,
+      note: `Highest stress ${top.toFixed(0)} of ${metal.yield} MPa${here}\nFirst swing ${first.toFixed(0)} Hz, ${grams.toFixed(0)} g\n${size}`,
     })
   }
 
@@ -323,14 +328,10 @@ export class Tester implements Scene {
         count++
       })
       const size = 0.7 + 0.5 * strong
-      const off = this.part === 2 ? part.off : part.off + 0.6
+      const { off } = part
       const place = part.tip.map((value, k) => (value + (middle[k] / Math.max(1, count)) * grow) * UNIT + part.shift[k] - along[k] * off) as Vec3
       program.use({ uAlong: along, uSize: size })
       this.shop.put(program, "arrow", arrow, place)
-      if (this.part === 3) {
-        program.use({ uAlong: [0, 0, 1], uSize: 4.5 })
-        this.shop.put(program, "pin", pin(), place.map((value, k) => value + along[k] * off) as Vec3)
-      }
     }
     gl.enable(gl.DEPTH_TEST)
     light.shine(part.reach, part.floor, 0.12, (view, projection) => {
