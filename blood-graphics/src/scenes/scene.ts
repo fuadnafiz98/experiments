@@ -15,6 +15,8 @@ export type Frame = {
   height: number
   ratio: number
   detail: number
+  /** How many effects the device can keep up with, from 0 to 1. */
+  rich: number
   camera: Camera
   pointer: Pointer
   tint: Float32Array
@@ -45,6 +47,8 @@ export interface Scene {
   surfaces?: boolean
   programs: Program[]
   enter(frame: Frame): void
+  /** Frees what is large and only needed while the scene is open. */
+  release?(): void
   update(frame: Frame): void
   draw(frame: Frame): void
   act?(key: string, frame: Frame): void

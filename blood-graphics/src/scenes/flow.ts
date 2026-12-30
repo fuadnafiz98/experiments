@@ -119,6 +119,11 @@ export class Flow implements Scene {
     })
   }
 
+  release() {
+    this.trail?.dispose()
+    this.trail = undefined
+  }
+
   draw(frame: Frame) {
     const { device } = this
     const { gl } = device

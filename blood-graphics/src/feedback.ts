@@ -55,3 +55,36 @@ export function play(report: Extract<Report, { type: "sound" }>) {
   source.connect(gain).connect(out)
   source.start()
 }
+
+type Loop = { samples: Float32Array<ArrayBuffer>; rate: number; gain?: GainNode; filter?: BiquadFilterNode; side?: StereoPannerNode }
+
+const loops = new Map<string, Loop>()
+let quiet = 0
+
+/** Plays a sound that repeats, as long as reports keep coming. */
+export function repeat({ key, samples, rate, strength, side, tone }: Extract<Report, { type: "loop" }>) {
+  if (samples) loops.set(key, { samples, rate })
+  const loop = loops.get(key)
+  if (!loop || !on || !audio || !out || audio.state !== "running") return
+  const now = audio.currentTime
+  if (!loop.gain) {
+    const buffer = audio.createBuffer(1, loop.samples.length, loop.rate)
+    buffer.copyToChannel(loop.samples, 0)
+    const source = audio.createBufferSource()
+    source.buffer = buffer
+    source.loop = true
+    loop.gain = audio.createGain()
+    loop.gain.gain.value = 0
+    loop.filter = audio.createBiquadFilter()
+    loop.side = audio.createStereoPanner()
+    source.connect(loop.filter).connect(loop.gain).connect(loop.side).connect(out)
+    source.start(0, Math.random() * buffer.duration)
+  }
+  loop.gain.gain.setTargetAtTime(strength, now, 0.09)
+  loop.filter!.frequency.setTargetAtTime(tone, now, 0.09)
+  loop.side!.pan.setTargetAtTime(side, now, 0.09)
+  clearTimeout(quiet)
+  quiet = window.setTimeout(() => {
+    for (const { gain } of loops.values()) if (gain && audio) gain.gain.setTargetAtTime(0, audio.currentTime, 0.25)
+  }, 900)
+}

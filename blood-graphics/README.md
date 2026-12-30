@@ -23,7 +23,7 @@ Twenty-nine real-time scenes for the web. The simulations are written in [Blood]
 | Smoke | The same fluid, lifted by warmth | Coloured smoke that shades itself |
 | Liquid gold | The same fluid | Folds of metal that reflect a studio |
 | Marbling | The same fluid, very thick | Drops of paint and the pull of combs |
-| Glowing bay | Waves on the water, and the flow that carries the plankton | The sky, the lamps, stones under the water and everything the plankton light up |
+| Glowing bay | Waves on the water, the flow that carries the plankton, and the sounds of the sea and of bubbles | The sky, the lamps, stones under the water and everything the plankton light up |
 | Ribbed glass, Linked rings, Interference, Grooved ball | Nothing: these are shader studies | Refraction, traced reflections and waves |
 | Gas giant | The same fluid, driven by belts of wind | Clouds on a lit planet, with storms |
 | Wind tunnel | The same fluid, around a solid body | Threads of smoke, the spin or the speed of the air |
@@ -72,7 +72,7 @@ Both scenes share one model in `src/scenes/alloys.ts`, so every input acts on ev
 ## Light and colour
 
 - Atoms, Test lab, Stress solver, Milling, Rotor, Al-Mg-Si and Chimes stand in a room with one broad key light, a shadow map whose edges are sharp near the contact and soft further away, a reflecting floor, contact shadows and faint light rays. `src/engine/light.ts` holds all of it. The set-up follows the lighting notes of [Bloodshot](https://github.com/anomalyco/bloodshot). No code was copied from it.
-- On a slow device the rays, contact shadows and shadow edges use fewer samples, and the reflection is left out.
+- On a slow device the rays, contact shadows and shadow edges use fewer samples, and the reflection is left out. The image on the floor never has soft shadows or brushed streaks.
 - The rooms are a studio and a workshop with lamps, windows and a concrete floor. Each one has its own floor, background and reflections.
 - The machines of the test lab are modelled in `src/scenes/parts.ts` from rounded outlines that are turned or cut, with screws, knurling, threads, yellow paint and black and yellow warning stripes. A striped safety line is painted on the floor around them. `src/scenes/specimen.ts` draws the specimen.
 - Metal only reflects its room and has no paint-like shading.
@@ -104,10 +104,12 @@ The kernels were built with Blood 0.0.26. Run `blood check .` and `blood lint .`
 
 ## Speed
 
-- The first frame needs four files, about 185 kB compressed. The controls and fonts load separately.
+- The first frame needs four files, about 190 kB compressed. The controls and fonts load separately.
 - Simulation and drawing run in a worker. A browser without `OffscreenCanvas` draws on the main thread.
 - The simulations stay in vector registers. Lane-by-lane functions of the standard library, such as `f32x4.sqrt` and `f32x4.to_u32`, are replaced in `kernels/vector.blood`.
-- The canvas always has every pixel of the screen. The page aims for 60 frames per second. When frames take too long, the light effects are reduced first. The resolution inside the canvas only drops when a frame takes more than 40 ms, normally to 75% at the lowest. If a lower resolution does not help, it goes back up. The first seconds of a scene do not count, because loading slows them down. When the simulation takes too long, the number of particles, dots and time steps drops. Both rise again when there is room, and each scene keeps its own level.
+- The canvas always has every pixel of the screen. The page aims for 60 frames per second. When frames take too long, the light effects are reduced first, then the pixels beyond one for each pixel of a plain screen or two for each point of a dense one. The picture only gets coarser than that when a frame takes more than 40 ms. A scene with a slow simulation lowers its detail instead.
+- Only the scenes before and after the open one are compiled ahead, one program at a time while nothing else happens. The open scene stays on screen until the next one is ready.
+- On screens with 120 frames per second, a device that cannot keep up shows every second frame, so that the motion stays even. While the gallery is open, the scene behind it draws every fourth frame.
 - Touch devices start at 60% detail and slightly reduced light effects.
 - The Test lab and Chimes take two or four samples per pixel at the edges of surfaces. Phones only do so on the "Highest" setting, because their pixels are small.
 - "Highest" under Picture quality fixes the full resolution and all light effects. It draws more pixels than the screen has, up to 3840 × 2160 on computers and 6 million on touch devices, and it can be slow.
@@ -148,6 +150,7 @@ The controls show when the site was last built, in the time zone of the visitor.
 - The effect of temperature follows handbook values for aged 6061 and is applied to every metal except glass.
 - The strength of an Al-Mg-Si alloy after ageing is an estimate, scaled so that 6061 reaches 276 MPa after 8 hours at 175 °C. It is not a substitute for a measured ageing curve.
 - Sounds are worked out, not recorded. A struck bar rings in the bending modes of Euler and Bernoulli, with the pitch from its stiffness, density and size. How long it rings uses approximate losses, which change with purity. The sounds of cracks are shaped noise. Magnesium clicks as it bends because its crystals twin.
+- The water in Glowing bay sounds from air bubbles, which ring at the pitch that Minnaert found for their size. How many there are and how loud they are is an estimate, and the surf is shaped noise.
 - Stars in Galaxies feel the heavy cores but not each other. The cores lose speed to each other by an added friction that keeps the total momentum.
 - The colour of an orbital is the phase of its wave, which turns at a rate set by its energy, 1/n². A change of orbital passes through a real mixture of both states.
 - Gas in the disk of the black hole orbits at the rate of Kepler. The inward drift of a hot clump is much faster than in a real disk.

@@ -113,7 +113,7 @@ export class Post {
     gl.disable(gl.DEPTH_TEST)
     gl.disable(gl.BLEND)
     let source = image
-    levels.forEach((level, i) => {
+    if (strength > 0.05) levels.forEach((level, i) => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, level.frame)
       gl.viewport(0, 0, level.width, level.height)
       this.down.use({ uStep: [1 / source.width, 1 / source.height], uFirst: i === 0 }).texture("uImage", 0, source.texture)
@@ -122,7 +122,7 @@ export class Post {
     })
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE)
-    for (let i = levels.length - 2; i >= 0; i--) {
+    for (let i = strength > 0.05 ? levels.length - 2 : -1; i >= 0; i--) {
       const from = levels[i + 1]
       const to = levels[i]
       gl.bindFramebuffer(gl.FRAMEBUFFER, to.frame)
@@ -133,7 +133,7 @@ export class Post {
     gl.disable(gl.BLEND)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.viewport(0, 0, width, height)
-    this.finish.use({ uFade: fade, uTime: time % 10, uStrength: strength })
+    this.finish.use({ uFade: fade, uTime: time % 10, uStrength: strength > 0.05 ? strength : 0 })
     this.finish.texture("uImage", 0, image.texture).texture("uBloom", 1, levels[0].texture)
     device.fill()
   }

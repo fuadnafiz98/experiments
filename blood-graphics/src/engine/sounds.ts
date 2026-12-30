@@ -3,12 +3,15 @@ import type { Report } from "./messages"
 
 const RATE = 44100
 const LONGEST = RATE * 2
+const LONGEST_LOOP = 200000
 /** Loss added by the supports that hold a bar. */
 const SUPPORT = 0.0006
 
 /** Works out sounds in Blood and sends them to the page. Each sound is worked out once. */
 export class Sounds {
   private room?: Block
+  private long?: Block
+  private sent = new Set<string>()
   private known = new Map<string, Float32Array<ArrayBuffer>>()
 
   constructor(private kernel: Kernel, private send: (report: Report) => void) {}
@@ -34,6 +37,27 @@ export class Sounds {
     const samples = this.make(`ring ${pitch.toFixed(0)} ${loss} ${where}`, seconds, (out) =>
       this.kernel.call("sound_ring", out, RATE, pitch, total, where, 9000))
     this.send({ type: "sound", samples, rate: RATE, strength, touch: touch ? "hit" : null })
+  }
+
+  /** A sound that repeats until it is no longer asked for. `side` is where it is heard, from -1 to 1, and `tone` the highest pitch that passes, in hertz. */
+  repeat(key: string, rate: number, seconds: number, fill: (out: Block) => void, strength: number, side = 0, tone = 12000) {
+    let samples: Float32Array<ArrayBuffer> | undefined
+    if (!this.sent.has(key)) {
+      this.sent.add(key)
+      this.long ??= this.kernel.reserve(LONGEST_LOOP)
+      const out = { at: this.long.at, count: Math.min(LONGEST_LOOP, Math.round(rate * seconds)) }
+      fill(out)
+      samples = this.kernel.floats(out).slice() as Float32Array<ArrayBuffer>
+    }
+    this.send({ type: "loop", key, samples, rate, strength, side, tone })
+  }
+
+  /** Water: `many` bubbles between two pitches in hertz. */
+  splash(many: number, low: number, high: number, spread: number, seconds: number, strength: number, touch: "tick" | null = null) {
+    const seed = Math.floor(Math.random() * 6)
+    const samples = this.make(`splash ${many} ${low} ${high} ${seed}`, seconds, (out) =>
+      this.kernel.call("sound_water", out, RATE, many, low, high, spread, 0, seed * 7919))
+    this.send({ type: "sound", samples, rate: RATE, strength, touch })
   }
 
   /** Breaking metal. `tone` is in hertz. */

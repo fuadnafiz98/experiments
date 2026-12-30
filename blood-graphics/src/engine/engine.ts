@@ -53,8 +53,12 @@ const MOST_TOUCH_PIXELS = 3000 * 2000
 const MOST_SMOOTH_PIXELS = 3_600_000
 const SMOOTH_FROM = 0.7
 
-/** A slow device first gives up shadows, rays and reflections, and only then resolution. */
-const sharpness = (effort: number) => Math.min(1, effort + 0.4, effort * 2.2)
+/**
+ * A slow device first gives up shadows, rays and reflections, then the pixels beyond those that the eye can see:
+ * `floor` keeps one for each pixel of a plain screen, and two for each point of a dense one. Only a very slow device goes below it.
+ */
+const sharpness = (effort: number, floor: number) =>
+  effort >= 0.6 ? floor + (1 - floor) * Math.min(1, (effort - 0.6) / 0.25) : Math.min(floor, effort + 0.4, effort * 2.2)
 const richness = (effort: number) => Math.max(0, Math.min(1, (effort - 0.6) / 0.3))
 
 export class Engine {
@@ -77,7 +81,7 @@ export class Engine {
   private tint = tintOf("lab", 0).slice()
   private palette = 0
   private pointer = { x: 0, y: 0, active: false, held: false }
-  private size = { width: 1, height: 1, ratio: 1, touch: false }
+  private size = { width: 1, height: 1, ratio: 1, native: 1, touch: false }
   private playing = true
   private sounds: Sounds
   private inset = { top: 0, bottom: 0 }
@@ -89,6 +93,9 @@ export class Engine {
   private reported = 0
   private started = false
   private queue: string[] = []
+  private prepared = 0
+  private resting = false
+  private turns = 0
   private pace = new Pace()
   private labels: Mark[] = []
   private labelled = false
@@ -162,6 +169,10 @@ export class Engine {
       case "inset":
         this.inset = command
         break
+      case "rest":
+        this.resting = command.resting
+        this.pace.skip()
+        break
       case "play":
         this.playing = command.playing
         break
@@ -176,8 +187,7 @@ export class Engine {
 
   start(scene: string) {
     this.wanted = scene
-    this.make(scene)
-    this.queue = SCENES.map((item) => item.id).filter((id) => id !== scene)
+    this.make(scene).programs.forEach((program) => program.prepare())
     this.started = true
     this.request()
   }
@@ -198,6 +208,7 @@ export class Engine {
     requestAnimationFrame((now) => {
       this.scheduled = false
       if (!this.visible) return
+      if (!this.pace.turn(now) || (this.resting && this.fade === 1 && ++this.turns % 4)) return this.request()
       try {
         this.tick(now)
         this.request()
@@ -214,7 +225,7 @@ export class Engine {
     const full = Math.min(this.best ? Math.max(ratio, touch ? 3.5 : 3) : ratio, Math.sqrt(most / (width * height)))
     const round = (size: number, scale: number) => Math.max(2, Math.round(size * scale))
     const [across, down] = [round(width, full), round(height, full)]
-    const scale = full * (this.best ? 1 : sharpness(this.pace.level.scale))
+    const scale = full * (this.best ? 1 : sharpness(this.pace.level.scale, Math.min(1, Math.min(this.size.native, 2) / full)))
     const [w, h] = [round(width, scale), round(height, scale)]
     this.stale = false
     if (this.canvas.width !== across || this.canvas.height !== down) {
@@ -226,7 +237,7 @@ export class Engine {
     this.output?.dispose()
     this.smooth?.dispose()
     this.smooth = null
-    this.smoothable = w * h <= MOST_SMOOTH_PIXELS
+    this.smoothable = across * down <= MOST_SMOOTH_PIXELS
     gl.deleteTexture(this.depth ?? null)
     this.depth = this.device.texture(w, h, gl.DEPTH_COMPONENT24, gl.NEAREST)
     this.output = this.device.target(w, h, true, this.depth)
@@ -237,7 +248,12 @@ export class Engine {
   /** Where the scene draws: with several samples per pixel if its surfaces and the device allow it. */
   private surface(scene: Scene) {
     const dense = this.output.width / this.size.width > 2.2
-    if (!scene.surfaces || !this.smoothable || (!this.best && (dense || this.pace.level.scale < SMOOTH_FROM))) return this.output
+    if (!scene.surfaces) {
+      this.smooth?.dispose()
+      this.smooth = null
+      return this.output
+    }
+    if (!this.smoothable || (!this.best && (dense || this.pace.level.scale < SMOOTH_FROM))) return this.output
     if (!this.smooth) {
       this.smooth = this.device.smooth(this.output, dense ? 2 : 4)
       this.smoothable = !!this.smooth
@@ -250,6 +266,7 @@ export class Engine {
     return {
       time: this.time, dt, width: this.output.width, height: this.output.height,
       ratio: this.output.width / this.size.width, detail: this.pace.level.detail,
+      rich: this.best ? 1 : richness(this.pace.level.scale),
       camera, pointer: this.pointer, tint: this.tint, natural: this.palette === 0, noise: this.noise, output: this.output, light: this.light,
       settings: this.values[this.current],
       backdrop: (glow, clean = false) => {
@@ -281,10 +298,30 @@ export class Engine {
     }
   }
 
+  /** Whether the next scene can open. Until then the current one stays on screen. */
+  private get awaited() {
+    const programs = [...this.make(this.wanted).programs, ...this.post.programs, ...this.light.programs, this.backdrop]
+    return programs.filter((program) => !program.ready).length === 0
+  }
+
+  /** Compiles the scenes before and after this one, a program at a time, so that no frame has to wait for long. */
+  private foresee(now: number) {
+    if (!this.queue.length || this.fade < 1 || this.pointer.held || now - this.prepared < 150) return
+    this.prepared = now
+    const next = this.make(this.queue[0]).programs.find((program) => !program.begun || !program.ready)
+    if (!next) this.queue.shift()
+    else {
+      next.prepare()
+      this.pace.pause()
+    }
+  }
+
   private swap() {
     const next = this.make(this.wanted)
-    if (![...next.programs, ...this.post.programs, ...this.light.programs, this.backdrop].every((program) => program.ready)) return
+    if (this.current) this.make(this.current).release?.()
     this.current = this.wanted
+    const at = SCENES.findIndex((item) => item.id === this.current)
+    this.queue = [1, -1].map((by) => SCENES[(at + by + SCENES.length) % SCENES.length].id)
     this.tint.set(tintOf(this.current, this.palette))
     this.send({ type: "curve", curve: null })
     next.enter(this.frame(0))
@@ -292,7 +329,7 @@ export class Engine {
     if (!this.playing && (next.forgets || !this.settled.has(next))) {
       this.camera.update(1, this.output.width / this.output.height, false)
       const frame = this.frame(1 / 60)
-      for (let i = 0; i < (next.settle ?? 0); i++) {
+      for (let i = 0; i < Math.min(90, next.settle ?? 0); i++) {
         frame.time = this.time += 1 / 60
         next.update(frame)
       }
@@ -303,15 +340,16 @@ export class Engine {
   }
 
   private tick(now: number) {
+    const began = performance.now()
     const gap = this.last ? (now - this.last) / 1000 : 1 / 60
     this.last = now
     const step = Math.min(gap, 1 / 30)
     if (this.pace.add(gap * 1000)) this.stale = true
     if (this.stale) this.fit()
-    if (this.wanted !== this.current || this.pending) {
+    if ((this.wanted !== this.current && this.awaited) || this.pending) {
       this.fade = this.current ? Math.max(0, this.fade - step * 5) : 0
       if (this.fade === 0) {
-        if (this.wanted !== this.current) {
+        if (this.wanted !== this.current && this.awaited) {
           this.pending = null
           this.swap()
         } else {
@@ -349,15 +387,12 @@ export class Engine {
     if (this.labels.length || this.labelled) this.send({ type: "labels", labels: this.fade > 0.6 ? this.labels : [] })
     this.labelled = this.labels.length > 0
     this.post.run(this.output, this.canvas.width, this.canvas.height, this.fade * this.fade, this.time, scene.bloom)
-    this.pace.simulate(spent)
+    this.pace.simulate(spent, performance.now() - began)
+    this.foresee(now)
     if (!this.reported) this.send({ type: "ready" })
     if (now - this.reported > 500) {
       this.reported = now
       this.send({ type: "stats", rate: this.pace.rate, simulation: this.pace.simulation, width: this.output.width, height: this.output.height, detail: this.pace.level.detail })
-      if (this.fade === 1 && this.queue.length) {
-        this.make(this.queue.shift()!)
-        this.pace.skip(3)
-      }
     }
   }
 }

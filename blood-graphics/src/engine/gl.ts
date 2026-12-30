@@ -2,12 +2,19 @@ export type GL = WebGL2RenderingContext
 type Value = number | boolean | readonly number[] | Float32Array
 
 export class Program {
-  private program: WebGLProgram
-  private shaders: WebGLShader[]
+  private program!: WebGLProgram
+  private shaders: WebGLShader[] = []
+  begun = false
   private places = new Map<string, WebGLUniformLocation | null>()
   private checked = false
 
-  constructor(private gl: GL, private parallel: KHR_parallel_shader_compile | null, vertex: string, fragment: string) {
+  constructor(private gl: GL, private parallel: KHR_parallel_shader_compile | null, private vertex: string, private fragment: string) {}
+
+  /** Starts to compile. The driver may finish it later, on another thread. */
+  prepare() {
+    if (this.begun) return
+    this.begun = true
+    const { gl, vertex, fragment } = this
     this.program = gl.createProgram()
     this.shaders = [
       [gl.VERTEX_SHADER, vertex] as const,
@@ -23,12 +30,14 @@ export class Program {
   }
 
   get ready() {
+    this.prepare()
     if (this.checked || !this.parallel) return true
     return this.gl.getProgramParameter(this.program, this.parallel.COMPLETION_STATUS_KHR) as boolean
   }
 
   use(values: Record<string, Value> = {}) {
     const { gl } = this
+    this.prepare()
     if (!this.checked) {
       this.checked = true
       if (!gl.getProgramParameter(this.program, gl.LINK_STATUS)) {

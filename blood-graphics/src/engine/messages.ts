@@ -1,5 +1,5 @@
 export type Command =
-  | { type: "resize"; width: number; height: number; ratio: number; touch: boolean }
+  | { type: "resize"; width: number; height: number; ratio: number; native: number; touch: boolean }
   | { type: "scene"; scene: string }
   | { type: "set"; scene: string; key: string; value: number }
   | { type: "palette"; value: number }
@@ -11,6 +11,7 @@ export type Command =
   | { type: "point"; x: number; y: number; active: boolean }
   | { type: "click" }
   | { type: "inset"; top: number; bottom: number }
+  | { type: "rest"; resting: boolean }
   | { type: "play"; playing: boolean }
   | { type: "visible"; visible: boolean }
 
@@ -51,6 +52,8 @@ export type Curve = {
 export type Report =
   | { type: "curve"; curve: Curve | null }
   | { type: "labels"; labels: Mark[] }
+  /** A sound that repeats. It comes with samples the first time and goes quiet by itself when no more reports arrive. */
+  | { type: "loop"; key: string; samples?: Float32Array<ArrayBuffer>; rate: number; strength: number; side: number; tone: number }
   | { type: "sound"; samples: Float32Array<ArrayBuffer>; rate: number; strength: number; touch: "hit" | "tick" | "break" | null }
   | { type: "ready" }
   | { type: "failed"; message: string }

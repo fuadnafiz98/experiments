@@ -72,10 +72,10 @@ export const stand = (along: Axis) => {
   return { uAcross: cross(second, third), uAlong: second, uDeep: third }
 }
 
-export const sight = ({ camera, width, height, detail, tint, natural, time }: Frame) => ({
+export const sight = ({ camera, width, height, ratio, rich, tint, natural, time }: Frame) => ({
   uRight: camera.right, uUp: camera.up, uBack: camera.back, uEye: camera.eye, uShift: camera.shift,
   uLens: [camera.tangent * camera.aspect, camera.tangent], uDistance: camera.distance, uSize: [width, height],
-  uSamples: detail > 0.8 ? 4 : detail > 0.45 ? 2 : 1, uTint: tint, uNatural: natural, uTime: time,
+  uSamples: ratio >= 2.5 ? 1 : ratio >= 1.9 ? (rich > 0.5 ? 2 : 1) : rich > 0.6 ? 4 : rich > 0.2 ? 2 : 1, uTint: tint, uNatural: natural, uTime: time,
 })
 
 export const STAND = { yaw: 0, pitch: 0, distance: 4.6, nearest: 2.2, farthest: 8, low: -1.4, high: 1.4, drift: 0, fov: 0.62 }

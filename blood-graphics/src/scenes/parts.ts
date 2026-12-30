@@ -109,17 +109,26 @@ export const block = (x: number, y: number, z: number, edge: number, finish: num
 
 /** Lists every different corner once, and the order that draws them. */
 export function indexed(model: Model) {
-  const known = new Map<string, number>()
+  const known = new Map<number, number>()
+  let count = 0
   const corners: number[] = []
   const order: number[] = []
+  const same = (a: number, b: number) => {
+    for (let k = 0; k < 9; k++) if (Math.round(corners[a + k] * 1e4) !== Math.round(model[b + k] * 1e4)) return false
+    return true
+  }
   for (let i = 0; i < model.length; i += 9) {
-    const values = model.slice(i, i + 9)
-    const name = values.map((x) => Math.round(x * 1e4)).join()
+    let name = 17
+    for (let k = 0; k < 9; k++) {
+      name = Math.imul(name ^ Math.round(model[i + k] * 1e4), 0x9e3779b1)
+      name ^= name >>> 15
+    }
     let at = known.get(name)
+    while (at !== undefined && !same(at * 9, i)) at = known.get(++name)
     if (at === undefined) {
-      at = known.size
+      at = count++
       known.set(name, at)
-      corners.push(...values)
+      for (let k = 0; k < 9; k++) corners.push(model[i + k])
     }
     order.push(at)
   }

@@ -1,4 +1,4 @@
-import { play, touch, wake } from "./feedback"
+import { play, repeat, touch, wake } from "./feedback"
 import address from "./engine/kernels.wasm?url"
 import type { Command, Report } from "./engine/messages"
 import { SCENES } from "./scenes/catalog"
@@ -9,6 +9,7 @@ let latest: Report | null = null
 
 const receive = (report: Report) => {
   if (report.type === "ready") document.documentElement.dataset.ready = String(Math.round(performance.now()))
+  if (report.type === "loop") repeat(report)
   if (report.type === "sound") play(report)
   if (report.type === "failed") latest = report
   for (const listener of listeners) listener(report)
@@ -26,7 +27,7 @@ export const sceneInAddress = () => {
   return SCENES.find((scene) => scene.id === named)?.id ?? SCENES[0].id
 }
 const measure = () => ({
-  type: "resize" as const, width: innerWidth, height: innerHeight, ratio: Math.min(Math.max(devicePixelRatio, 1.5), 3),
+  type: "resize" as const, width: innerWidth, height: innerHeight, ratio: Math.min(Math.max(devicePixelRatio, 1.5), 3), native: devicePixelRatio,
   touch: matchMedia("(pointer: coarse)").matches,
 })
 

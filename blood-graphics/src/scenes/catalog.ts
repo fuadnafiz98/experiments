@@ -321,7 +321,7 @@ export const SCENES: SceneInfo[] = [
     id: "bay",
     name: "Glowing bay",
     about: "A bay at night, full of plankton that flash when the water moves. Real ones do this to startle whatever wants to eat them.",
-    tap: "Move through the water to make it glow. Tap for a splash.",
+    tap: "Move through the water to make it glow. Tap to splash and turn the sound on.",
     settings: [
       { kind: "choice", key: "species", label: "Light", options: ["Blue", "Green", "Violet"], value: 0 },
       { kind: "range", key: "glow", label: "Glow", min: 10, max: 100, step: 1, value: 60, unit: "%" },

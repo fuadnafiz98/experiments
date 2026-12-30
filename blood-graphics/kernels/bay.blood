@@ -1,11 +1,11 @@
-/// Small waves on a square of water, as the wave equation on the same cells as the fluid.
+/// Small waves on a square of water, as the wave equation. Its cells are half as wide as those of the fluid.
 /// `high` is the height of the water and `rise` its speed upwards.
 namespace graphics.bay
 
-const SIZE: u64 = 192
+const SIZE: u64 = 384
 
 /// One step. `pull` is the square of the cells that a wave crosses in the step, `keep` what is left of the
-/// motion, and `solid` is one where a rock stands. Waves fade out near the edges, so that they do not return.
+/// motion, and `solid` is one where a rock stands. It rises near the edges, so that waves do not return from them.
 @overflow(wrap)
 pub fn wave(mut high: [f32], mut rise: [f32], solid: [f32], pull: f32, keep: f32) {
     let row: u64 = 1
@@ -27,14 +27,6 @@ pub fn wave(mut high: [f32], mut rise: [f32], solid: [f32], pull: f32, keep: f32
         }
         row += 1
     }
-    for j in 0..SIZE {
-        for i in 0..SIZE {
-            let edge = if i < SIZE - 1 - i { i } else { SIZE - 1 - i }
-            let other = if j < SIZE - 1 - j { j } else { SIZE - 1 - j }
-            if other < edge { edge = other }
-            if edge < 12 { rise[j * SIZE + i] *= 0.86 + 0.14 * edge.to_f32() / 12.0 }
-        }
-    }
     let i: u64 = 0
     while i + 4 <= SIZE * SIZE {
         graphics.store((graphics.load(high, i) + graphics.load(rise, i)) * graphics.splat(0.9995), mut high, i)
@@ -42,11 +34,14 @@ pub fn wave(mut high: [f32], mut rise: [f32], solid: [f32], pull: f32, keep: f32
     }
 }
 
+fn clip(place: f32) -> u64 { std.f32.min(std.f32.max(place, 1.0), (SIZE - 1).to_f32()).to_u64() }
+
 /// Pushes the water down by `depth` around a place, and up in a ring, so that no water is lost.
 @overflow(wrap)
 pub fn dip(mut high: [f32], x: f32, y: f32, radius: f32, depth: f32) {
-    for j in 1..SIZE - 1 {
-        for i in 1..SIZE - 1 {
+    let wide = radius * 3.0
+    for j in clip(y - wide)..clip(y + wide) {
+        for i in clip(x - wide)..clip(x + wide) {
             let dx = (i.to_f32() - x) / radius
             let dy = (j.to_f32() - y) / radius
             let near = dx * dx + dy * dy

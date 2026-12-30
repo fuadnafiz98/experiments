@@ -7,10 +7,13 @@ import { HOME, PAGES, SITE, pathOf } from "./src/scenes/pages"
 
 const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")
 
+let ready: string[] = []
+
 const fill = (html: string, id: string) => {
   const page = PAGES[id]
   const { name } = SCENES.find((scene) => scene.id === id)!
   const values: Record<string, string> = {
+    early: ready.join(""),
     title: escape(page.title), description: escape(page.description), picture: escape(page.picture), name: escape(name),
     address: SITE + pathOf(id), image: `${SITE}/share/${id}.jpg`,
     links: SCENES.map((scene) => `<li><a href="${pathOf(scene.id)}">${escape(PAGES[scene.id].title)}</a></li>`).join(""),
@@ -28,7 +31,14 @@ const pages = (): Plugin => {
     transformIndexHtml: {
       order: "post",
       handler: (html, { bundle, originalUrl }) => {
-        if (bundle) template = html
+        if (bundle) {
+          const named = (pattern: RegExp) => Object.keys(bundle).filter((name) => pattern.test(name))
+          ready = [
+            ...named(/kernels-.*\.wasm$/).map((name) => `<link rel="preload" as="fetch" type="application/wasm" crossorigin href="/${name}">`),
+            ...named(/worker-.*\.js$/).map((name) => `<link rel="modulepreload" href="/${name}">`),
+          ]
+          template = html
+        }
         const id = originalUrl?.split(/[?#]/)[0].slice(1) ?? ""
         return fill(html, PAGES[id] ? id : HOME)
       },

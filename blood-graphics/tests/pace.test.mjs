@@ -127,3 +127,37 @@ test("the resolution returns when lowering it does not help", () => {
   for (let i = 0; i < 1500; i++) pace.add(i % 2 ? 40 : 52)
   assert.ok(pace.level.scale >= 0.6, String(pace.level.scale))
 })
+
+test("a scene with a busy simulation also gives up pixels when the graphics card is the limit", () => {
+  const pace = new Pace({ scale: 0.9, detail: 0.6 })
+  pace.enter("fluid")
+  const gaps = []
+  for (let i = 0; i < 1500; i++) {
+    const gap = Math.max(1, Math.ceil((34 * pace.level.scale ** 2) / 16.7)) * 16.7
+    pace.simulate(7, 8)
+    pace.add(gap)
+    gaps.push(gap)
+  }
+  assert.ok(gaps.slice(-300).filter((gap) => gap < 17).length > 270)
+  assert.ok(pace.level.scale >= 0.6, String(pace.level.scale))
+})
+
+test("a fast screen shows every second picture when it cannot show all, and a plain screen shows all", () => {
+  for (const [refresh, share] of [[8.33, 0.5], [16.7, 1]]) {
+    const pace = new Pace()
+    pace.enter("scene")
+    let [last, drawn, late] = [0, 0, false]
+    const count = Math.round(20000 / refresh)
+    for (let i = 1; i <= count; i++) {
+      const now = i * refresh
+      if (!pace.turn(now)) continue
+      const fast = refresh < 12
+      late = fast && !late && now - last < 12
+      if (late) i++
+      pace.add(now - last)
+      last = now
+      if (i > count / 2) drawn++
+    }
+    assert.ok(Math.abs(drawn / (count / 2) - share) < 0.08, `${refresh}: ${drawn / (count / 2)}`)
+  }
+})

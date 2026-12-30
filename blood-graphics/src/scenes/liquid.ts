@@ -80,6 +80,7 @@ void main() { color = vec4(tint(vPlace.y * 0.5 + 0.6) * 1.8, 1.0); }`
 export class Liquid implements Scene {
   orbit = { yaw: 0.3, pitch: 0.2, distance: 4.4, nearest: 2.2, farthest: 8, low: -1.3, high: 1.3, drift: 0.04, fov: 0.72 }
   bloom = 0.22
+  surfaces = true
   programs: Program[]
   private surface: Program
   private points: Program
@@ -89,7 +90,6 @@ export class Liquid implements Scene {
   private buffer!: WebGLBuffer
   private array!: WebGLVertexArrayObject
   private indices = 0
-  private frame?: { width: number; height: number; buffer: WebGLFramebuffer; stores: WebGLRenderbuffer[] }
   private place: Vec3 = [0, 0, 0]
   private motion: Vec3 = [0, 0, 0]
   private quiet = 9
@@ -214,35 +214,9 @@ export class Liquid implements Scene {
     }
   }
 
-  private smooth(width: number, height: number) {
-    if (this.frame?.width === width && this.frame.height === height) return this.frame
-    const { gl } = this.device
-    if (this.frame) {
-      gl.deleteFramebuffer(this.frame.buffer)
-      this.frame.stores.forEach((store) => gl.deleteRenderbuffer(store))
-    }
-    const samples = Math.min(4, gl.getParameter(gl.MAX_SAMPLES) as number)
-    const buffer = gl.createFramebuffer()
-    gl.bindFramebuffer(gl.FRAMEBUFFER, buffer)
-    const stores = [
-      [gl.COLOR_ATTACHMENT0, this.device.hdr ? gl.RGBA16F : gl.RGBA8],
-      [gl.DEPTH_ATTACHMENT, gl.DEPTH_COMPONENT24],
-    ].map(([attachment, format]) => {
-      const store = gl.createRenderbuffer()
-      gl.bindRenderbuffer(gl.RENDERBUFFER, store)
-      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, format, width, height)
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, attachment, gl.RENDERBUFFER, store)
-      return store
-    })
-    return (this.frame = { width, height, buffer, stores })
-  }
-
   draw(frame: Frame) {
     const { gl } = this.device
-    const { camera, settings, output } = frame
-    const target = this.smooth(output.width, output.height)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, target.buffer)
-    gl.clear(gl.DEPTH_BUFFER_BIT)
+    const { camera, settings } = frame
     frame.backdrop(0.7)
     gl.enable(gl.DEPTH_TEST)
     const shared = { uMatrix: camera.matrix, uEye: camera.eye, uTint: frame.tint, uMove: this.place, uFilm: settings.film / 100, uMetal: MELTS[settings.metal].color, uHeat: MELTS[settings.metal].glow }
@@ -256,9 +230,5 @@ export class Liquid implements Scene {
       gl.depthFunc(gl.LESS)
     }
     gl.bindVertexArray(null)
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target.buffer)
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, output.frame)
-    gl.blitFramebuffer(0, 0, output.width, output.height, 0, 0, output.width, output.height, gl.COLOR_BUFFER_BIT, gl.NEAREST)
-    gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT])
   }
 }

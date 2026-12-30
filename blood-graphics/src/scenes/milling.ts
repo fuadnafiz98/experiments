@@ -157,7 +157,7 @@ export class Milling implements Scene {
   private heights: Block
   private shape: Block
   private texture: WebGLTexture
-  private grids: { buffer: WebGLBuffer; count: number }[]
+  private grids: { buffer: WebGLBuffer; count: number }[] = []
   private strips: ReturnType<Device["stream"]>
   private chips: Chip[] = []
   private paths = new Map<number, Float32Array>()
@@ -187,6 +187,11 @@ export class Milling implements Scene {
     this.shape = kernel.reserve(CELLS * CELLS)
     this.texture = device.texture(CELLS, CELLS, gl.R32F, gl.NEAREST)
     this.strips = device.stream([4, 4], 1)
+  }
+
+  private build() {
+    const { device } = this
+    const { gl } = device
     this.grids = [1, 2].map((step) => {
       const lines = [0, ...Array.from({ length: Math.ceil(CELLS / step) }, (_, i) => 1 + i * step), CELLS, CELLS + 1].filter((value, i, all) => value !== all[i - 1])
       const order: number[] = []
@@ -205,6 +210,7 @@ export class Milling implements Scene {
 
   enter() {
     this.last = null
+    if (!this.grids.length) this.build()
   }
 
   private path(part: number) {
@@ -383,8 +389,9 @@ export class Milling implements Scene {
     const { gl } = this.device
     const { settings, light, tint } = frame
     const state = { uTint: tint, uBase: frame.natural ? STOCKS[settings.metal].color : [0.86, 0.87, 0.89], uTurn: 0, uShow: 0, uCelsius: 20 }
-    const grid = this.grids[frame.detail > 0.45 ? 0 : 1]
-    const body = (program: Program) => {
+    const cell = (frame.height * BLOCK) / 2 / CELLS / (2 * frame.camera.tangent * frame.camera.distance)
+    const near = this.grids[frame.detail > 0.45 && cell > 2 ? 0 : 1]
+    const body = (program: Program, grid = this.grids[1]) => {
       this.device.bare()
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, grid.buffer)
       program.texture("uHeights", 1, this.texture)
@@ -408,7 +415,7 @@ export class Milling implements Scene {
     })
     const show = (look: Look) => {
       const values = { ...state, ...look.world, uMatrix: look.matrix, uEye: look.eye }
-      body(light.bind(this.body.use(values)).texture("uNoise", 0, frame.noise))
+      body(light.bind(this.body.use(values)).texture("uNoise", 0, frame.noise), look.eye[1] > FLOOR ? near : undefined)
       machine(light.bind(this.tools.use(values)))
       if (this.chips.length) {
         light.bind(this.chip.use(values))

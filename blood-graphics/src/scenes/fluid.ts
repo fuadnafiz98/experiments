@@ -64,19 +64,24 @@ export class Fluid {
   heat: Block
 
   static open(device: Device, kernel: Kernel, fine: boolean) {
-    const fluid = (Fluid.shared ??= new Fluid(device, kernel, fine))
+    const fluid = (Fluid.shared ??= new Fluid(device, kernel))
+    fluid.size(fine ? 1280 : 768)
     fluid.clear()
     return fluid
   }
 
-  private constructor(private device: Device, private kernel: Kernel, fine: boolean) {
+  private constructor(private device: Device, private kernel: Kernel) {
     const { gl } = device
     this.planes = Array.from({ length: 5 }, () => kernel.reserve(CELLS * CELLS))
     this.heat = kernel.reserve(CELLS * CELLS)
     this.packed = kernel.reserve(CELLS * CELLS)
     this.flow = device.texture(CELLS, CELLS, gl.RG16F, gl.LINEAR)
-    const size = fine ? 1280 : 768
-    this.pictures = [0, 1].map(() => device.target(size, size, true))
+  }
+
+  private size(size: number) {
+    if (this.pictures[0]?.width === size) return
+    this.pictures.forEach((picture) => picture.dispose())
+    this.pictures = [0, 1].map(() => this.device.target(size, size, true))
   }
 
   /** Stops the flow and wipes the picture. */

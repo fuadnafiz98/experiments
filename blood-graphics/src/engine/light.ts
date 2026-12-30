@@ -12,6 +12,8 @@ uniform mat4 uShadowMatrix;
 uniform vec3 uSun, uUpward, uRim;
 uniform float uReach, uQuality, uRoom, uFine;
 const vec3 KEY = vec3(1.0, 0.94, 0.86);
+/** A turn by the golden angle, which spreads readings evenly over a disc. */
+const mat2 GOLDEN = mat2(-0.73736888, 0.67549029, -0.67549029, -0.73736888);
 const vec3 HAZARD = vec3(1.0, 0.65, 0.015);
 /** Black (0) and yellow (1) stripes of equal width, blended where they are too fine to see. */
 float stripes(float q) {
@@ -20,7 +22,7 @@ float stripes(float q) {
   return mix(smoothstep(0.5 - thin, 0.5 + thin, wave), 0.5, smoothstep(0.35, 0.8, thin));
 }
 float dither() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
-float sunlight(vec3 p, vec3 n) {
+float shaded(vec3 p, vec3 n) {
   vec3 q = (uShadowMatrix * vec4(p + n * uReach * 0.014, 1.0)).xyz;
   if (any(lessThan(q, vec3(0.01))) || any(greaterThan(q, vec3(0.99)))) return 1.0;
   bool soft = uQuality > 0.35;
@@ -29,23 +31,31 @@ float sunlight(vec3 p, vec3 n) {
   float wide = 0.0014;
   if (soft) {
     float gap = 0.0, met = 0.0;
+    vec2 way = vec2(cos(turn), sin(turn));
     for (int i = 0; i < 6; i++) {
       float r = sqrt((float(i) + 0.5) / 6.0) * 0.022;
-      float a = turn + float(i) * 2.39996323;
-      float z = textureLod(uBlockers, q.xy + vec2(cos(a), sin(a)) * r, 0.0).r;
+      float z = textureLod(uBlockers, q.xy + way * r, 0.0).r;
+      way = GOLDEN * way;
       if (z < q.z - 0.002) { gap += q.z - z; met += 1.0; }
     }
     if (met < 0.5) return 1.0;
     wide = clamp(gap / met * 0.5, 0.0012, 0.022);
   }
   float taps = soft ? floor(mix(6.0, 20.0, uQuality * uQuality)) : 4.0;
+  vec2 way = vec2(cos(turn), sin(turn));
   for (int i = 0; i < 20; i++) {
     if (float(i) >= taps) break;
     float r = sqrt((float(i) + 0.5) / taps) * wide;
-    float a = turn + float(i) * 2.39996323;
-    sum += texture(uShadow, vec3(q.xy + vec2(cos(a), sin(a)) * r, q.z - 0.0015));
+    sum += texture(uShadow, vec3(q.xy + way * r, q.z - 0.0015));
+    way = GOLDEN * way;
   }
   return sum / taps;
+}
+float known = -1.0;
+/** Sunlight at the pixel. It is worked out once, although several materials ask for it. */
+float sunlight(vec3 p, vec3 n) {
+  if (known < 0.0) known = shaded(p, n);
+  return known;
 }
 float panel(vec3 r, vec3 towards, vec2 size, float soft) {
   float ahead = dot(r, towards);
@@ -374,12 +384,14 @@ export class Light {
     gl.viewport(0, 0, this.output.width, this.output.height)
   }
 
-  /** The camera, or its mirror image under the floor, with the light in both view space and world space. */
+  /** The camera, or its mirror image under the floor, with the light in both view space and world space. The faint image
+   * on the floor does without soft shadows and brushed streaks. */
   look(mirrored = false): Look {
     const { camera, reach } = this
     const flip = mirrored ? -1 : 1
     const drop = mirrored ? 2 * this.level : 0
     const flipped = new Float32Array([1, 0, 0, 0, 0, flip, 0, 0, 0, 0, 1, 0, 0, drop, 0, 1])
+    const level = { uQuality: mirrored ? Math.min(0.3, this.quality) : this.quality, uFine: this.fine && !mirrored ? 1 : 0, uRoom: this.room }
     const { right, up, back, eye } = camera
     const home = new Float32Array([...right, 0, ...up, 0, ...back, 0, ...eye, 1])
     const turned = (a: Vec3): Vec3 => [right, up, back].map((axis) => axis[0] * a[0] + axis[1] * a[1] * flip + axis[2] * a[2]) as Vec3
@@ -387,8 +399,8 @@ export class Light {
       view: multiply(camera.view, flipped),
       matrix: multiply(camera.matrix, flipped),
       eye: [eye[0], eye[1] * flip + drop, eye[2]],
-      space: { uShadowMatrix: multiply(this.matrix, multiply(flipped, home)), uSun: turned(this.sun), uRim: turned(this.rim), uUpward: turned([0, 1, 0]), uReach: reach, uQuality: this.quality, uFine: this.fine ? 1 : 0, uRoom: this.room },
-      world: { uShadowMatrix: this.matrix, uSun: this.sun, uRim: this.rim, uUpward: [0, 1, 0], uReach: reach, uQuality: this.quality, uFine: this.fine ? 1 : 0, uRoom: this.room },
+      space: { uShadowMatrix: multiply(this.matrix, multiply(flipped, home)), uSun: turned(this.sun), uRim: turned(this.rim), uUpward: turned([0, 1, 0]), uReach: reach, ...level },
+      world: { uShadowMatrix: this.matrix, uSun: this.sun, uRim: this.rim, uUpward: [0, 1, 0], uReach: reach, ...level },
     }
   }
 

@@ -231,3 +231,13 @@ pub fn mill_sweep(mut block: [f32], ax: f32, ay: f32, az: f32, bx: f32, by: f32,
 pub fn rotor_answer(parts: [f32], bend: f32, heavy: f32, step: f32, omega: f32, mut out: [f32]) {
     graphics.rotor.answer(parts, bend, heavy, step, omega, mut out)
 }
+
+@export("blood_graphics_sound_water")
+pub fn sound_water(mut out: [f32], rate: f32, many: u32, low: f32, high: f32, spread: f32, again: f32, seed: u32) {
+    graphics.sound.water(mut out, rate, many, low, high, spread, again, seed)
+}
+
+@export("blood_graphics_sound_sea")
+pub fn sound_sea(mut out: [f32], rate: f32, seed: u32) {
+    graphics.sound.sea(mut out, rate, seed)
+}

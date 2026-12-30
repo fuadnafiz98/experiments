@@ -2,6 +2,7 @@ import { useState } from "react"
 import { Button } from "@workspace/ui/components/button"
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerTrigger } from "@workspace/ui/components/drawer"
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from "@workspace/ui/components/icons"
+import { command } from "../main"
 import { SCENES } from "../scenes/catalog"
 
 const previews = import.meta.glob<string>("../previews/*.webp", { eager: true, query: "?url", import: "default" })
@@ -9,12 +10,16 @@ const previews = import.meta.glob<string>("../previews/*.webp", { eager: true, q
 /** Steps through the scenes, or opens a gallery with a picture of each one. */
 export function Gallery({ scene, onChoose }: { scene: string; onChoose: (id: string) => void }) {
   const [open, setOpen] = useState(false)
+  const change = (next: boolean) => {
+    setOpen(next)
+    command({ type: "rest", resting: next })
+  }
   const at = SCENES.findIndex((item) => item.id === scene)
   const step = (by: number) => onChoose(SCENES[(at + by + SCENES.length) % SCENES.length].id)
   return (
     <nav aria-label="Scenes" className="flex items-center">
       <Button variant="ghost" size="icon" aria-label="Previous scene" onClick={() => step(-1)}><ChevronLeftIcon /></Button>
-      <Drawer open={open} onOpenChange={setOpen} showSwipeHandle>
+      <Drawer open={open} onOpenChange={change} showSwipeHandle>
         <DrawerTrigger render={<Button variant="ghost" className="min-w-26" />}>
           {SCENES[at].name}
           <ChevronDownIcon data-icon="inline-end" />
@@ -28,7 +33,7 @@ export function Gallery({ scene, onChoose }: { scene: string; onChoose: (id: str
                   variant={item.id === scene ? "secondary" : "ghost"}
                   aria-current={item.id === scene ? "page" : undefined}
                   className="h-auto w-full flex-col gap-1.5 p-1.5"
-                  onClick={() => { onChoose(item.id); setOpen(false) }}
+                  onClick={() => { onChoose(item.id); change(false) }}
                 >
                   <img src={previews[`../previews/${item.id}.webp`]} alt="" width={320} height={240} className="aspect-4/3 w-full rounded-lg object-cover" />
                   {item.name}

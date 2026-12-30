@@ -42,7 +42,10 @@ function solve(matrix: number[][], sides: number[][]) {
 }
 
 /** The shape of a specimen: smooth cross-sections, a crack and the movement of both halves. */
+const SIDES = [1, 2]
+
 export class Body {
+  private stretch = new Float64Array(STATIONS)
   private starts: Block
   private who: Block
   private parts: Block
@@ -143,26 +146,35 @@ export class Body {
     machine.call("body_fit", { at: state.byteOffset, count: state.length }, this.starts, { at: this.who.at, count: machine.words(this.starts)[STATIONS] }, this.parts, this.out)
     const out = machine.floats(this.out)
     this.calm(out, form.bar ? 14 : 3)
-    const stretch = Array.from({ length: STATIONS }, (_, k) => Math.min(6, Math.max(0.3, Math.hypot(...out.subarray(k * OUT + 3, k * OUT + 6)))))
-    let usual = 0
-    if (narrow) usual = stretch.slice(36, 92).toSorted((a, b) => a - b)[28]
+    const { stretch } = this
+    for (let k = 0; k < STATIONS; k++) stretch[k] = Math.min(6, Math.max(0.3, Math.hypot(out[k * OUT + 3], out[k * OUT + 4], out[k * OUT + 5])))
+    const usual = narrow ? stretch.slice(36, 92).sort()[28] : 0
     for (let k = 0; k < STATIONS; k++) {
       const from = k * OUT
       const mean = (stretch[Math.max(0, k - 1)] + stretch[k] * 2 + stretch[Math.min(STATIONS - 1, k + 1)]) / 4
       const more = narrow ? Math.max(1, mean / usual) ** narrow : 1
-      const axis = Array.from(out.subarray(from + 3, from + 6), (value) => value / stretch[k])
-      const sides = [6, 9].map((at) => {
-        const side = Array.from(out.subarray(from + at, from + at + 3))
-        const along = side.reduce((sum, value, i) => sum + value * axis[i], 0)
-        const flat = side.map((value, i) => value - along * axis[i])
-        const size = Math.hypot(...flat) || 1
-        const wanted = form.bar ? Math.min(1.3, Math.max(0.75, size)) * 0.5 + 0.5 / Math.sqrt(Math.max(0.6, mean)) : 1 / Math.sqrt(mean * more)
-        return flat.map((value) => (value / size) * wanted)
-      })
-      stations.set([out[from], out[from + 1], out[from + 2], out[from + 13]], k * 4)
-      stations.set([...sides[0], out[from + 14]], (STATIONS + k) * 4)
-      stations.set([...sides[1], out[from + 12]], (STATIONS * 2 + k) * 4)
-      stations.set([out[from + 16], out[from + 17], out[from + 15], mean], (STATIONS * 3 + k) * 4)
+      const [ax, ay, az] = [out[from + 3] / stretch[k], out[from + 4] / stretch[k], out[from + 5] / stretch[k]]
+      for (const row of SIDES) {
+        const at = from + 3 + row * 3
+        const along = out[at] * ax + out[at + 1] * ay + out[at + 2] * az
+        const [x, y, z] = [out[at] - along * ax, out[at + 1] - along * ay, out[at + 2] - along * az]
+        const size = Math.hypot(x, y, z) || 1
+        const wanted = (form.bar ? Math.min(1.3, Math.max(0.75, size)) * 0.5 + 0.5 / Math.sqrt(Math.max(0.6, mean)) : 1 / Math.sqrt(mean * more)) / size
+        const to = (STATIONS * row + k) * 4
+        stations[to] = x * wanted
+        stations[to + 1] = y * wanted
+        stations[to + 2] = z * wanted
+        stations[to + 3] = out[from + (row === 1 ? 14 : 12)]
+      }
+      const [place, state] = [k * 4, (STATIONS * 3 + k) * 4]
+      stations[place] = out[from]
+      stations[place + 1] = out[from + 1]
+      stations[place + 2] = out[from + 2]
+      stations[place + 3] = out[from + 13]
+      stations[state] = out[from + 16]
+      stations[state + 1] = out[from + 17]
+      stations[state + 2] = out[from + 15]
+      stations[state + 3] = mean
     }
   }
 

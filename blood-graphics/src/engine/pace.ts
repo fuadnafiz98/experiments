@@ -33,6 +33,16 @@ export class Pace {
   /** The lowest scale. It only drops further when nothing else helps, as on a computer without a graphics card. */
   least = LEAST
   private last = 0
+  private work = 0
+  private from = 0
+  /** Fast screens show every picture, or every second one when the device cannot keep up with all of them. */
+  private every = 1
+  private native = Infinity
+  private beat = 16.7
+  private heard = 0
+  private odd = false
+  private rest = 0
+  private rests = 8
 
   private start: { scale: number; detail: number }
 
@@ -56,11 +66,30 @@ export class Pace {
     this.ignore = Math.max(this.ignore, frames)
   }
 
+  /** Leaves the next frames out of the measurement, but keeps the frames before them. */
+  pause(frames = 2) {
+    this.ignore = Math.max(this.ignore, frames)
+  }
+
+  /** Whether to draw at this refresh of the screen. */
+  turn(now: number) {
+    this.beat += (Math.min(50, now - this.heard) - this.beat) * 0.1
+    this.heard = now
+    if (this.every === 1) return true
+    if (this.beat > 12) {
+      this.every = 1
+      this.native = Infinity
+      return true
+    }
+    this.odd = !this.odd
+    return this.odd
+  }
+
   enter(scene: string) {
     const known = this.levels.get(scene) ?? this.open()
     this.levels.set(scene, known)
     this.level = known
-    this.simulation = 0
+    this.simulation = this.work = this.from = 0
     this.calm = this.stuck = this.last = this.waited = 0
     this.patience = 2
     this.age = this.before = 0
@@ -70,8 +99,10 @@ export class Pace {
     this.skip()
   }
 
-  simulate(spent: number) {
+  /** `spent` is the time of the simulation, and `work` the time of the whole frame on this thread. */
+  simulate(spent: number, work = spent) {
     this.simulation += (spent - this.simulation) * 0.08
+    this.work += (work - this.work) * 0.08
   }
 
   add(gap: number) {
@@ -92,13 +123,22 @@ export class Pace {
     this.refresh = Math.max(SHORTEST, Math.min(this.refresh, usual))
     const { level } = this
     const before = level.scale
-    const heavy = this.simulation > this.refresh * BUDGET
+    const heavy = this.simulation > this.refresh * BUDGET && this.work > mean * 0.5
+    this.native = Math.min(this.native, sorted[Math.floor(sorted.length * 0.2)])
+    if (this.every === 1 && this.native < 12 && mean > this.native * 1.15 && this.age > 2000) {
+      this.every = 2
+      this.beat = this.native
+      this.rest = 0
+      this.rests = Math.min(200, this.rests * 2)
+      return false
+    }
+    if (this.every === 2 && ++this.rest > this.rests && mean < this.refresh * 1.1) this.every = 1
     if (mean > this.refresh * 1.22) {
       this.calm = 0
       this.stuck = this.last && Math.abs(mean - this.last) < this.last * 0.04 && !heavy ? this.stuck + 1 : 0
       this.last = mean
       const spread = sorted[Math.floor(sorted.length * 0.9)] - sorted[Math.floor(sorted.length * 0.1)]
-      const limited = usual > 31 && usual < 36 && spread < 4 && level.scale >= SHARP
+      const limited = usual > 17.5 && usual < 36 && spread < 4 && level.scale >= SHARP
       if (this.stuck >= 3 && limited) {
         this.refresh = usual
         this.stuck = this.last = 0
@@ -111,19 +151,22 @@ export class Pace {
       } else if (heavy || this.bound || level.scale <= this.least || (this.stuck >= 2 && !limited)) this.simplify(mean)
       else if (level.scale > SHARP || mean > SLOW) {
         if (this.stuck === 0) this.before = level.scale
-        if (this.age > WARM || this.raised) level.scaleCeiling = Math.min(level.scaleCeiling, Math.max(this.least, level.scale * 0.88))
+        const back = mean < SLOW ? this.from : 0
+        if (this.age > WARM || this.raised) level.scaleCeiling = Math.min(level.scaleCeiling, Math.max(this.least, back || level.scale * 0.88))
         if (this.tried) this.patience = Math.min(160, Math.max(16, this.patience * 2))
         this.tried = false
         this.waited = 0
-        level.scale = Math.max(mean > SLOW ? this.least : SHARP, level.scale * Math.max(mean > 100 ? 0.4 : 0.62, Math.min(0.92, Math.sqrt((this.refresh * 1.05) / mean))))
+        level.scale = back || Math.max(mean > SLOW ? this.least : SHARP, level.scale * Math.max(mean > 100 ? 0.4 : 0.62, Math.min(0.92, Math.sqrt((this.refresh * 1.05) / mean))))
+        this.from = 0
       }
     } else {
-      this.last = this.stuck = 0
-      if (this.simulation > this.refresh * BUDGET * 1.3) this.simplify()
+      this.last = this.stuck = this.from = 0
+      if (this.simulation > this.refresh * BUDGET * 1.3 && this.work > this.refresh * 0.6) this.simplify()
       else if (++this.calm >= 3) {
         this.calm = 0
         if (level.scale < level.scaleCeiling) {
           this.raised = true
+          this.from = level.scale
           level.scale = Math.min(level.scaleCeiling, level.scale * 1.2)
         }
         else if (++this.waited >= this.patience && level.scaleCeiling < 1) {

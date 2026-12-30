@@ -68,3 +68,72 @@ priv fn finish(mut out: [f32]) {
         out[i] *= 0.9 / most * left
     }
 }
+
+/// Water. Its sound comes from air bubbles that ring as they form. A bubble of radius `r` in metres rings at `3.26 / r`
+/// hertz (Minnaert, 1933), fades sooner the higher it is, and rises in pitch as it nears the surface. `many` bubbles with
+/// pitches between `low` and `high` begin during `spread` seconds. With `again` above 0.5 the end runs on into the start.
+@overflow(wrap)
+pub fn water(mut out: [f32], rate: f32, many: u32, low: f32, high: f32, spread: f32, again: f32, seed: u32) {
+    for i in 0..out.len() { out[i] = 0.0 }
+    let size = out.len()
+    for n in 0..many {
+        let key = seed + n * 5
+        let pick = graphics.hash01(key)
+        let pitch = low * (pick * (high / low).ln()).exp()
+        let start = (graphics.hash01(key + 1) * spread * rate).to_u64()
+        let loud = graphics.hash01(key + 2)
+        let gain = loud * loud * loud * (low / pitch).sqrt()
+        let fade = 0.13 * pitch + 0.0072 * pitch * pitch.sqrt()
+        let climb = 0.1 * fade * graphics.hash01(key + 3)
+        let last = (5.0 / fade * rate).to_u64()
+        if last > size { last = size }
+        let turn: f32 = 0.0
+        let level = gain
+        let less = (0.0 - fade / rate).exp()
+        let i: u64 = 0
+        while i < last {
+            let t = i.to_f32() / rate
+            turn += 2.0 * std.f32.PI * pitch * (1.0 + climb * t) / rate
+            if turn > std.f32.PI { turn -= 2.0 * std.f32.PI }
+            let open = std.f32.min(t * 1500.0, 1.0)
+            let at = start + i
+            if at >= size {
+                if again < 0.5 { break }
+                at -= size
+            }
+            if at < size { out[at] += turn.sin() * level * open }
+            level *= less
+            i += 1
+        }
+    }
+    if again < 0.5 { finish(mut out) } else { even(mut out) }
+}
+
+/// A calm sea: soft noise that swells and draws back. It repeats without a seam.
+@overflow(wrap)
+pub fn sea(mut out: [f32], rate: f32, seed: u32) {
+    let size = out.len()
+    let deep: f32 = 0.0
+    let soft: f32 = 0.0
+    let slow: f32 = 0.0
+    for k in 0..size * 2 {
+        let i = if k >= size { k - size } else { k }
+        let noise = graphics.hash01(seed + i.to_u32()) * 2.0 - 1.0
+        let t = i.to_f32() / size.to_f32() * 2.0 * std.f32.PI
+        let swell = 0.55 + 0.3 * (t * 2.0).sin() + 0.15 * (t * 5.0 + 1.0).sin()
+        let wash = swell * swell
+        soft += (noise - soft) * (0.03 + 0.16 * wash)
+        slow += (soft - slow) * 0.35
+        deep += (slow - deep) * 0.012
+        if k >= size { out[i] = (slow - deep) * (0.12 + wash) }
+    }
+    even(mut out)
+}
+
+/// Sets the loudest sample to 0.9.
+@overflow(wrap)
+priv fn even(mut out: [f32]) {
+    let most: f32 = 0.000_001
+    for i in 0..out.len() { most = std.f32.max(most, out[i].abs()) }
+    for i in 0..out.len() { out[i] *= 0.9 / most }
+}

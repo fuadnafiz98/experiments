@@ -79,16 +79,29 @@ test("above the critical speed a disc turns around its centre of mass", () => {
 })
 
 test("a drop on the bay keeps the amount of water and sends out waves at the right speed", () => {
-  const SIDE = 192
+  const SIDE = 384
   const [high, rise, solid] = [0, 0, 0].map(() => kernel.reserve(SIDE * SIDE))
-  kernel.call("bay_dip", high, 96, 96, 3, 0.1)
+  kernel.call("bay_dip", high, 192, 192, 3, 0.1)
   const level = kernel.floats(high)
   const sum = level.reduce((total, value) => total + value, 0)
   const moved = level.reduce((total, value) => total + Math.abs(value), 0)
   assert.ok(Math.abs(sum) < moved * 0.01, `${sum} of ${moved}`)
   for (let i = 0; i < 100; i++) kernel.call("bay_wave", high, rise, solid, 0.25, 1)
   let front = 0
-  for (let i = 0; i < 90; i++) if (Math.abs(level[96 * SIDE + 96 + i]) > 0.0015) front = i
+  for (let i = 0; i < 90; i++) if (Math.abs(level[192 * SIDE + 192 + i]) > 0.0015) front = i
   assert.ok(front > 42 && front < 62, `front at ${front}`)
   assert.ok(level.every((value) => Math.abs(value) < 0.1))
+})
+
+test("water sounds are clean and their loops have no seam", () => {
+  const loops = [["sound_sea", 16000, 12, [16000, 5]], ["sound_water", 22050, 8, [22050, 90, 260, 1500, 8, 1, 11]], ["sound_water", 22050, 6, [22050, 1500, 420, 4200, 6, 1, 77]]]
+  for (const [name, rate, seconds, rest] of loops) {
+    const out = kernel.reserve(rate * seconds)
+    kernel.call(name, out, ...rest)
+    const samples = kernel.floats(out)
+    let largest = 0
+    for (let i = 1; i < samples.length; i++) largest = Math.max(largest, Math.abs(samples[i] - samples[i - 1]))
+    assert.ok(samples.every((value) => Math.abs(value) <= 0.901))
+    assert.ok(Math.abs(samples[0] - samples[samples.length - 1]) <= largest, name)
+  }
 })
