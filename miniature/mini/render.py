@@ -22,7 +22,7 @@ OUTPUT = ROOT / "output"
 QUALITY = {
     "draft": {"size": (360, 640), "still": 24, "moving": 16},
     "preview": {"size": (540, 960), "still": 64, "moving": 32},
-    "final": {"size": (1080, 1920), "still": 96, "moving": 48},
+    "final": {"size": (1080, 1920), "still": 96, "moving": 24},
 }
 
 
@@ -41,11 +41,47 @@ def load(name):
     return stage
 
 
+def _smooth(x):
+    x = np.clip(x, 0, 1)
+    return x * x * (3 - 2 * x)
+
+
+def _spread(x, size):
+    kernel = np.ones(size) / size
+    for axis in (0, 1):
+        pad = [(size // 2, size // 2) if k == axis else (0, 0) for k in (0, 1)]
+        x = np.apply_along_axis(np.convolve, axis, np.pad(x, pad, mode="edge"), kernel, "valid")
+    return x
+
+
+def _changed(new, old, size=9):
+    """Return how surely each pixel differs, so that noise in still parts never flickers."""
+    size = size if min(new.shape[:2]) > size else 1
+    difference = _spread(np.abs(new - old).mean(-1), size) / (_spread(old.mean(-1), size) + 0.02)
+    return _smooth((difference - 0.025) / 0.05).astype(np.float32)
+
+
+def _enlarge(picture, width, height):
+    """Resize linear light smoothly."""
+    layers = [Image.fromarray(picture[..., k]).resize((width, height), Image.Resampling.BICUBIC) for k in range(3)]
+    return np.stack([np.asarray(layer) for layer in layers], -1)
+
+
+def _border(low, high, size, soft):
+    """Return a weight that fades out at the edges of a box, except along the edges of the picture."""
+    yy, xx = np.mgrid[low[1] : high[1], low[0] : high[0]]
+    far = np.full(yy.shape, soft, float)
+    for edge, limit, distance in ((low[0], 0, xx - low[0]), (low[1], 0, yy - low[1]), (high[0], size[0], high[0] - 1 - xx), (high[1], size[1], high[1] - 1 - yy)):
+        if edge != limit:
+            far = np.minimum(far, distance)
+    return _smooth(far / soft)[..., None].astype(np.float32)
+
+
 class Renderer:
     """Renders one stage. The background is rendered once and reused for every frame."""
 
-    def __init__(self, stage, quality="final", scale=1.0):
-        self.stage = stage
+    def __init__(self, stage, quality="final", scale=1.0, keep=None):
+        self.stage, self.keep = stage, keep
         self.settings = QUALITY[quality]
         self.width, self.height = (int(v * scale) // 2 * 2 for v in self.settings["size"])
         stage.mount(self.width, self.height)
@@ -68,8 +104,9 @@ class Renderer:
         cycles.sample_clamp_indirect = 4.0
         self.background = None
 
-    def _light(self, samples, region=None):
+    def _light(self, samples, region=None, half=False):
         scene = self.stage.scene
+        scene.render.resolution_percentage = 50 if half else 100
         scene.cycles.samples = samples
         scene.render.use_border = scene.render.use_crop_to_border = region is not None
         if region:
@@ -91,34 +128,50 @@ class Renderer:
         self.stage.pose(t)
         return self._light(samples or self.settings["still"])
 
+    def _hide(self, hidden):
+        for obj, _ in self.stage.movers:
+            for part in (obj, *obj.children_recursive):
+                part.hide_render = hidden
+
     def frame(self, t):
-        """Render a frame, reusing the background outside the moving region."""
+        """Render a frame, reusing the still background.
+
+        Movement that is out of focus is drawn at half size, where nothing is lost. Only the part
+        that is in focus is drawn at full size.
+        """
+        if self.background is None and self.keep and self.keep.exists():
+            with np.load(self.keep) as kept:
+                self.background, self.rough = kept["background"], kept["rough"]
         if self.background is None:
-            for obj, _ in self.stage.movers:
-                obj.hide_render = True
-                for child in obj.children_recursive:
-                    child.hide_render = True
+            self._hide(True)
             self.background = self._light(self.settings["still"])
-            for obj, _ in self.stage.movers:
-                for child in obj.children_recursive:
-                    child.hide_render = False
+            self.rough = self._light(self.settings["still"], half=True)
+            self._hide(False)
+            if self.keep:
+                self.keep.parent.mkdir(parents=True, exist_ok=True)
+                np.savez(self.keep, background=self.background, rough=self.rough)
         self.stage.pose(t)
         region = self.stage.moving_region(self.width, self.height)
         if region is None:
             return self.background.copy()
-        part = self._light(self.settings["moving"], region)
-        x0, y0, x1, y1 = region
-        y1, x1 = y0 + part.shape[0], x0 + part.shape[1]
-        soft = max(4, self.height // 90)
-        yy, xx = np.mgrid[: y1 - y0, : x1 - x0]
-        far = np.full(yy.shape, soft)
-        for edge, limit, distance in ((x0, 0, xx), (y0, 0, yy), (x1, self.width, x1 - x0 - 1 - xx), (y1, self.height, y1 - y0 - 1 - yy)):
-            if edge != limit:
-                far = np.minimum(far, distance)
-        weight = (far / soft)[..., None].astype(np.float32)
-        weight = weight * weight * (3 - 2 * weight)
         out = self.background.copy()
-        out[y0:y1, x0:x1] = out[y0:y1, x0:x1] * (1 - weight) + part * weight
+        x0, y0, x1, y1 = (v // 2 for v in region)
+        part = self._light(self.settings["moving"] // 2, (x0 * 2, y0 * 2, x1 * 2, y1 * 2), half=True)
+        y1, x1 = y0 + part.shape[0], x0 + part.shape[1]
+        before = self.rough[y0:y1, x0:x1]
+        change = (part - before) * _changed(part, before)[..., None]
+        wide = np.zeros_like(self.rough)
+        wide[y0:y1, x0:x1] = change
+        out = np.maximum(out + _enlarge(wide, self.width, self.height), 0)
+        sharp = self.stage.moving_region(self.width, self.height, 5.0 * self.height / 1920)
+        if sharp:
+            x0, y0, x1, y1 = sharp
+            part = self._light(self.settings["moving"], sharp)
+            y1, x1 = y0 + part.shape[0], x0 + part.shape[1]
+            weight = _border(sharp[:2], (x1, y1), (self.width, self.height), max(6, self.height // 60))
+            still = self.background[y0:y1, x0:x1]
+            part = still + (part - still) * _changed(part, still)[..., None]
+            out[y0:y1, x0:x1] = out[y0:y1, x0:x1] * (1 - weight) + part * weight
         return out
 
     def save(self, light, path, seed=0):
@@ -145,7 +198,7 @@ def render_shot(name, seconds, start, rate, quality, scale=1.0):
     todo = [i for i in range(count) if not (folder / f"{i:04d}.png").exists()]
     if not todo:
         return folder
-    renderer = Renderer(load(name), quality, scale)
+    renderer = Renderer(load(name), quality, scale, folder / "still.npz")
     began = time.time()
     for done, i in enumerate(todo, 1):
         renderer.save(renderer.frame(start + i / rate), folder / f"{i:04d}.png", i)

@@ -140,7 +140,24 @@ def build(stage):
 
     paints = ["#d9dbdc", "#2a2c31", "#c9c4ba", "#8a8f95", "#e9e9e6", "#43464c", "#a7abb0"]
 
-    def drive(x, y, heading, back=True, color=None, tall=False, where=low, power=26, blink=False, taxi=False):
+    def follow(obj, here, speed, where, heading, extra=(0.0, 0.0, 0.0)):
+        """Drive along the nearest road line, away from the lens, keeping to the same lane."""
+        road, height = (line, sink) if where is low else (barrier, rise)
+        start = float(road.distance[int(np.argmin(np.linalg.norm(road.points[:, :2] - here[:2], axis=1)))])
+        first, way = road.pose(start, 8.0)
+        lane = here[:2] - first[:2]
+        above = here[2] - float(height(here[1]))
+
+        def motion(t):
+            spot, turn = road.pose(start - speed * t, 8.0)
+            a = math.radians(turn - way)
+            x = spot[0] + lane[0] * math.cos(a) - lane[1] * math.sin(a)
+            y = spot[1] + lane[0] * math.sin(a) + lane[1] * math.cos(a)
+            return (x + extra[0], y + extra[1], float(height(y)) + above + extra[2]), heading + turn - way
+
+        stage.move(obj, motion)
+
+    def drive(x, y, heading, back=True, color=None, tall=False, where=low, power=26, blink=False, taxi=False, speed=0.0):
         body = vehicles.car(color or paints[rng.integers(7)], (WHITE, 5.0), (RED, 3.0 if back else 0.2), tall, taxi)
         obj = place(body.mesh(), tuple(where(x, y)), heading)
         for side in (-1, 1):
@@ -152,19 +169,23 @@ def build(stage):
         if back:
             here = np.array(obj.location)
             if power > 15:
-                stage.glow(tuple(here + (0.0, -3.0, 0.7)), "#ff2a0a", 26 if where is low else 70, 0.5)
+                shine = stage.glow(tuple(here + (0.0, -3.0, 0.7)), "#ff2a0a", 26 if where is low else 70, 0.5)
+                if speed:
+                    follow(shine, here, speed, where, 0.0, (0.0, -3.0, 0.7))
+        if speed:
+            follow(obj, np.array(obj.location), speed, where, heading)
         return obj
 
     ahead = 97
     for x, y, tall, blink in ((8, 1016, False, False), (45, 1034, True, True), (66, 1078, False, True), (4, 1072, True, False), (20, 1130, False, False), (122, 1146, False, True), (120, 1206, True, True), (10, 1200, True, False), (64, 1318, False, False), (230, 1334, False, False)):
-        drive(x, y, ahead + rng.uniform(-3, 3), tall=tall, blink=blink, color="#e6e4de" if y > 1140 else None)
-    drive(405, 1515, 100, color="#ececea", power=7)
-    drive(306, 1690, 95, color="#e4e6e8", tall=True, power=11)
-    drive(812, 2010, 100, color="#e9e9e6", power=12)
-    stage.lamp(tuple(low(372, 1412, 0.9)), "#ff8a1e", 9, 0.4)
+        drive(x, y, ahead + rng.uniform(-3, 3), tall=tall, blink=blink, color="#e6e4de" if y > 1140 else None, speed=4.5)
+    ahead_car = drive(405, 1515, 100, color="#ececea", power=7, speed=4.5)
+    drive(306, 1690, 95, color="#e4e6e8", tall=True, power=11, speed=4.5)
+    drive(812, 2010, 100, color="#e9e9e6", power=12, speed=4.5)
+    stage.lamp((-2.1, 0.86, 0.95), "#ff8a1e", 9, 0.4, ahead_car)
     for x, y, blink, taxi, tall, tone in ((268, 932, False, False, True, "#7d2018"), (300, 956, True, False, True, "#7d2018"), (340, 984, False, False, False, "#8d8f90"), (380, 1012, True, True, False, "#2a2c31"), (425, 1044, False, False, False, "#d9d9d6"), (478, 1084, True, True, False, "#5a2018"), (545, 1138, True, False, False, "#efefec")):
         near = int(np.argmin(np.linalg.norm(barrier.points[:, :2] - at(x, y)[:2], axis=1)))
-        drive(x, y, barrier.pose(barrier.distance[near], 6.0)[1] + 180, where=at, power=15, blink=blink, taxi=taxi, tall=tall, color=tone)
+        drive(x, y, barrier.pose(barrier.distance[near], 6.0)[1] + 180, where=at, power=15, blink=blink, taxi=taxi, tall=tall, color=tone, speed=1.6)
     for x, y, back in ((885, 1150, False), (1035, 1155, False), (940, 1196, False), (1066, 1216, False), (1050, 1120, True)):
         drive(x, y, -70 if not back else 100, back, where=at, power=20)
 

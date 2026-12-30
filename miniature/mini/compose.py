@@ -262,8 +262,8 @@ def track(s, line, reach=None, lift=0.0, **options):
 
 
 @piece
-def train(s, train, line, front, speed=8.0, lift=0.0, reverse=False, changes=None):
-    """A train from the trains folder with its nose at front."""
+def train(s, train, line, front, speed=8.0, lift=0.0, reverse=False, changes=None, brake=None):
+    """A train from the trains folder with its nose at front. brake makes it stop there after that many seconds."""
     path = s.line(line)
     start = s.near(path, front)
     for offset, turned, body, extra in rolling.train(train, **(changes or {})):
@@ -273,10 +273,27 @@ def train(s, train, line, front, speed=8.0, lift=0.0, reverse=False, changes=Non
 
             def motion(t, offset=offset, turned=turned):
                 way = -1 if reverse else 1
-                at, heading = path.pose(start + way * (speed * t + offset), 14.0)
+                gone = speed * t if brake is None else -speed * max(brake - t, 0) ** 2 / (2 * brake)
+                at, heading = path.pose(start + way * (gone + offset), 14.0)
                 return (at[0], at[1], at[2] + lift), heading + (180 if reverse else 0) + (180 if turned else 0)
 
             s.stage.move(obj, motion)
+
+
+@piece
+def traffic(s, line, cars, speed=8.0, lift=0.02):
+    """Cars driving along a line. Each has a place, a color and optionally tall or taxi."""
+    path = s.line(line)
+    for car in cars:
+        car = dict(car)
+        start = s.near(path, car.pop("at"))
+        obj = place(vehicles.car(car.pop("color"), **car).mesh())
+
+        def motion(t, start=start):
+            at, heading = path.pose(start + speed * t, 2.6)
+            return (at[0], at[1], at[2] + lift), heading
+
+        s.stage.move(obj, motion)
 
 
 @piece

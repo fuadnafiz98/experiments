@@ -399,8 +399,11 @@ class Stage:
             sys.exit("The lens program failed to compile: " + "; ".join(problems))
         data.custom_bytecode, data.custom_bytecode_hash = code, digest
 
-    def moving_region(self, width, height):
-        """Return the pixel box that moving objects and their shadows can touch."""
+    def moving_region(self, width, height, sharp=None):
+        """Return the pixel box that moving objects and their shadows can touch.
+
+        sharp keeps only what blurs by fewer pixels than that.
+        """
         bpy.context.view_layer.update()
         corners = []
         for obj, _ in self.movers:
@@ -410,6 +413,11 @@ class Stage:
                 if part.type != "MESH":
                     continue
                 box = np.array([part.matrix_world @ mathutils.Vector(c) for c in part.bound_box])
+                if sharp is not None:
+                    steps = np.linspace(0, 1, 25)[:, None, None]
+                    near, away = box[:4], box[4:]
+                    corners.extend(near + (away - near) * steps)
+                    continue
                 corners.append(box)
                 if self.sun_direction is not None:
                     drop = (box[:, 2:] - self.floor) / max(self.sun_direction[2], 0.05)
@@ -419,6 +427,8 @@ class Stage:
         points = np.concatenate(corners)
         xy, blur, depth = self.lens.project(points, width, height)
         seen = depth > 0.1
+        if sharp is not None:
+            seen &= blur < sharp
         if not seen.any():
             return None
         margin = blur[seen] + 0.02 * height

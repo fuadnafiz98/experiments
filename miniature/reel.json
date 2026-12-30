@@ -1,8 +1,20 @@
 {
   "rate": 24,
   "shots": [
-    {"scene": "tram", "seconds": 2.1, "start": 0},
-    {"scene": "night", "seconds": 2.1, "start": 0},
-    {"scene": "railcar", "seconds": 2.0, "start": 0}
+    {
+      "scene": "railcar",
+      "seconds": 3.3333,
+      "start": -2.0
+    },
+    {
+      "scene": "tram",
+      "seconds": 3.3333,
+      "start": 0.2
+    },
+    {
+      "scene": "night",
+      "seconds": 3.3334,
+      "start": -1.4
+    }
   ]
 }

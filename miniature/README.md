@@ -17,8 +17,11 @@ Blender comes with the `bpy` package. The first render downloads CC0 textures, s
 python -m mini.render still tram --quality draft
 python -m mini.render still tram --quality final
 python -m mini.render shot tram --seconds 2 --quality preview
+python -m mini.render film --quality final
 python -m mini.closeup vehicles.tram
 ```
+
+`film` joins the shots in `reel.json`. The still background of a shot is rendered once and kept with its frames, so a stopped render resumes. Delete `output/frames` after changing a scene.
 
 A draft takes under a minute on four processor cores. A final 1080 x 1920 still takes about ten.
 

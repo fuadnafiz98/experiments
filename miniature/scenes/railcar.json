@@ -81,7 +81,7 @@
     {"kind": "scatter", "plant": "stone", "area": [[260, 1040], [370, 1044], [372, 1058], [262, 1054]], "count": 90, "size": [0.4, 0.9], "flat": true, "seed": 16},
 
     {"kind": "track", "line": "main", "reach": [[505, 1040], [1130, 1910]], "lift": 0.25, "sleepers": "sleeper", "spacing": 1.3, "rail": "#9c948e", "ballast": ["#5a4030", "#3c2a20", "#7d5f4a", "#2c211b"], "density": 300},
-    {"kind": "train", "train": "jnr_kiha_47", "line": "main", "front": [716, 1312], "speed": 11, "lift": 0.556},
+    {"kind": "train", "train": "jnr_kiha_47", "line": "main", "front": [716, 1312], "speed": 9, "lift": 0.556},
 
     {"kind": "ridge", "note": "mountain", "depth": 900, "crest": [[-300, 230], [0, 205], [60, 190], [180, 138], [260, 152], [430, 186], [620, 230], [760, 275], [880, 312], [985, 352], [1100, 350], [1400, 330]], "colors": ["#0f1c1b", "#152724", "#0a1513"], "rough": 20, "haze": "#6f8f92", "mist": 0.035, "scale": 14},
     {"kind": "ridge", "note": "wooded foothill", "depth": 520, "crest": [[-300, 640], [0, 650], [150, 640], [330, 610], [480, 560], [600, 505], [700, 470], [850, 440], [1000, 420], [1400, 400]], "colors": ["#121f17", "#1a2c1e", "#0d1812"], "rough": 7, "haze": "#6f8f92", "mist": 0.02, "scale": 5, "woods": {"plants": ["broadleaf", "cedar"], "count": 3400, "side": 0.29, "size": [0.7, 1.2]}},

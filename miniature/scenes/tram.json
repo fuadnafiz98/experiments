@@ -49,6 +49,7 @@
     "stair rail": {"smooth": false, "through": [[500, 1450], [640, 1470]]},
     "road rail": [[846, 1335], [826, 1470], [768, 1595], [705, 1700]],
     "hall rail": {"smooth": false, "through": [[374, 1688, 4.45], [502, 1479, 4.45], [664, 1496, 4.45]]},
+    "lane": [[1500, 760], [1300, 1090], [1180, 1290], [1090, 1440], [1000, 1610], [900, 1810], [790, 2040], [700, 2230]],
     "island edge": [[60, 1790], [300, 1640], [420, 1545], [490, 1450]]
   },
   "groups": {
@@ -137,7 +138,8 @@
     {"kind": "parts", "items": "roof stub", "at": [960, 926, 3.93], "along": "first"},
     {"kind": "parts", "note": "red post through the roof", "at": [92, 1322, 3.93], "items": [["cylinder", {"radius": 0.13, "length": 1.5, "at": [0, 0, 0.75], "material": "red oxide"}], ["cylinder", {"radius": 0.2, "length": 0.12, "at": [0, 0, 0.06], "material": "#c9c0ae"}]]},
 
-    {"kind": "train", "train": "hiroden_800", "line": "first", "front": [492, 1342], "speed": 6, "reverse": true, "lift": 0.045},
+    {"kind": "train", "train": "hiroden_800", "line": "first", "front": [492, 1342], "speed": 5.5, "brake": 3.0, "reverse": true, "lift": 0.045},
+    {"kind": "traffic", "line": "lane", "speed": 7, "cars": [{"at": [1150, 1340], "color": "#e4e4e0"}, {"at": [1330, 1040], "color": "#8f1c14"}]},
     {"kind": "wires", "line": "first", "height": 5.6, "sag": 0.12, "spacing": 16},
     {"kind": "wires", "line": "second", "height": 5.6, "sag": 0.12, "spacing": 16},
 
