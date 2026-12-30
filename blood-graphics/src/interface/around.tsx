@@ -59,7 +59,7 @@ type StripsProps = { ref: Ref<HTMLElement>; settings: Of<"choice">[]; values: Re
 /** Rows of pictures, one for each choice. */
 export function Pictures({ ref, settings, values, onChange }: StripsProps) {
   return (
-    <Panel ref={ref} label="Settings" className="mx-auto grid w-full max-w-3xl gap-0.5 p-1 sm:grid-flow-col">
+    <Panel firm ref={ref} label="Settings" className="mx-auto grid w-full max-w-3xl gap-0.5 p-1 sm:grid-flow-col">
       {settings.map((setting) => (
         <div key={setting.key} role="group" aria-label={setting.label} className="grid auto-cols-fr grid-flow-col">
           {setting.options.map((option, i) => {
@@ -72,9 +72,9 @@ export function Pictures({ ref, settings, values, onChange }: StripsProps) {
                   width={128}
                   height={96}
                   draggable={false}
-                  className={`aspect-4/3 w-full max-w-11 rounded-lg object-cover ${chosen ? "outline-2 outline-foreground" : "opacity-70"}`}
+                  className={`aspect-4/3 w-full max-w-11 rounded-lg object-cover ${chosen ? "outline-2 outline-foreground" : ""}`}
                 />
-                <span className={`text-xs ${chosen ? "" : "text-muted-foreground"}`}>{option}</span>
+                <span className="text-xs">{option}</span>
               </Button>
             )
           })}

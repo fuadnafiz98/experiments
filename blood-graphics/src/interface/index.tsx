@@ -121,9 +121,9 @@ function Interface() {
           {sides.map((setting) => <Upright key={setting.key} setting={setting} value={values[scene][setting.key]} onChange={(value) => change(setting.key, value)} />)}
         </div>
         <div className="mx-auto flex w-full max-w-3xl items-end justify-between gap-3">
-          <p className={`rounded-xl bg-popover/55 px-2.5 py-1.5 text-xs ring-1 ring-foreground/10 transition-opacity duration-150 ease-out ${tried[scene] ? "opacity-0" : ""}`} aria-hidden={tried[scene]}>{info.tap}</p>
+          <p className={`rounded-xl bg-popover/90 px-2.5 py-1.5 text-xs ring-1 ring-foreground/10 transition-opacity duration-150 ease-out ${tried[scene] ? "opacity-0" : ""}`} aria-hidden={tried[scene]}>{info.tap}</p>
           {action && (
-            <Panel>
+            <Panel firm>
               <Button variant="ghost" onClick={() => command({ type: "act", key: action.key })}>
                 <RefreshIcon data-icon="inline-start" />
                 {action.label}

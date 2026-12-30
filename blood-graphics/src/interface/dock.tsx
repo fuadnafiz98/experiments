@@ -20,7 +20,7 @@ export function Dock({ ref, settings, values, active, onActive, onChange }: Prop
   const setting = settings.find((item) => item.key === active)
   const change = (value: number) => setting && onChange(setting.key, value)
   return (
-    <Panel ref={ref} label="Settings" className="mx-auto grid w-full max-w-3xl gap-1.5 p-1.5">
+    <Panel firm ref={ref} label="Settings" className="mx-auto grid w-full max-w-3xl gap-1.5 p-1.5">
       {setting && (
         <div id="choices" role="group" aria-label={setting.label} className="flex justify-center">
           {setting.kind === "range"
