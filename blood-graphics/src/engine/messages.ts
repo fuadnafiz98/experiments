@@ -32,6 +32,12 @@ export type Curve = {
   value: string
   note: string
   mark?: number
+  /** The result in a few plain words. It takes the place of the value. */
+  status?: string
+  /** One sentence that explains the chart. */
+  about?: string
+  /** What to try next. */
+  tip?: string
   also?: { name: string; points: number[] }[]
   dots?: { name: string; x: number; y: number; chosen: boolean }[]
   equal?: boolean

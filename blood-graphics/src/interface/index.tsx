@@ -36,6 +36,7 @@ function Interface() {
   const main = settings.filter((setting) => !setting.extra)
   const sides = (["left", "right"] as const).flatMap((place) => main.filter((setting) => setting.kind === "range").filter((setting) => setting.place === place))
   const shown = main.filter((setting) => setting.kind === "choice").filter((setting) => setting.place === "pictures")
+  const graph = main.filter((setting) => setting.kind === "choice").find((setting) => setting.place === "chart")
   const action = info.settings.find((setting) => setting.kind === "action")
   const active = chosen[scene] ?? null
 
@@ -114,18 +115,18 @@ function Interface() {
           </Panel>
         </header>
         <div className="flex items-start justify-between gap-2">
-          <div ref={chart}>{curve && <Readout curve={curve} />}</div>
+          <div ref={chart}>{curve && <Readout curve={curve} graph={graph} chosen={values[scene].graph} onGraph={(value) => change("graph", value)} />}</div>
           <div className="grid justify-items-end gap-1.5">
             {main.map((setting) => setting.kind === "choice" && setting.place === "top" && (
               <Menu key={setting.key} setting={setting} value={values[scene][setting.key]} onChange={(value) => change(setting.key, value)} />
             ))}
           </div>
         </div>
-        <div className="flex min-h-0 grow items-end justify-between sm:items-center">
+        <div className="flex min-h-0 grow items-end justify-between">
           {sides.map((setting) => <Upright key={setting.key} setting={setting} measured={curve?.readings?.[setting.key]} value={values[scene][setting.key]} onChange={(value) => change(setting.key, value)} />)}
         </div>
         <div className="mx-auto flex w-full max-w-3xl items-end justify-between gap-3">
-          <p className={`rounded-xl bg-popover/90 px-2.5 py-1.5 text-xs ring-1 ring-foreground/10 transition-opacity duration-150 ease-out ${tried[scene] ? "opacity-0" : ""}`} aria-hidden={tried[scene]}>{info.tap}</p>
+          <p className={`rounded-xl bg-popover/90 px-2.5 py-1.5 text-xs ring-1 ring-foreground/10 transition-opacity duration-150 ease-out ${tried[scene] && !curve?.tip ? "opacity-0" : ""}`} aria-hidden={tried[scene] && !curve?.tip}>{curve?.tip ?? info.tap}</p>
           {action && (
             <Panel firm>
               <Button variant="ghost" onClick={() => command({ type: "act", key: action.key })}>

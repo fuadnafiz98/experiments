@@ -289,7 +289,7 @@ const clamp = (): Model => [
 export const plateTop = (): Model => [
   ...clamp(),
   ...put(block(7, 1.6, 6, 0.4, YELLOW), 0, 11.6, 0),
-  ...rod(3, 13.2, 110, BRIGHT),
+  ...rod(3, 13.2, 280, BRIGHT),
 ]
 
 /** The lower clamp on its base plate, which stands on the floor 14 below the plate. */
@@ -313,5 +313,5 @@ export const pusher = (): Model => [
   ...turned([[2.6, 5], [2.6, 1.6, 0.3], [1.2, 0, 0.8], [0, 0]], BRIGHT, 48),
   ...turned([[2.4, 9.5], [4.4, 9.5, 0.4], [4.4, 5, 0.4], [2.4, 5]], YELLOW),
   ...sleeve(2.4, 9.5),
-  ...rod(2.4, 9.5, 110, BRIGHT),
+  ...rod(2.4, 9.5, 280, BRIGHT),
 ]

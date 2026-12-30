@@ -20,13 +20,15 @@ Thirteen real-time 3D scenes for the web. The simulations are written in [Blood]
 
 Tap or click a scene to act on it: strike a crystal, place a needle, play a bar or drop a black hole. In Ink, dragging stirs the fluid. Elsewhere, drag to turn, scroll or pinch to zoom. The arrow keys, `+` and `-` do the same when the picture has focus. A scene opens directly from its address, such as `#dendrites`.
 
-The name at the top opens a gallery of the scenes. The buttons at the bottom show the main settings and their values: press one to open its choices above, and tap the scene to close them. The Test lab and the Stress solver arrange them around the specimen instead: sliders on both sides, the material and the graph at the top right, and pictures at the bottom. The smaller panels are see-through until you touch them. The button at the top right explains the scene and holds the other settings.
+The name at the top opens a gallery of the scenes. The buttons at the bottom show the main settings and their values: press one to open its choices above, and tap the scene to close them. The Test lab and the Stress solver arrange them around the specimen instead: heat on the left, load on the right, the material at the top right, pictures at the bottom, and the result at the top left. The smaller panels are see-through until you touch them. The button at the top right explains the scene and holds the other settings.
 
 ## Stress solver
 
 `kernels/solid.blood` solves plane stress with four-node elements and four integration points each. Metal yields by von Mises and hardens in a straight line to its strength. Every load step is balanced with Newton's method and a banded Cholesky factorisation. `src/scenes/solid.ts` sets up the parts and compares the results with handbook tables.
 
-- **Graphs:** the stress along the cut beside theory, force against movement, and Mohr's circle for the point that was tapped.
+- **At a glance:** a few words say whether the part is safe, gives way or stays bent. A ring marks the weakest spot, yellow means the limit, and a hint says what to try next.
+- **In depth:** the result opens into three graphs. "Where" shows the stress along the cut beside theory, "Force" shows force against movement, and "Point" shows Mohr's circle for the weakest spot or a point that was tapped.
+- **Load:** the slider moves the machine. When a stretched part is unloaded, the machine lets go at zero force, so the lasting stretch and the stress left inside can be seen.
 - **Accuracy:** the stress at the edge of a hole, slot or notch is within 3% of Roark's tables, and the deflection of a beam within 3% of beam theory. `tests/solid.test.mjs` checks both.
 - **Heat:** the clamps hold both ends of a plate, so a plate that cannot grow is squeezed, yields when it is hot enough, and is pulled when it cools again. A beam is free to grow, so its growth is left out and it only gets weaker.
 - **Limits:** the shape is assumed to change little, the plate is thin, the hardening is a straight line, and metal does not crack. Glass stays elastic and stops at the load where its highest pull reaches its strength.

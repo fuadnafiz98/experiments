@@ -118,3 +118,15 @@ test("strength and stiffness only fall with heat", () => {
       assert.ok(springing(metal, celsius) <= springing(metal, celsius - 10))
     }
 })
+
+test("a stretched plate springs back in a straight line and keeps the rest", () => {
+  const solid = open(HOLE, AGED, 0.4)
+  reach(solid, solid.furthest * 0.01)
+  const stiff = solid.force / solid.travel
+  reach(solid, solid.furthest * 0.6)
+  const goal = solid.travel - solid.force / stiff
+  const pull = solid.force
+  reach(solid, goal)
+  assert.ok(Math.abs(solid.force) < pull * 0.02, `${solid.force} of ${pull}`)
+  assert.ok(goal > solid.furthest * 0.1)
+})

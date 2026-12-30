@@ -3,7 +3,7 @@ import { TESTS } from "./rig"
 import { PARTS } from "./solid"
 
 /** Where a setting stands around the picture. Settings without a place share the panel at the bottom. */
-type Place = "left" | "right" | "top" | "pictures"
+type Place = "left" | "right" | "top" | "pictures" | "chart"
 
 export type Setting =
   | { kind: "range"; key: string; label: string; min: number; max: number; step: number; value: number; unit?: string; extra?: boolean; place?: Place }
@@ -30,7 +30,7 @@ export const SCENES: SceneInfo[] = [
       { kind: "range", key: "load", label: "Load", min: 0, max: 100, step: 1, value: 0, unit: "%", place: "right" },
       { kind: "range", key: "temperature", label: "Heat", min: 20, max: 450, step: 10, value: 20, unit: " °C", place: "left" },
       { kind: "choice", key: "view", label: "Show", options: ["Metal", "Chrome", "Stress", "Damage", "Thermal", "X-ray"], value: 0, place: "pictures" },
-      { kind: "choice", key: "graph", label: "Graph", options: ["Test curve", "True stress", "All metals"], value: 0, place: "top" },
+      { kind: "choice", key: "graph", label: "Graph", options: ["Curve", "True stress", "Metals"], value: 0, place: "chart" },
       room(true),
       { kind: "action", key: "again", label: "New specimen" },
       { kind: "toggle", key: "repeat", label: "Repeat", value: 1, extra: true },
@@ -39,16 +39,16 @@ export const SCENES: SceneInfo[] = [
   {
     id: "solver",
     name: "Stress solver",
-    about: "Finite elements show where a part carries its load. The part is split into small elements, and the forces on all of them are balanced at once, as engineers do before they build it. The metal yields, hardens and keeps its bend. The clamps hold the plate, so heat that cannot make it longer squeezes it.",
-    tap: "Tap the part to read its stress. Load it or heat it until it yields.",
+    about: "See where a part breaks before you build it. Yellow metal is at its limit. The part is split into small elements and the forces on all of them are balanced, which engineers call finite elements. The clamps hold the plate, so heat that cannot make it longer squeezes it.",
+    tap: "Raise Load until the marked spot turns yellow.",
     settings: [
       { kind: "choice", key: "part", label: "Part", options: PARTS, value: 0, place: "pictures" },
-      { kind: "choice", key: "view", label: "Show", options: ["Stress", "Pull or push", "Yielding"], value: 0, place: "pictures" },
+      { kind: "choice", key: "view", label: "Show", options: ["Stress", "Pull or push", "Damage"], value: 0, place: "pictures" },
       { kind: "range", key: "temperature", label: "Heat", min: 20, max: 450, step: 10, value: 20, unit: " °C", place: "left" },
-      { kind: "range", key: "load", label: "Load", min: 0, max: 100, step: 1, value: 14, unit: "%", place: "right" },
+      { kind: "range", key: "load", label: "Load", min: 0, max: 100, step: 1, value: 8, unit: "%", place: "right" },
       { kind: "choice", key: "metal", label: "Material", options: METALS.map((metal) => metal.name), value: 1, place: "top" },
-      { kind: "choice", key: "size", label: "Size", options: [10, 20, 30, 40, 50, 60].map((share) => `Size ${share}%`), value: 3, place: "top" },
-      { kind: "choice", key: "graph", label: "Graph", options: ["Along the cut", "Force", "Mohr's circle"], value: 0, place: "top" },
+      { kind: "range", key: "size", label: "Size of the hole, cut or beam", min: 10, max: 60, step: 5, value: 40, unit: "%", extra: true },
+      { kind: "choice", key: "graph", label: "Graph", options: ["Where", "Force", "Point"], value: 0, place: "chart" },
       { kind: "toggle", key: "mesh", label: "Elements", value: 1, extra: true },
       { kind: "range", key: "grow", label: "Movement", min: 1, max: 20, step: 1, value: 8, unit: "×", extra: true },
       room(true),

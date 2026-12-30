@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Button } from "@workspace/ui/components/button"
 import { ChevronDownIcon, ChevronUpIcon } from "@workspace/ui/components/icons"
+import { Choice, type Adjustable } from "./controls"
 import { Panel } from "./panel"
 import type { Curve } from "../engine/messages"
 
@@ -29,7 +30,7 @@ function scale({ points, also = [], dots = [], equal }: Curve, width: number, he
 const DASHES = ["4 3", "1 3"]
 
 function Chart({ curve, side, base }: { curve: Curve; side: string[]; base: string[] }) {
-  const [WIDTH, HEIGHT] = matchMedia("(min-width: 640px)").matches ? [232, 124] : [172, 84]
+  const [WIDTH, HEIGHT] = matchMedia("(min-width: 640px)").matches ? [232, innerHeight < 660 ? 64 : 124] : [188, innerHeight < 660 ? 64 : 80]
   const [over, setOver] = useState<number | null>(null)
   const { points, mark, also = [], dots = [], equal } = curve
   const { count, left, right, x, y, draw } = scale(curve, WIDTH, HEIGHT)
@@ -81,7 +82,7 @@ function Chart({ curve, side, base }: { curve: Curve; side: string[]; base: stri
           {line.name}
         </div>
       ))}
-      {curve.note && <p className="max-w-43 sm:max-w-58 whitespace-pre-line tabular-nums">{curve.note}</p>}
+      {curve.note && <p className="max-w-47 whitespace-pre-line text-muted-foreground tabular-nums sm:max-w-58 [@media(max-height:740px)]:hidden">{curve.note}</p>}
     </div>
   )
 }
@@ -91,7 +92,7 @@ function Bars({ bars, note }: { bars: NonNullable<Curve["bars"]>; note: string }
   const most = Math.max(...bars.map((bar) => bar.value), 1e-6)
   return (
     <div className="grid gap-1.5 px-2.5 pb-2.5 text-xs">
-      <ol className="grid w-43 gap-1 sm:w-58">
+      <ol className="grid w-47 gap-1 sm:w-58">
         {bars.map((bar) => (
           <li key={bar.name} className={`grid grid-cols-[4.5rem_1fr_2rem] items-center gap-1.5 ${bar.chosen ? "" : "text-muted-foreground"}`}>
             <span className="truncate">{bar.name}</span>
@@ -100,29 +101,33 @@ function Bars({ bars, note }: { bars: NonNullable<Curve["bars"]>; note: string }
           </li>
         ))}
       </ol>
-      <p className="max-w-43 whitespace-pre-line text-muted-foreground sm:max-w-58">{note}</p>
+      <p className="max-w-47 whitespace-pre-line text-muted-foreground sm:max-w-58">{note}</p>
     </div>
   )
 }
 
-/** The measurement of the scene in one line. It opens into a chart. */
-export function Readout({ curve }: { curve: Curve }) {
+type Props = { curve: Curve; graph?: Extract<Adjustable, { kind: "choice" }>; chosen: number; onGraph: (value: number) => void }
+
+/** The result of the scene in a few words. It opens into charts that explain it. */
+export function Readout({ curve, graph, chosen, onGraph }: Props) {
   const [open, setOpen] = useState(() => matchMedia("(min-width: 768px) and (min-height: 700px)").matches)
   const [side, base] = curve.axes.map((axis) => axis.split(", "))
   const { draw } = scale(curve, 44, 20, false)
-  const { colors } = curve
+  const { colors, status, about } = curve
   return (
-    <Panel label={`${side[0]} by ${base[0].toLowerCase()}`} className="w-fit p-0.5">
+    <Panel label="Result" className="w-fit p-0.5">
       <Button variant="ghost" aria-expanded={open} className="w-full justify-start aria-expanded:bg-transparent" onClick={() => setOpen(!open)}>
-        {open
+        {!status && (open
           ? <span className="text-muted-foreground">{side[0]}</span>
-          : curve.points.length > 2 && <svg width={44} height={20} aria-hidden><path d={draw(curve.points)} fill="none" strokeWidth={2} strokeLinejoin="round" className="stroke-muted-foreground" /></svg>}
-        <span className="tabular-nums">{curve.value}</span>
+          : curve.points.length > 2 && <svg width={44} height={20} aria-hidden><path d={draw(curve.points)} fill="none" strokeWidth={2} strokeLinejoin="round" className="stroke-muted-foreground" /></svg>)}
+        <span className="tabular-nums">{status ?? curve.value}</span>
         <span className="ml-auto">{open ? <ChevronUpIcon /> : <ChevronDownIcon />}</span>
       </Button>
+      {open && graph && <Choice label={graph.label} options={graph.options} value={chosen} onChange={onGraph} className="max-w-54 px-2 pt-1 pb-2 sm:max-w-none" />}
+      {open && about && <p className="max-w-52 px-2.5 pb-2 text-xs sm:max-w-63">{about}</p>}
       {open && (curve.bars ? <Bars bars={curve.bars} note={curve.note} /> : <Chart curve={curve} side={side} base={base} />)}
       {colors && (
-        <div className="grid gap-0.5 px-2.5 pb-2 text-xs text-muted-foreground tabular-nums">
+        <div className={`grid gap-0.5 px-2.5 pb-2 text-xs text-muted-foreground tabular-nums ${open ? "max-sm:hidden" : ""}`}>
           <div className="h-1.5 rounded-full" style={{ background: `linear-gradient(to right, ${colors.stops.join(", ")})` }} />
           <div className="flex justify-between gap-3"><span>{colors.low}</span><span>{colors.high}</span></div>
         </div>
