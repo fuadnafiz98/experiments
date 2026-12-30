@@ -36,6 +36,81 @@ pub fn step(mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], mut p: [f32]
     diverge(a, b, mut u, x, y, burst)
     for _ in 0..14u32 { relax(mut p, u) }
     project(a, b, p, mut u, mut v)
+    calm(mut u, mut a)
+    calm(mut v, mut b)
+}
+
+/// Fades the eddies that are only one or two cells wide, which would tear the ink into a jagged
+/// pattern of the grid. Larger eddies keep nearly all of their speed.
+@overflow(wrap)
+priv fn calm(mut plane: [f32], mut scratch: [f32]) {
+    let share = graphics.splat(0.14)
+    for j in 1..SIZE - 1 {
+        let i: u64 = 4
+        while i < SIZE - 4 {
+            let at = j * SIZE + i
+            let here = graphics.load(plane, at)
+            let around = (graphics.load(plane, at - 1) + graphics.load(plane, at + 1) + graphics.load(plane, at - SIZE) + graphics.load(plane, at + SIZE)) * graphics.splat(0.25)
+            graphics.store(here + (around - here) * share, mut scratch, at)
+            i += 4
+        }
+    }
+    for j in 1..SIZE - 1 {
+        let i: u64 = 4
+        while i < SIZE - 4 {
+            graphics.store(graphics.load(scratch, j * SIZE + i), mut plane, j * SIZE + i)
+            i += 4
+        }
+    }
+}
+
+/// Adds a soft spot of `amount` to a plane.
+@overflow(wrap)
+pub fn pour(mut plane: [f32], x: f32, y: f32, radius: f32, amount: f32) {
+    let most = (SIZE - 2).to_f32()
+    let reach = radius * 2.5
+    let left = std.f32.min(std.f32.max(x - reach, 1.0), most).to_u64()
+    let right = std.f32.min(std.f32.max(x + reach, 1.0), most).to_u64()
+    let low = std.f32.min(std.f32.max(y - reach, 1.0), most).to_u64()
+    let high = std.f32.min(std.f32.max(y + reach, 1.0), most).to_u64()
+    for j in low..high {
+        for i in left..right {
+            let dx = i.to_f32() - x
+            let dy = j.to_f32() - y
+            plane[j * SIZE + i] += amount * (0.0 - (dx * dx + dy * dy) / (radius * radius)).exp()
+        }
+    }
+}
+
+/// Carries warmth along with the flow and lets it lift the fluid. `grade` is how much warmer than its
+/// new surroundings a fluid becomes per cell that it rises: positive in a pan heated from below. With a
+/// negative `lift` the plane holds weight instead of warmth.
+@overflow(wrap)
+pub fn warm(mut heat: [f32], mut scratch: [f32], u: [f32], mut v: [f32], dt: f32, fade: f32, grade: f32, lift: f32) {
+    let most = (SIZE - 2).to_f32() + 0.499
+    for j in 1..SIZE - 1 {
+        for i in 1..SIZE - 1 {
+            let at = j * SIZE + i
+            let x = std.f32.min(std.f32.max(i.to_f32() - dt * u[at], 0.5), most)
+            let y = std.f32.min(std.f32.max(j.to_f32() - dt * v[at], 0.5), most)
+            let ix = x.to_u64()
+            let iy = y.to_u64()
+            let fx = x - ix.to_f32()
+            let fy = y - iy.to_f32()
+            let from = iy * SIZE + ix
+            let low = heat[from] + (heat[from + 1] - heat[from]) * fx
+            let high = heat[from + SIZE] + (heat[from + SIZE + 1] - heat[from + SIZE]) * fx
+            let value = (low + (high - low) * fy) * fade + grade * dt * v[at]
+            scratch[at] = std.f32.min(std.f32.max(value, -4.0), 4.0)
+        }
+    }
+    for j in 1..SIZE - 1 {
+        for i in 1..SIZE - 1 {
+            let at = j * SIZE + i
+            heat[at] = scratch[at]
+            v[at] += scratch[at] * lift * dt
+        }
+    }
 }
 
 /// Moves the velocity along itself.

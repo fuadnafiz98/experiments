@@ -181,6 +181,53 @@ export const SCENES: SceneInfo[] = [
     ],
   },
   {
+    id: "soap",
+    name: "Soap film",
+    about: "A film of soapy water thinner than a hair. Its colours are not dye: light bounces off both faces, and each thickness cancels another colour. The film goes dark where it is thinnest.",
+    tap: "Drag to stir the film. Tap to blow on it.",
+    settings: [
+      { kind: "range", key: "thickness", label: "Thickness", min: 100, max: 1000, step: 10, value: 420, unit: " nm" },
+      { kind: "range", key: "swirl", label: "Swirl", min: 0, max: 100, step: 1, value: 35, unit: "%" },
+      { kind: "range", key: "drain", label: "Gravity", min: 0, max: 100, step: 1, value: 45, unit: "%" },
+      { kind: "toggle", key: "drift", label: "Stir by itself", value: 1, extra: true },
+      { kind: "action", key: "fresh", label: "New film" },
+    ],
+  },
+  {
+    id: "flames",
+    name: "Flame test",
+    about: "Six burners, each with the salt of another metal. Labs tell metals apart by these colours. The flames are a fluid that rises because it is hot.",
+    tap: "Drag to blow on the flames. Tap for a fireball.",
+    settings: [
+      { kind: "choice", key: "salt", label: "Metal", options: ["All", "Li", "Na", "K", "Cu", "Sr", "Ba"], value: 0 },
+      { kind: "range", key: "gas", label: "Gas", min: 10, max: 100, step: 1, value: 55, unit: "%" },
+      { kind: "range", key: "swirl", label: "Flicker", min: 0, max: 100, step: 1, value: 45, unit: "%" },
+    ],
+  },
+  {
+    id: "convection",
+    name: "Convection",
+    about: "A hot melt in a pan. Fluid warms at the bottom, rises, cools at the top and sinks again.",
+    tap: "Drag to stir. Tap to drop in a hot spot.",
+    settings: [
+      { kind: "range", key: "heat", label: "Heat", min: 5, max: 100, step: 1, value: 50, unit: "%" },
+      { kind: "range", key: "swirl", label: "Swirl", min: 0, max: 100, step: 1, value: 30, unit: "%" },
+      { kind: "action", key: "again", label: "Start again" },
+    ],
+  },
+  {
+    id: "patterns",
+    name: "Living patterns",
+    about: "Two chemicals that feed on each other draw the patterns of corals and animal skins. A slow flow keeps them moving.",
+    tap: "Drag to paint. Tap to plant a ring.",
+    settings: [
+      { kind: "choice", key: "kind", label: "Pattern", options: ["Coral", "Maze", "Spots", "Holes", "Worms"], value: 0 },
+      { kind: "range", key: "stir", label: "Flow", min: 0, max: 100, step: 1, value: 30, unit: "%" },
+      { kind: "range", key: "speed", label: "Growth", min: 1, max: 20, step: 1, value: 10, unit: "×" },
+      { kind: "action", key: "again", label: "Start again" },
+    ],
+  },
+  {
     id: "galaxy",
     name: "Galaxies",
     about: "Two spinning galaxies that collide and pull tails out of each other.",

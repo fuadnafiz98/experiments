@@ -1,6 +1,6 @@
 # Blood Graphics
 
-Thirteen real-time 3D scenes for the web. The simulations are written in [Blood](https://github.com/anomalyco/blood), compiled to WebAssembly with SIMD, and drawn with WebGL 2 shaders in a worker.
+Seventeen real-time scenes for the web. The simulations are written in [Blood](https://github.com/anomalyco/blood), compiled to WebAssembly with SIMD, and drawn with WebGL 2 shaders in a worker.
 
 | Scene | Blood computes | Shaders draw |
 | --- | --- | --- |
@@ -15,10 +15,14 @@ Thirteen real-time 3D scenes for the web. The simulations are written in [Blood]
 | Flow | Up to 524,288 particles in five chaotic flows | Trails and depth blur |
 | Liquid metal | 117 swinging shapes of a floating drop | Reflections in the colour of each metal, its glow and an oxide film |
 | Ink | A swirling fluid | Ink carried by the flow |
+| Soap film | The same fluid, with thick parts that sink | The film's thickness, coloured by the interference of light |
+| Flame test | The same fluid, lifted by heat | Flames in the colours of six metal salts, and their burners |
+| Convection | The same fluid, heated below and cooled above | The temperature of a glowing melt |
+| Living patterns | A slow flow | Two reacting chemicals that grow corals, mazes and spots |
 | Galaxies | Up to 262,144 stars around heavy cores | Stars coloured by speed |
 | Black hole | A table of bent light paths | The disk and the star field |
 
-Tap or click a scene to act on it: strike a crystal, place a needle, play a bar or drop a black hole. In Ink, dragging stirs the fluid. Elsewhere, drag to turn, scroll or pinch to zoom. The arrow keys, `+` and `-` do the same when the picture has focus. A scene opens directly from its address, such as `#dendrites`.
+Tap or click a scene to act on it: strike a crystal, place a needle, play a bar or drop a black hole. In the five fluid scenes, dragging stirs or paints. Elsewhere, drag to turn, scroll or pinch to zoom. The arrow keys, `+` and `-` do the same when the picture has focus. Every scene has its own page, such as `/dendrites`. Older links such as `/#dendrites` still work.
 
 The name at the top opens a gallery of the scenes. The buttons at the bottom show the main settings and their values: press one to open its choices above, and tap the scene to close them. The Test lab and the Stress solver arrange them around the specimen instead: heat on the left, load on the right, the material at the top right, pictures at the bottom, and the result at the top left. The smaller panels are see-through until you touch them. The button at the top right explains the scene and holds the other settings.
 
@@ -47,6 +51,14 @@ Both scenes share one model in `src/scenes/alloys.ts`, so every input acts on ev
 - The Thermal view shows degrees: about 90% of the work of yielding turns into heat. It does not flow away, as in a fast test, so a slow pull is shown warmer than it would be.
 - The upper grip of the Test lab follows the growth of a hot specimen, as in a hot tensile test, so heat alone puts no load on it.
 - The slider ends at 450 °C, because 7075 starts to melt near 477 °C.
+
+## Fluids
+
+`src/scenes/fluid.ts` holds the flow that Ink, Soap film, Flame test, Convection and Living patterns share. `kernels/ink.blood` solves it on 192 × 192 cells. The picture that it carries is finer, 1280 × 1280 or 768 × 768 on phones, and is read with smooth curves, so the cells do not show.
+
+## Pages
+
+`src/scenes/pages.ts` holds the title, description and picture text of every scene. The build writes one HTML page for each, with its own preview tags and address, and also `sitemap.xml` and `robots.txt`. The share pictures are in `public/share`, 1200 × 630, taken from the running scenes. A new scene needs an entry there, a share picture and a gallery picture; `tests/pages.test.mjs` checks this.
 
 ## Light and colour
 
@@ -130,6 +142,10 @@ The controls show when the site was last built, in the time zone of the visitor.
 - Stars in Galaxies feel the heavy cores but not each other. The cores lose speed to each other by an added friction that keeps the total momentum.
 - The colour of an orbital is the phase of its wave, which turns at a rate set by its energy, 1/n². A change of orbital passes through a real mixture of both states.
 - Gas in the disk of the black hole orbits at the rate of Kepler. The inward drift of a hot clump is much faster than in a real disk.
+- The colours of the soap film come from its thickness, the refractive index of water and the CIE response of the eye, for light that falls straight on it. They are shown a little paler than calculated. The black film of real soap, thinner than about 30 nm, appears at the top when gravity is strong. How fast the film drains is chosen, not calculated.
+- The flame colours are close to those of real salts, but chosen by eye. The burners show heat and flow, not combustion.
+- Convection has no unit of temperature or time. The flow is two-dimensional, as in a thin slot.
+- Living patterns follow the Gray-Scott model with the values of Pearson, *Complex Patterns in a Simple System* (1993).
 - Orbitals mix the +m and −m states.
 
 ## Sources

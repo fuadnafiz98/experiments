@@ -68,6 +68,14 @@ pub fn ink_step(mut u: [f32], mut v: [f32], mut a: [f32], mut b: [f32], mut p: [
     graphics.ink.step(mut u, mut v, mut a, mut b, mut p, dt, swirl, fade, x, y, burst)
 }
 
+@export("blood_graphics_ink_pour")
+pub fn ink_pour(mut plane: [f32], x: f32, y: f32, radius: f32, amount: f32) { graphics.ink.pour(mut plane, x, y, radius, amount) }
+
+@export("blood_graphics_ink_warm")
+pub fn ink_warm(mut heat: [f32], mut scratch: [f32], u: [f32], mut v: [f32], dt: f32, fade: f32, grade: f32, lift: f32) {
+    graphics.ink.warm(mut heat, mut scratch, u, mut v, dt, fade, grade, lift)
+}
+
 @export("blood_graphics_ink_image")
 pub fn ink_image(u: [f32], v: [f32], mut out: [u32]) { graphics.ink.image(u, v, mut out) }
 

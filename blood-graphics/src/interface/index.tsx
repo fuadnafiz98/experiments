@@ -3,8 +3,9 @@ import { createRoot } from "react-dom/client"
 import { Button } from "@workspace/ui/components/button"
 import { RefreshIcon } from "@workspace/ui/components/icons"
 import type { Curve } from "../engine/messages"
-import { command, initial, listen } from "../main"
+import { command, initial, listen, sceneInAddress } from "../main"
 import { SCENES } from "../scenes/catalog"
+import { PAGES, pathOf } from "../scenes/pages"
 import type { Adjustable } from "./controls"
 import { Menu, Pictures, Upright } from "./around"
 import { Dock } from "./dock"
@@ -48,12 +49,10 @@ function Interface() {
   }), [])
 
   useEffect(() => {
-    const follow = () => {
-      const next = SCENES.find((item) => item.id === location.hash.slice(1))
-      if (next) choose(next.id)
-    }
-    addEventListener("hashchange", follow)
-    return () => removeEventListener("hashchange", follow)
+    const follow = () => open(sceneInAddress())
+    if (location.hash) history.replaceState(null, "", pathOf(initial.scene))
+    addEventListener("popstate", follow)
+    return () => removeEventListener("popstate", follow)
   }, [])
 
   useEffect(() => {
@@ -82,10 +81,16 @@ function Interface() {
     }
   }, [failure, scene])
 
-  function choose(id: string) {
+  useEffect(() => void (document.title = PAGES[scene].title), [scene])
+
+  function open(id: string) {
     setScene(id)
     command({ type: "scene", scene: id })
-    history.replaceState(null, "", "#" + id)
+  }
+
+  function choose(id: string) {
+    if (id !== scene) history.pushState(null, "", pathOf(id))
+    open(id)
   }
 
   function change(key: string, value: number) {

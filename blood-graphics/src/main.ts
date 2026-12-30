@@ -20,7 +20,11 @@ export const listen = (listener: (report: Report) => void) => {
   return () => void listeners.delete(listener)
 }
 
-const sceneInAddress = () => SCENES.find((scene) => scene.id === location.hash.slice(1))?.id ?? SCENES[0].id
+/** The scene in the address, such as `/ink`. Older links look like `/#ink`. */
+export const sceneInAddress = () => {
+  const named = location.hash.slice(1) || location.pathname.split("/")[1].replace(/\.html$/, "")
+  return SCENES.find((scene) => scene.id === named)?.id ?? SCENES[0].id
+}
 const measure = () => ({
   type: "resize" as const, width: innerWidth, height: innerHeight, ratio: Math.min(Math.max(devicePixelRatio, 1.5), 3),
   touch: matchMedia("(pointer: coarse)").matches,

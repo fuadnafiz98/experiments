@@ -16,7 +16,7 @@ A team chat with search, a record of past decisions and an agent that answers wi
 
 ## [Blood Graphics](blood-graphics/)
 
-Thirteen real-time 3D scenes to tap and break: a metal test lab, a finite element stress solver, Al-Mg-Si alloys, bars that ring like real elements, crystals, fluids, galaxies and more. The simulations are written in Blood, run as WebAssembly in a worker, and are drawn with WebGL 2 shaders. [Open the site](https://viz.fuadnafiz98.com).
+Seventeen real-time scenes to tap, stir and break: a metal test lab, a finite element stress solver, Al-Mg-Si alloys, bars that ring like real elements, crystals, soap films, flames, galaxies and more. The simulations are written in Blood, run as WebAssembly in a worker, and are drawn with WebGL 2 shaders. [Open the site](https://viz.fuadnafiz98.com).
 
 ![A loaded aluminium plate coloured by stress, highest beside its hole, with a graph against theory](docs/screenshots/blood-graphics-solver.jpg)
 

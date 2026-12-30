@@ -1,6 +1,10 @@
 import { Atoms } from "../scenes/atoms"
 import { SCENES } from "../scenes/catalog"
 import { Chimes } from "../scenes/chimes"
+import { Convection } from "../scenes/convection"
+import { Flames } from "../scenes/flames"
+import { Patterns } from "../scenes/patterns"
+import { Soap } from "../scenes/soap"
 import { Solver } from "../scenes/solver"
 import { Dendrites } from "../scenes/dendrites"
 import { Galaxy } from "../scenes/galaxy"
@@ -27,6 +31,7 @@ import { Post } from "./post"
 const CLASSES: Record<string, SceneClass> = {
   atoms: Atoms, dendrites: Dendrites, gyroid: Gyroid, orbitals: Orbitals, flow: Flow, liquid: Liquid, hole: Hole,
   chimes: Chimes, lab: Lab, slip: Slip, ink: Ink, galaxy: Galaxy, solver: Solver,
+  soap: Soap, flames: Flames, convection: Convection, patterns: Patterns,
 }
 
 const MOST_PIXELS = 3840 * 2160
@@ -230,7 +235,7 @@ export class Engine {
     return {
       time: this.time, dt, width: this.output.width, height: this.output.height,
       ratio: this.output.width / this.size.width, detail: this.pace.level.detail,
-      camera, pointer: this.pointer, tint: this.tint, noise: this.noise, output: this.output, light: this.light,
+      camera, pointer: this.pointer, tint: this.tint, natural: this.palette === 0, noise: this.noise, output: this.output, light: this.light,
       settings: this.values[this.current],
       backdrop: (glow, clean = false) => {
         device.gl.disable(device.gl.DEPTH_TEST)
@@ -251,6 +256,7 @@ export class Engine {
           y: 0.5 - (0.5 * (m[1] * at[0] + m[5] * at[1] + m[9] * at[2] + m[13])) / w,
         })
       },
+      note: (text, x, y) => this.labels.push({ text, x: 0.5 + x / 2, y: 0.5 - y / 2 }),
       sounds: this.sounds,
       curve: (curve) => this.send({ type: "curve", curve }),
       report: (key, value) => {
@@ -266,12 +272,15 @@ export class Engine {
     this.current = this.wanted
     this.tint.set(tintOf(this.current, this.palette))
     this.send({ type: "curve", curve: null })
-    next.enter()
+    next.enter(this.frame(0))
     this.camera.reset(next.orbit)
-    if (!this.playing && !this.settled.has(next)) {
+    if (!this.playing && (next.forgets || !this.settled.has(next))) {
       this.camera.update(1, this.output.width / this.output.height, false)
       const frame = this.frame(1 / 60)
-      for (let i = 0; i < (next.settle ?? 0); i++) next.update(frame)
+      for (let i = 0; i < (next.settle ?? 0); i++) {
+        frame.time = this.time += 1 / 60
+        next.update(frame)
+      }
     }
     this.settled.add(next)
     this.pace.enter(this.current)
