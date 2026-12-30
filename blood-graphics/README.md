@@ -1,6 +1,6 @@
 # Blood Graphics
 
-Seventeen real-time scenes for the web. The simulations are written in [Blood](https://github.com/anomalyco/blood), compiled to WebAssembly with SIMD, and drawn with WebGL 2 shaders in a worker.
+Twenty-two real-time scenes for the web. The simulations are written in [Blood](https://github.com/anomalyco/blood), compiled to WebAssembly with SIMD, and drawn with WebGL 2 shaders in a worker.
 
 | Scene | Blood computes | Shaders draw |
 | --- | --- | --- |
@@ -18,11 +18,16 @@ Seventeen real-time scenes for the web. The simulations are written in [Blood](h
 | Soap film | The same fluid, with thick parts that sink | The film's thickness, coloured by the interference of light |
 | Flame test | The same fluid, lifted by heat | Flames in the colours of six metal salts, and their burners |
 | Convection | The same fluid, heated below and cooled above | The temperature of a glowing melt |
+| Smoke | The same fluid, lifted by warmth | Coloured smoke that shades itself |
+| Liquid gold | The same fluid | Folds of metal that reflect a studio |
+| Marbling | The same fluid, very thick | Drops of paint and the pull of combs |
+| Gas giant | The same fluid, driven by belts of wind | Clouds on a lit planet, with storms |
+| Wind tunnel | The same fluid, around a solid body | Threads of smoke, the spin or the speed of the air |
 | Living patterns | A slow flow | Two reacting chemicals that grow corals, mazes and spots |
 | Galaxies | Up to 262,144 stars around heavy cores | Stars coloured by speed |
 | Black hole | A table of bent light paths | The disk and the star field |
 
-Tap or click a scene to act on it: strike a crystal, place a needle, play a bar or drop a black hole. In the five fluid scenes, dragging stirs or paints. Elsewhere, drag to turn, scroll or pinch to zoom. The arrow keys, `+` and `-` do the same when the picture has focus. Every scene has its own page, such as `/dendrites`. Older links such as `/#dendrites` still work.
+Tap or click a scene to act on it: strike a crystal, place a needle, play a bar or drop a black hole. In the ten fluid scenes, dragging stirs or paints. Elsewhere, drag to turn, scroll or pinch to zoom. The arrow keys, `+` and `-` do the same when the picture has focus. Every scene has its own page, such as `/dendrites`. Older links such as `/#dendrites` still work.
 
 The name at the top opens a gallery of the scenes. The buttons at the bottom show the main settings and their values: press one to open its choices above, and tap the scene to close them. The Test lab and the Stress solver arrange them around the specimen instead: heat on the left, load on the right, the material at the top right, pictures at the bottom, and the result at the top left. The smaller panels are see-through until you touch them. The button at the top right explains the scene and holds the other settings.
 
@@ -54,7 +59,7 @@ Both scenes share one model in `src/scenes/alloys.ts`, so every input acts on ev
 
 ## Fluids
 
-`src/scenes/fluid.ts` holds the flow that Ink, Soap film, Flame test, Convection and Living patterns share. `kernels/ink.blood` solves it on 192 × 192 cells. The picture that it carries is finer, 1280 × 1280 or 768 × 768 on phones, and is read with smooth curves, so the cells do not show.
+`src/scenes/fluid.ts` holds the flow that the ten fluid scenes share, from Ink to Wind tunnel. `kernels/ink.blood` solves it on 192 × 192 cells. The picture that it carries is finer, 1280 × 1280 or 768 × 768 on phones, and is read with smooth curves, so the cells do not show.
 
 ## Pages
 
@@ -95,7 +100,7 @@ The kernels were built with Blood 0.0.26. Run `blood check .` and `blood lint .`
 
 ## Speed
 
-- The first frame needs four files, about 135 kB compressed. The controls and fonts load separately.
+- The first frame needs four files, about 155 kB compressed. The controls and fonts load separately.
 - Simulation and drawing run in a worker. A browser without `OffscreenCanvas` draws on the main thread.
 - The simulations stay in vector registers. Lane-by-lane functions of the standard library, such as `f32x4.sqrt` and `f32x4.to_u32`, are replaced in `kernels/vector.blood`.
 - The canvas always has every pixel of the screen. The page aims for 60 frames per second. When frames take too long, the light effects are reduced first. The resolution inside the canvas only drops when a frame takes more than 40 ms, normally to 75% at the lowest. If a lower resolution does not help, it goes back up. The first seconds of a scene do not count, because loading slows them down. When the simulation takes too long, the number of particles, dots and time steps drops. Both rise again when there is room, and each scene keeps its own level.
@@ -144,6 +149,9 @@ The controls show when the site was last built, in the time zone of the visitor.
 - Gas in the disk of the black hole orbits at the rate of Kepler. The inward drift of a hot clump is much faster than in a real disk.
 - The colours of the soap film come from its thickness, the refractive index of water and the CIE response of the eye, for light that falls straight on it. They are shown a little paler than calculated. The black film of real soap, thinner than about 30 nm, appears at the top when gravity is strong. How fast the film drains is chosen, not calculated.
 - The flame colours are close to those of real salts, but chosen by eye. The burners show heat and flow, not combustion.
+- The wind tunnel is two-dimensional and has no units. The eddies behind a body break off by themselves after one small nudge, and a test checks this. The thickness of the air comes from the size of the cells, so lift and drag are not given.
+- In Marbling, a drop pushes the paint around it outward by the exact rule that keeps every area, and a comb pulls it along straight or waved lines.
+- The winds of the gas giant are set for each belt. Motion towards the poles is slowed, which stands in for the effect of the planet's turning. Its great storm is kept alive on purpose.
 - Convection has no unit of temperature or time. The flow is two-dimensional, as in a thin slot.
 - Living patterns follow the Gray-Scott model with the values of Pearson, *Complex Patterns in a Simple System* (1993).
 - Orbitals mix the +m and −m states.

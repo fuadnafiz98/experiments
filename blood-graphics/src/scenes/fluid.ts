@@ -60,6 +60,7 @@ export class Fluid {
   private flow: WebGLTexture
   private pictures: Target[] = []
   private last: number[] | null = null
+  private level: Block | null = null
   heat: Block
 
   static open(device: Device, kernel: Kernel, fine: boolean) {
@@ -107,17 +108,35 @@ export class Fluid {
     this.kernel.call("ink_stir", this.planes[0], this.planes[1], x * CELLS, y * CELLS, along, up, radius)
   }
 
+  spin(x: number, y: number, radius: number, speed: number) {
+    this.kernel.call("ink_spin", this.planes[0], this.planes[1], x * CELLS, y * CELLS, radius, speed)
+  }
+
+  blow(rows: Block, share: number, left = 1, right = CELLS - 1) {
+    this.kernel.call("ink_blow", this.planes[0], rows, share, left, right)
+  }
+
+  block(solid: Block) {
+    for (const plane of this.planes.slice(0, 2)) this.kernel.call("ink_block", plane, solid)
+  }
+
+  /** Slows only the motion up and down by a share. */
+  flatten(share: number) {
+    this.level ??= this.kernel.reserve(CELLS * CELLS)
+    this.kernel.floats(this.level).fill(share)
+    this.kernel.call("ink_block", this.planes[1], this.level)
+  }
+
   pour(x: number, y: number, radius: number, amount: number) {
     this.kernel.call("ink_pour", this.heat, x * CELLS, y * CELLS, radius, amount)
   }
 
   /** Stirs with the pointer. Returns its stroke and how fast it is, up to 1. */
-  drag(frame: Frame, most = 420) {
+  drag(frame: Frame, most = 420, to = this.at(frame)) {
     if (!frame.pointer.active) {
       this.last = null
       return { line: [9, 9, 9, 9], strong: 0 }
     }
-    const to = this.at(frame)
     const from = this.last ?? to
     this.last = to
     const speed = [0, 1].map((k) => Math.max(-most, Math.min(most, ((to[k] - from[k]) * CELLS) / frame.dt)))
@@ -154,8 +173,8 @@ export class Fluid {
     gl.bindFramebuffer(gl.FRAMEBUFFER, frame.output.frame)
     gl.viewport(0, 0, frame.width, frame.height)
     gl.disable(gl.DEPTH_TEST)
-    program.use({ uTint: frame.tint, uFrame: this.window(frame), ...values }).texture("uImage", 0, this.pictures[0].texture)
-    Object.entries(textures).forEach(([name, texture], i) => program.texture(name, 1 + i, texture))
+    program.use({ uTint: frame.tint, uFrame: this.window(frame), ...values }).texture("uImage", 0, this.pictures[0].texture).texture("uFlow", 1, this.flow)
+    Object.entries(textures).forEach(([name, texture], i) => program.texture(name, 2 + i, texture))
     this.device.fill()
   }
 }

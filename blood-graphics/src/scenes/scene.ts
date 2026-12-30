@@ -6,7 +6,7 @@ import type { Kernel } from "../engine/kernel"
 import type { Curve } from "../engine/messages"
 import type { Vec3 } from "../engine/math"
 
-export type Pointer = { x: number; y: number; active: boolean }
+export type Pointer = { x: number; y: number; active: boolean; held: boolean }
 
 export type Frame = {
   time: number

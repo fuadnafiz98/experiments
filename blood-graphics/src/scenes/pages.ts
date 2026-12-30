@@ -9,7 +9,7 @@ export const HOME = "lab"
 export const PAGES: Record<string, Page> = {
   lab: {
     title: "Break metal in 3D: an interactive materials test lab",
-    description: "Pull, crush, bend, twist and hit aluminium, magnesium and glass until they fail. Then stir ink, light flames and melt crystals in 16 more live scenes.",
+    description: "Pull, crush, bend, twist and hit aluminium, magnesium and glass until they fail. Then stir ink, light flames and melt crystals in 21 more live scenes.",
     picture: "A yellow hammer with warning stripes tearing a bent aluminium bar, next to the words Break metal in 3D.",
   },
   solver: {
@@ -81,6 +81,31 @@ export const PAGES: Record<string, Page> = {
     title: "Living patterns: grow corals and animal skins",
     description: "Two chemicals that feed on each other draw corals, mazes and spots. Paint with your finger and let a slow flow stretch what grows.",
     picture: "A colourful maze of raised, branching ridges like a coral.",
+  },
+  smoke: {
+    title: "Coloured smoke: wave it, puff it, watch it curl",
+    description: "Wave your hand through rising coloured smoke. It curls, mixes and throws its own shadows, as a live fluid simulation in your browser.",
+    picture: "Coloured smoke rising and curling in the light of a lamp.",
+  },
+  gold: {
+    title: "Liquid gold: stir a pool of molten metal",
+    description: "Stir liquid gold, silver, copper or black metal and watch it fold under studio lights. A live fluid simulation, made for touch.",
+    picture: "Folds of liquid gold with bright studio reflections.",
+  },
+  marbling: {
+    title: "Paper marbling: drop, comb and swirl paint",
+    description: "Make Ebru paper marbling on your screen. Drop paint on water, pull a needle through it and comb it into feathers, waves and swirls.",
+    picture: "Marbled paper with combed feathers of blue, red, cream and orange paint.",
+  },
+  giant: {
+    title: "Gas giant: stir the storms of Jupiter",
+    description: "Watch opposite winds tear the clouds of Jupiter, Saturn or Neptune into streaks. Tap the planet to start a storm of your own.",
+    picture: "A banded gas planet with a great red storm, lit from the left.",
+  },
+  tunnel: {
+    title: "Wind tunnel: see air flow around a wing",
+    description: "Move a cylinder, wing, plate or square through the wind. Threads of smoke show the eddies that break off behind it, live in your browser.",
+    picture: "Coloured threads of smoke rolling into eddies behind a cylinder.",
   },
   galaxy: {
     title: "Collide two galaxies in your browser",

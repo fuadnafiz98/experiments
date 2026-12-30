@@ -76,6 +76,19 @@ pub fn ink_warm(mut heat: [f32], mut scratch: [f32], u: [f32], mut v: [f32], dt:
     graphics.ink.warm(mut heat, mut scratch, u, mut v, dt, fade, grade, lift)
 }
 
+@export("blood_graphics_ink_blow")
+pub fn ink_blow(mut u: [f32], rows: [f32], share: f32, left: u32, right: u32) {
+    graphics.ink.blow(mut u, rows, share, left.to_u64(), right.to_u64())
+}
+
+@export("blood_graphics_ink_spin")
+pub fn ink_spin(mut u: [f32], mut v: [f32], x: f32, y: f32, radius: f32, speed: f32) {
+    graphics.ink.spin(mut u, mut v, x, y, radius, speed)
+}
+
+@export("blood_graphics_ink_block")
+pub fn ink_block(mut plane: [f32], solid: [f32]) { graphics.ink.block(mut plane, solid) }
+
 @export("blood_graphics_ink_image")
 pub fn ink_image(u: [f32], v: [f32], mut out: [u32]) { graphics.ink.image(u, v, mut out) }
 

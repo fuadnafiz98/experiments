@@ -4,19 +4,24 @@ import { Chimes } from "../scenes/chimes"
 import { Convection } from "../scenes/convection"
 import { Flames } from "../scenes/flames"
 import { Patterns } from "../scenes/patterns"
+import { Smoke } from "../scenes/smoke"
 import { Soap } from "../scenes/soap"
 import { Solver } from "../scenes/solver"
 import { Dendrites } from "../scenes/dendrites"
 import { Galaxy } from "../scenes/galaxy"
 import { Flow } from "../scenes/flow"
 import { Gyroid } from "../scenes/gyroid"
+import { Giant } from "../scenes/giant"
+import { Gold } from "../scenes/gold"
 import { Hole } from "../scenes/hole"
 import { Ink } from "../scenes/ink"
 import { Lab } from "../scenes/lab"
 import { Liquid } from "../scenes/liquid"
+import { Marbling } from "../scenes/marbling"
 import { Orbitals } from "../scenes/orbitals"
 import type { Frame, Scene, SceneClass } from "../scenes/scene"
 import { Slip } from "../scenes/slip"
+import { Tunnel } from "../scenes/tunnel"
 import { Camera } from "./camera"
 import { Device, type Program, type Smooth, type Target } from "./gl"
 import { BACKDROP, SCREEN } from "./glsl"
@@ -32,6 +37,7 @@ const CLASSES: Record<string, SceneClass> = {
   atoms: Atoms, dendrites: Dendrites, gyroid: Gyroid, orbitals: Orbitals, flow: Flow, liquid: Liquid, hole: Hole,
   chimes: Chimes, lab: Lab, slip: Slip, ink: Ink, galaxy: Galaxy, solver: Solver,
   soap: Soap, flames: Flames, convection: Convection, patterns: Patterns,
+  smoke: Smoke, gold: Gold, marbling: Marbling, giant: Giant, tunnel: Tunnel,
 }
 
 const MOST_PIXELS = 3840 * 2160
@@ -62,7 +68,7 @@ export class Engine {
   private best = false
   private tint = tintOf("lab", 0).slice()
   private palette = 0
-  private pointer = { x: 0, y: 0, active: false }
+  private pointer = { x: 0, y: 0, active: false, held: false }
   private size = { width: 1, height: 1, ratio: 1, touch: false }
   private playing = true
   private sounds: Sounds
@@ -134,12 +140,13 @@ export class Engine {
         break
       case "hold":
         this.camera.hold(command.held)
+        this.pointer.held = command.held
         break
       case "zoom":
         this.camera.scale(command.amount)
         break
       case "point":
-        this.pointer = { x: command.x, y: command.y, active: command.active }
+        this.pointer = { ...this.pointer, x: command.x, y: command.y, active: command.active }
         break
       case "click":
         this.scenes.get(this.current)?.click?.(this.frame(0))

@@ -76,3 +76,27 @@ test("a soap film is black when it vanishes, then white, then coloured", () => {
   const thick = film(6000)
   assert.ok(Math.max(...thick) - Math.min(...thick) < 0.2, `${thick}`)
 })
+
+test("eddies break off behind a cylinder on one side and then the other", () => {
+  const [u, v, a, b, p] = Array.from({ length: 5 }, plane)
+  const solid = plane()
+  const fast = plane()
+  const rows = { at: fast.at, count: CELLS }
+  fast.values.fill(60)
+  solid.values.forEach((_, i, all) => { all[i] = Math.hypot((i % CELLS) - 58, Math.floor(i / CELLS) - 96) < 10 ? 1 : 0 })
+  call("ink_blow", u, rows, 1, 1, CELLS - 1)
+  let last = 0
+  let turns = 0
+  for (let i = 0; i < 1500; i++) {
+    call("ink_blow", u, rows, 1, 1, 10)
+    call("ink_blow", u, rows, 0.002, 1, CELLS - 1)
+    if (i < 30) call("ink_stir", u, v, 78, 96, 60, 24, 4)
+    for (const speed of [u, v]) call("ink_block", speed, solid)
+    call("ink_step", u, v, a, b, p, 1 / 60, 9 * 0.42, 0.9997, 0, 0, 0)
+    for (const speed of [u, v]) call("ink_block", speed, solid)
+    const side = v.values[96 * CELLS + 100]
+    if (i > 500 && Math.abs(side) > 6 && Math.sign(side) !== last) { last = Math.sign(side); turns++ }
+  }
+  assert.ok(turns >= 6, `${turns}`)
+  assert.ok(Math.abs(u.values[96 * CELLS + 58]) < 0.001)
+})

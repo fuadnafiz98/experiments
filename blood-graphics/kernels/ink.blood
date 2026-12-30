@@ -231,6 +231,45 @@ priv fn project(a: [f32], b: [f32], p: [f32], mut u: [f32], mut v: [f32]) {
     }
 }
 
+/// Draws the sideways speed of every row towards `rows`, between the columns `left` and `right`.
+@overflow(wrap)
+pub fn blow(mut u: [f32], rows: [f32], share: f32, left: u64, right: u64) {
+    for j in 1..SIZE - 1 {
+        for i in left..right {
+            let at = j * SIZE + i
+            u[at] += (rows[j] - u[at]) * share
+        }
+    }
+}
+
+/// Adds an eddy around `(x, y)` whose fastest ring turns at `speed`.
+@overflow(wrap)
+pub fn spin(mut u: [f32], mut v: [f32], x: f32, y: f32, radius: f32, speed: f32) {
+    for j in 1..SIZE - 1 {
+        for i in 1..SIZE - 1 {
+            let dx = (i.to_f32() - x) / radius
+            let dy = (j.to_f32() - y) / radius
+            let near = dx * dx + dy * dy
+            if near < 8.0 {
+                let turn = speed * (0.5 - near * 0.5).exp()
+                let at = j * SIZE + i
+                u[at] -= dy * turn
+                v[at] += dx * turn
+            }
+        }
+    }
+}
+
+/// Stops the fluid where `solid` is one.
+@overflow(wrap)
+pub fn block(mut plane: [f32], solid: [f32]) {
+    let i: u64 = 0
+    while i + 4 <= plane.len() && i + 4 <= solid.len() {
+        graphics.store(graphics.load(plane, i) * (graphics.splat(1.0) - graphics.load(solid, i)), mut plane, i)
+        i += 4
+    }
+}
+
 /// Packs both speeds of every cell as half floats.
 @overflow(wrap)
 pub fn image(u: [f32], v: [f32], mut out: [u32]) {
