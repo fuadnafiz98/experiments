@@ -1,0 +1,23 @@
+{
+  "name": "loglane-onprem",
+  "private": true,
+  "type": "module",
+  "description": "Runs Loglane on one machine, without Cloudflare",
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "start": "bun src/main.ts",
+    "test": "bun test tests",
+    "test:e2e": "bun tests/e2e.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@duckdb/node-api": "2.0.1-r.2",
+    "miniflare": "5.20261103.0-beta",
+    "nodemailer": "11.4.1"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0",
+    "@types/nodemailer": "8.0.2",
+    "typescript": "5.9.3"
+  }
+}

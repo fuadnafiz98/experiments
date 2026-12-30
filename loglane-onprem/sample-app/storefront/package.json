@@ -1,0 +1,13 @@
+{
+  "name": "sample-storefront",
+  "private": true,
+  "scripts": {
+    "start": "node --require @opentelemetry/auto-instrumentations-node/register app.js"
+  },
+  "dependencies": {
+    "@opentelemetry/api": "^1.9.0",
+    "@opentelemetry/auto-instrumentations-node": "0.85.0",
+    "express": "5.3.0",
+    "pino": "^9.0.0"
+  }
+}

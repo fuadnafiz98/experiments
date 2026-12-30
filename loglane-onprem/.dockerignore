@@ -1,0 +1,8 @@
+.upstream
+dist
+data
+node_modules
+.env
+tests
+sample-app
+demo

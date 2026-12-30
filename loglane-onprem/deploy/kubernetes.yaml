@@ -1,0 +1,82 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: loglane-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 50Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loglane
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: { app: loglane }
+  template:
+    metadata:
+      labels: { app: loglane }
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: loglane
+          image: registry.example.com/loglane-onprem:1.6.0
+          env:
+            - { name: PUBLIC_URL, value: "https://loglane.example.com" }
+            - { name: TRUST_PROXY, value: "true" }
+            - { name: RETENTION_DAYS, value: "30" }
+            - { name: ARCHIVE_URL, value: "" }
+            - { name: ARCHIVE_S3_ENDPOINT, value: "" }
+            - { name: RESTORE_DAYS, value: "" }
+          envFrom:
+            - secretRef: { name: loglane, optional: true }
+          ports:
+            - { name: http, containerPort: 8080 }
+          resources:
+            requests: { cpu: 250m, memory: 384Mi }
+            limits: { cpu: "2", memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 10
+            failureThreshold: 6
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: loglane-data }
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: loglane
+spec:
+  selector: { app: loglane }
+  ports:
+    - { name: http, port: 80, targetPort: http }

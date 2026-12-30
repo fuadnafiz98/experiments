@@ -14,6 +14,12 @@ A team chat with search, a record of past decisions and an agent that answers wi
 
 ![The Shoal agent answering a question with its steps and sources](docs/screenshots/shoal-agent.png)
 
+## [Loglane on-prem](loglane-onprem/)
+
+Run Loglane, an open source log, trace and AI agent monitor, in one container without Cloudflare. Its code is unmodified, with DuckDB in place of Cloudflare's event storage. [Watch it monitor a sample app](loglane-onprem/demo/sample-app.mp4).
+
+![The Loglane service map showing two services and a database](docs/screenshots/loglane-service-map.png)
+
 ## [Dither Garden](dither-orchid/)
 
 Play with a blooming orchid, a fluttering butterfly and a drifting jellyfish. Adjust the dither and playback speed, save a frame or [watch the film](dither-orchid/public/garden.mp4).
