@@ -7,9 +7,12 @@ Build small worlds in 3D and photograph them through a tilt-shift lens, so they 
 ```sh
 uv venv --python 3.13 .venv
 uv pip install --python .venv/bin/python -r requirements.txt
+source .venv/bin/activate
 ```
 
-Blender comes with the `bpy` package. The first render downloads CC0 textures, skies and plants from [Poly Haven](https://polyhaven.com/license) into `assets/`. FFmpeg is needed for video.
+It runs on Linux and on Macs with Apple silicon. On a Mac, `brew install uv ffmpeg` installs the tools.
+
+Blender comes with the `bpy` package. The first render downloads CC0 textures, skies and plants from [Poly Haven](https://polyhaven.com/license) into `assets/`.
 
 ## Render
 
@@ -17,13 +20,16 @@ Blender comes with the `bpy` package. The first render downloads CC0 textures, s
 python -m mini.render still tram --quality draft
 python -m mini.render still tram --quality final
 python -m mini.render shot tram --seconds 2 --quality preview
-python -m mini.render film --quality final
+python -m mini.render film --quality draft --together
+python -m mini.render film --quality final --together
 python -m mini.closeup vehicles.tram
 ```
 
-`film` joins the shots in `reel.json`. The still background of a shot is rendered once and kept with its frames, so a stopped render resumes. Delete `output/frames` after changing a scene.
+`film` joins the shots in `reel.json` with their sound and writes `output/film.mp4`. `--together` renders the shots at the same time, which needs about 8 GB of memory. The still background of a shot is rendered once and kept with its frames, so a stopped render resumes. Delete `output/frames` after changing a scene.
 
-A draft takes under a minute on four processor cores. A final 1080 x 1920 still takes about ten.
+A draft still takes under a minute on four processor cores. A final 1080 x 1920 still takes about ten, and a final film frame about 45 seconds. Rendering uses the processor, because the lens is an OSL camera and Blender runs those only on the processor or on NVIDIA cards.
+
+The sound is mixed from CC0 recordings on Freesound: [163431](https://freesound.org/s/163431/), [254778](https://freesound.org/s/254778/), [729433](https://freesound.org/s/729433/), [417658](https://freesound.org/s/417658/), [833749](https://freesound.org/s/833749/) and [842032](https://freesound.org/s/842032/).
 
 ## Make a scene
 

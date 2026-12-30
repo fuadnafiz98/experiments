@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import os
 import subprocess
 import zipfile
 from pathlib import Path
@@ -17,9 +18,9 @@ API = "https://api.polyhaven.com/files/"
 def _get(url, path):
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
-        part = path.with_name(path.name + ".part")
+        part = path.with_name(f"{path.name}.{os.getpid()}.part")
         subprocess.run(["curl", "-fsSL", "--retry", "3", "-A", "miniature-kit/1.0", "-o", str(part), url], check=True)
-        part.rename(path)
+        part.replace(path)
     return path
 
 

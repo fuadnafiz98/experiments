@@ -6,6 +6,7 @@ import argparse
 import importlib
 import json
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -215,15 +216,16 @@ def render_shot(name, seconds, start, rate, quality, scale=1.0):
     return folder
 
 
-def encode(folders, rate, path, size=(1080, 1920)):
-    """Join frame folders into one video."""
+def encode(folders, rate, path, size=(1080, 1920), sound=None):
+    """Join frame folders into one video, with a sound file if there is one."""
     path.parent.mkdir(parents=True, exist_ok=True)
     listing = path.with_suffix(".txt")
     lines = [f"file '{frame.resolve()}'\nduration {1 / rate}" for folder in folders for frame in sorted(folder.glob("*.png"))]
     listing.write_text("\n".join(lines) + "\n")
     scale = f"scale={size[0]}:{size[1]}:flags=lanczos:out_color_matrix=bt709,fps={rate}"
     colour = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing), "-vf", scale, "-c:v", "libx264", "-preset", "slow", "-crf", "15", "-pix_fmt", "yuv420p", *colour, "-movflags", "+faststart", str(path)], check=True)
+    extra = ["-i", str(sound), "-c:a", "copy", "-shortest"] if sound else []
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing), *extra, "-vf", scale, "-c:v", "libx264", "-preset", "slow", "-crf", "15", "-pix_fmt", "yuv420p", *colour, "-movflags", "+faststart", str(path)], check=True)
     listing.unlink()
     return path
 
@@ -242,6 +244,7 @@ def main():
     shot.add_argument("--seconds", type=float, default=2.0)
     film = commands.add_parser("film", help="render every shot in reel.json and join them")
     film.add_argument("--only", nargs="*", help="render the frames of these scenes and skip joining")
+    film.add_argument("--together", action="store_true", help="render the shots at the same time, which keeps many cores busy")
     for command in (still, shot, film):
         command.add_argument("--quality", choices=QUALITY, default="draft")
         command.add_argument("--scale", type=float, default=1.0, help="multiply the picture size")
@@ -256,10 +259,16 @@ def main():
         folder = render_shot(options.scene, options.seconds, 0.0, plan["rate"], options.quality, options.scale)
         print(encode([folder], plan["rate"], OUTPUT / f"{options.scene}.mp4"))
     else:
+        if options.together:
+            names = [s["scene"] for s in plan["shots"] if not options.only or s["scene"] in options.only]
+            same = ["--quality", options.quality, "--scale", str(options.scale)]
+            running = [subprocess.Popen([sys.executable, "-m", "mini.render", "film", "--only", name, *same]) for name in names]
+            if any([p.wait() for p in running]):
+                sys.exit("A shot failed. Run the command again to continue from the finished frames.")
         shots = [s for s in plan["shots"] if not options.only or s["scene"] in options.only]
         folders = [render_shot(s["scene"], s["seconds"], s.get("start", 0.0), plan["rate"], options.quality, options.scale) for s in shots]
         if not options.only:
-            print(encode(folders, plan["rate"], OUTPUT / "film.mp4"))
+            print(encode(folders, plan["rate"], OUTPUT / "film.mp4", sound=ROOT / plan["sound"] if plan.get("sound") else None))
 
 
 if __name__ == "__main__":

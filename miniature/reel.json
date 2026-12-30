@@ -1,5 +1,6 @@
 {
   "rate": 24,
+  "sound": "sound/railway.m4a",
   "shots": [
     {
       "scene": "railcar",
