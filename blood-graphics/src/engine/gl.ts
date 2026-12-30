@@ -195,6 +195,12 @@ export class Device {
     })
     gl.bindVertexArray(this.empty)
     return {
+      index: (order: Uint32Array) => {
+        gl.bindVertexArray(array)
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer())
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, order, gl.STATIC_DRAW)
+        gl.bindVertexArray(this.empty)
+      },
       write: (values: Float32Array, once = false) => {
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
         gl.bufferData(gl.ARRAY_BUFFER, values, once ? gl.STATIC_DRAW : gl.STREAM_DRAW)

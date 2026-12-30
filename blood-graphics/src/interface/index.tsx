@@ -34,7 +34,7 @@ function Interface() {
   const settings = adjustable(scene)
   const main = settings.filter((setting) => !setting.extra)
   const action = info.settings.find((setting) => setting.kind === "action")
-  const active = scene in chosen ? chosen[scene] : main[0].key
+  const active = chosen[scene] ?? null
 
   useEffect(() => listen((report) => {
     if (report.type === "curve") setCurve(report.curve)
@@ -54,7 +54,10 @@ function Interface() {
 
   useEffect(() => {
     const learn = (event: PointerEvent) => {
-      if (event.target instanceof HTMLCanvasElement) setTried((all) => (all[scene] ? all : { ...all, [scene]: true }))
+      if (event.target instanceof HTMLCanvasElement) {
+        setTried((all) => (all[scene] ? all : { ...all, [scene]: true }))
+        setChosen((all) => (all[scene] ? { ...all, [scene]: null } : all))
+      }
     }
     addEventListener("pointerup", learn)
     return () => removeEventListener("pointerup", learn)

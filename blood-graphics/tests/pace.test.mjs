@@ -107,3 +107,23 @@ test("the resolution stays above the lowest scale unless nothing else helps", ()
   assert.ok(play({ refresh: 16.7, simulation: 2, picture: 140 }, 60).pace.level.scale >= 0.35)
   assert.ok(play({ refresh: 16.7, simulation: 2, picture: 2000 }, 60).pace.level.scale < 0.3)
 })
+
+test("a slow first few seconds do not leave the picture blurred", () => {
+  const pace = new Pace({ scale: 0.9, detail: 0.6 })
+  pace.enter("scene")
+  for (let clock = 0; clock < 5000; clock += 120) pace.add(120)
+  for (let clock = 0; clock < 15000; clock += 16.7) pace.add(16.7)
+  assert.ok(pace.level.scale >= 0.9, String(pace.level.scale))
+})
+
+test("the resolution stays full when a phone reaches 30 frames per second", () => {
+  const { pace } = play({ refresh: 16.7, simulation: 2, picture: 85 }, 60, { scale: 0.9, detail: 0.6 })
+  assert.ok(pace.level.scale >= 0.6, String(pace.level.scale))
+})
+
+test("the resolution returns when lowering it does not help", () => {
+  const pace = new Pace({ scale: 0.9, detail: 0.6 })
+  pace.enter("scene")
+  for (let i = 0; i < 1500; i++) pace.add(i % 2 ? 40 : 52)
+  assert.ok(pace.level.scale >= 0.6, String(pace.level.scale))
+})

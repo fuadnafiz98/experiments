@@ -12,14 +12,22 @@ uniform mat4 uShadowMatrix;
 uniform vec3 uSun, uUpward, uRim;
 uniform float uReach, uQuality, uRoom, uFine;
 const vec3 KEY = vec3(1.0, 0.94, 0.86);
+const vec3 HAZARD = vec3(1.0, 0.65, 0.015);
+/** Black (0) and yellow (1) stripes of equal width, blended where they are too fine to see. */
+float stripes(float q) {
+  float thin = fwidth(q);
+  float wave = abs(fract(q) - 0.5) * 2.0;
+  return mix(smoothstep(0.5 - thin, 0.5 + thin, wave), 0.5, smoothstep(0.35, 0.8, thin));
+}
 float dither() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
 float sunlight(vec3 p, vec3 n) {
   vec3 q = (uShadowMatrix * vec4(p + n * uReach * 0.014, 1.0)).xyz;
   if (any(lessThan(q, vec3(0.01))) || any(greaterThan(q, vec3(0.99)))) return 1.0;
-  float turn = dither() * 6.2831853;
+  bool soft = uQuality > 0.35;
+  float turn = soft ? dither() * 6.2831853 : 0.6;
   float sum = 0.0;
-  float wide = 0.0035;
-  if (uQuality > 0.05) {
+  float wide = 0.0014;
+  if (soft) {
     float gap = 0.0, met = 0.0;
     for (int i = 0; i < 6; i++) {
       float r = sqrt((float(i) + 0.5) / 6.0) * 0.022;
@@ -30,7 +38,7 @@ float sunlight(vec3 p, vec3 n) {
     if (met < 0.5) return 1.0;
     wide = clamp(gap / met * 0.5, 0.0012, 0.022);
   }
-  float taps = floor(mix(3.0, 20.0, uQuality * uQuality));
+  float taps = soft ? floor(mix(6.0, 20.0, uQuality * uQuality)) : 4.0;
   for (int i = 0; i < 20; i++) {
     if (float(i) >= taps) break;
     float r = sqrt((float(i) + 0.5) / taps) * wide;
@@ -143,6 +151,7 @@ const FLOOR_FRAGMENT = `${HEAD}${PALETTE}${LIGHT}${RANDOM}
 in vec3 vWorld;
 out vec4 color;
 uniform vec3 uEye;
+uniform vec2 uLane;
 float cloud(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
@@ -169,8 +178,20 @@ void main() {
     c = base * (vec3(1.0, 0.76, 0.5) * (0.05 + 1.35 * pool * lit) + vec3(0.03, 0.045, 0.07));
     gloss = smoothstep(0.42, 0.66, stain) * (1.0 - gap);
   }
+  float cover = 0.0;
+  if (uLane.x > 0.0) {
+    vec2 out_ = abs(vWorld.xz) - uLane;
+    float away = max(out_.x, out_.y) / 2.6;
+    float thin = fwidth(away);
+    cover = smoothstep(0.0, thin, away) * smoothstep(1.0, 1.0 - thin, away);
+    float worn = cloud(vWorld.xz * 0.9) * 0.6 + cloud(vWorld.xz * 4.3) * 0.4;
+    cover *= 0.96 - 0.4 * smoothstep(0.62, 0.8, worn);
+    vec3 paint = mix(vec3(0.012), HAZARD, stripes((vWorld.x + vWorld.z) / 4.4));
+    c = mix(c, paint * (0.04 + 0.42 * (0.25 + 0.75 * pool) * lit), cover);
+    gloss *= 1.0 - 0.5 * cover;
+  }
   c += studio(reflect(-v, vec3(0.0, 1.0, 0.0)), uRoom > 0.5 ? 0.3 : 0.2) * (0.03 + 0.2 * edge) * gloss;
-  color = vec4(c, mix(0.98, 0.86 - 0.4 * edge, gloss) * smoothstep(3.4, 1.4, far));
+  color = vec4(c, max(mix(0.98, 0.86 - 0.4 * edge, gloss), cover * 0.96) * smoothstep(3.4, 1.4, far));
 }`
 
 const AIR = `${HEAD}${PALETTE}${LIGHT}
@@ -254,6 +275,7 @@ export type Look = { view: Float32Array; matrix: Float32Array; eye: Vec3; space:
 /** The light of a scene: its shadow map, the floor that receives the shadow, contact shadows and visible rays. */
 export class Light {
   used = false
+  private dense = false
   quality = 1
   /** 0 for the studio, 1 for the workshop. */
   room = 0
@@ -310,11 +332,12 @@ export class Light {
 
   start(camera: Camera, tint: Float32Array, output: Target, quality: number, room: number) {
     Object.assign(this, { camera, tint, output, quality, room, used: false })
+    this.fine = this.dense && quality > 0.25
   }
 
   resize(width: number, height: number, ratio: number) {
-    this.fine = ratio > 1.05
-    this.sharpen(this.fine ? 2048 : 1024)
+    this.dense = ratio > 1.05
+    this.sharpen(this.dense ? 2048 : 1024)
     this.half?.dispose()
     this.half = this.device.target(Math.max(2, width >> 1), Math.max(2, height >> 1), true)
   }
@@ -373,8 +396,8 @@ export class Light {
     return program.texture("uShadow", 3, this.map!).texture("uBlockers", 4, this.map!)
   }
 
-  /** Draws the mirror image first, then the floor over it. */
-  floor(mirror: (look: Look) => void) {
+  /** Draws the mirror image first, then the floor over it. `lane` is the half size of a striped safety line around the object. */
+  floor(mirror: (look: Look) => void, lane = [0, 0]) {
     const { gl } = this.device
     const { camera } = this
     if (camera.eye[1] < this.level + this.reach * 0.02) return
@@ -382,7 +405,7 @@ export class Light {
     gl.enable(gl.BLEND)
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE)
     this.device.bare()
-    this.bind(this.floorProgram.use({ ...this.look().world, uMatrix: camera.matrix, uLevel: this.level, uEye: camera.eye, uTint: this.tint }))
+    this.bind(this.floorProgram.use({ ...this.look().world, uMatrix: camera.matrix, uLevel: this.level, uEye: camera.eye, uTint: this.tint, uLane: lane }))
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
     gl.disable(gl.BLEND)
   }

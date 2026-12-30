@@ -20,10 +20,9 @@ export function Dock({ ref, className, settings, values, active, onActive, onCha
   const setting = settings.find((item) => item.key === active)
   const change = (value: number) => setting && onChange(setting.key, value)
   return (
-    <section ref={ref} aria-label="Settings" className={`mx-auto grid w-full max-w-3xl gap-2 p-2 ${className}`}>
+    <section ref={ref} aria-label="Settings" className={`mx-auto grid w-full max-w-3xl gap-1.5 p-1.5 ${className}`}>
       {setting && (
-        <div id="choices" role="group" aria-label={setting.label} className="grid justify-items-center gap-1 px-1 pt-1">
-          <h2 className="text-xs text-muted-foreground">{setting.kind === "range" ? "Change" : "Choose"} {setting.label.toLowerCase()}</h2>
+        <div id="choices" role="group" aria-label={setting.label} className="flex justify-center">
           {setting.kind === "range"
             ? <Range setting={setting} value={values[setting.key]} onChange={change} />
             : <Choice
@@ -42,13 +41,13 @@ export function Dock({ ref, className, settings, values, active, onActive, onCha
             <Button
               key={item.key}
               variant="outline"
-              className={`h-12 min-w-0 justify-between gap-0.5 px-1.5 sm:px-2.5 ${open ? "border-foreground dark:border-foreground" : ""}`}
+              className={`h-10 min-w-0 justify-between gap-0.5 px-1.5 sm:px-2.5 ${open ? "border-foreground dark:border-foreground" : ""}`}
               aria-expanded={open}
               aria-controls="choices"
               onClick={() => onActive(open ? null : item.key)}
             >
-              <span className="grid min-w-0 text-left">
-                <span className="truncate text-xs text-muted-foreground">{item.label}</span>
+              <span className="grid min-w-0 text-left leading-tight">
+                <span className="truncate text-xs leading-tight text-muted-foreground">{item.label}</span>
                 <span className="truncate tabular-nums">{reading(item, values[item.key])}</span>
               </span>
               {open ? <ChevronDownIcon /> : <ChevronUpIcon />}

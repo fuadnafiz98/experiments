@@ -31,10 +31,11 @@ const CLASSES: Record<string, SceneClass> = {
 const MOST_PIXELS = 3840 * 2160
 const MOST_TOUCH_PIXELS = 3000 * 2000
 const MOST_SMOOTH_PIXELS = 3_600_000
+const SMOOTH_FROM = 0.7
 
 /** A slow device first gives up shadows, rays and reflections, and only then resolution. */
-const sharpness = (effort: number) => Math.min(1, effort + 0.25, effort * 1.7)
-const richness = (effort: number) => Math.max(0, Math.min(1, (effort - 0.4) / 0.4))
+const sharpness = (effort: number) => Math.min(1, effort + 0.4, effort * 2.2)
+const richness = (effort: number) => Math.max(0, Math.min(1, (effort - 0.6) / 0.3))
 
 export class Engine {
   private device: Device
@@ -100,7 +101,7 @@ export class Engine {
   handle(command: Command) {
     switch (command.type) {
       case "resize":
-        if (command.touch !== this.size.touch) this.pace.begin(command.touch ? { scale: 0.8, detail: 0.6 } : { scale: 1, detail: 1 })
+        if (command.touch !== this.size.touch) this.pace.begin(command.touch ? { scale: 0.9, detail: 0.6 } : { scale: 1, detail: 1 })
         this.size = command
         this.stale = true
         break
@@ -214,10 +215,10 @@ export class Engine {
 
   /** Where the scene draws: with several samples per pixel if its surfaces and the device allow it. */
   private surface(scene: Scene) {
-    const effort = this.best ? 1 : this.pace.level.scale
-    if (!scene.surfaces || !this.smoothable || effort < 0.5) return this.output
+    const dense = this.output.width / this.size.width > 2.2
+    if (!scene.surfaces || !this.smoothable || (!this.best && (dense || this.pace.level.scale < SMOOTH_FROM))) return this.output
     if (!this.smooth) {
-      this.smooth = this.device.smooth(this.output, this.output.width / this.size.width > 2.2 ? 2 : 4)
+      this.smooth = this.device.smooth(this.output, dense ? 2 : 4)
       this.smoothable = !!this.smooth
     }
     return this.smooth ?? this.output

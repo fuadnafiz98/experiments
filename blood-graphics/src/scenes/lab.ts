@@ -8,11 +8,11 @@ import { HEATED } from "../engine/metal"
 import { METALS } from "./alloys"
 import { AXES, BEND, CRUSH, DENT, FATIGUE, FLOOR, IMPACT, PULL, Rig, TWIST } from "./rig"
 import { BREAK, Specimen, SPECIMEN_VERTEX } from "./specimen"
-import { anvil, ball, bed, hammer, lowerGrip, lowerPlate, ram, upperGrip, upperPlate, type Model } from "./parts"
+import { anvil, ball, bed, hammer, indexed, lowerGrip, lowerPlate, ram, upperGrip, upperPlate, PAIR, type Model } from "./parts"
 import { pitch } from "./elements"
 import type { Frame, Scene } from "./scene"
 
-const VIEWS = [[84, 0.45], [62, 1.1], [74, 1.3], [84, 0.45], [62, 1.3], [66, 1.3], [84, 0.45]]
+const VIEWS = [[94, 0.45], [62, 1.1], [74, 1.3], [94, 0.45], [62, 1.3], [66, 1.3], [94, 0.45]]
 
 /** Glass splinters that turn as they move. */
 const CHIP_VERTEX = `${HEAD}
@@ -178,6 +178,7 @@ void main() {
 }`
 
 const TOOL_FRAGMENT = `${HEAD}${PALETTE}${LIGHT}${IRON}
+#define PAIR ${PAIR.toFixed(1)}
 in vec3 vNormal, vWorld;
 in vec2 vSpot;
 flat in float vFinish;
@@ -207,7 +208,7 @@ void main() {
     n = normalize(n + around * (slope.x + slope.y) + vec3(0.0, 1.0, 0.0) * (slope.x - slope.y));
     base = vec3(0.4, 0.41, 0.43);
     rough = 0.26;
-  } else if (vFinish > 4.5) {
+  } else if (vFinish > 4.5 && vFinish < 5.5) {
     float q = vSpot.y * 1.5 + atan(n.z, n.x) / 6.2831853;
     float clear = smoothstep(0.5, 0.2, fwidth(vSpot.y * 1.5));
     float slope = (abs(fract(q) - 0.5) * 4.0 - 1.0);
@@ -215,9 +216,9 @@ void main() {
     rough = 0.2;
   } else if (vFinish > 0.5 && vFinish < 1.5) streak = normalize(cross(n, vec3(0.31, 0.9, 0.3))) * 0.035;
   c = steel(base, rough, vWorld, n, v, streak);
-  if (vFinish > 2.5 && vFinish < 3.5) {
-    vec3 paint = vec3(0.95, 0.2, 0.025);
-    c = steel(paint * 0.55, 0.28, vWorld, n, v, vec3(0.0)) + paint * (0.035 + 0.3 * max(dot(n, uSun), 0.0) * sunlight(vWorld, n));
+  if ((vFinish > 2.5 && vFinish < 3.5) || vFinish > 5.5) {
+    vec3 paint = vFinish > 5.5 ? HAZARD : mix(vec3(0.012), HAZARD, stripes((vSpot.x + vSpot.y) / PAIR));
+    c = steel(paint * 0.55, 0.28, vWorld, n, v, vec3(0.0)) + paint * (0.06 + 0.38 * max(dot(n, uSun), 0.0) * sunlight(vWorld, n));
   }
   color = vec4(c, 1.0);
 }`
@@ -495,7 +496,7 @@ export class Lab implements Scene {
       parts(skin, chip, tool, false, (program) => program.use({ ...state, uPlain: 1, uMatrix: matrix }))
     })
     const show = (look: Look) => parts(this.skin, this.chip, this.tool, !!state.uGlass, (program) => light.bind(program.use({ ...state, ...look.world, uMatrix: look.matrix, uEye: look.eye })))
-    light.floor(show)
+    light.floor(show, tall ? [17, 17] : rig.test === BEND ? [28, 13.5] : rig.test === IMPACT ? [26, 13.5] : [18.5, 18.5])
     this.device.bare()
     fine = light.quality > 0.3
     show(light.look())
@@ -504,9 +505,10 @@ export class Lab implements Scene {
   private model(name: string, make: () => Model) {
     let model = this.models.get(name)
     if (!model) {
-      const values = new Float32Array(make())
-      model = { stream: this.device.stream([3, 3, 3]), count: values.length / 9 }
-      model.stream.write(values, true)
+      const { corners, order } = indexed(make())
+      model = { stream: this.device.stream([3, 3, 3]), count: order.length }
+      model.stream.write(corners, true)
+      model.stream.index(order)
       this.models.set(name, model)
     }
     return model
@@ -520,7 +522,7 @@ export class Lab implements Scene {
       const { stream, count } = this.model(name, make)
       program.use({ uPlace: place, uTurn: turn })
       stream.bind()
-      gl.drawArrays(gl.TRIANGLES, 0, count)
+      gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0)
     }
     if (tall) {
       put("lower grip", lowerGrip)
