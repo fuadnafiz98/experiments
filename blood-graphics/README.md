@@ -107,10 +107,13 @@ The kernels were built with Blood 0.0.26. Run `blood check .` and `blood lint .`
 - The first frame needs four files, about 190 kB compressed. The controls and fonts load separately.
 - Simulation and drawing run in a worker. A browser without `OffscreenCanvas` draws on the main thread.
 - The simulations stay in vector registers. Lane-by-lane functions of the standard library, such as `f32x4.sqrt` and `f32x4.to_u32`, are replaced in `kernels/vector.blood`.
-- The canvas always has every pixel of the screen. The page aims for 60 frames per second. When frames take too long, the light effects are reduced first, then the pixels beyond one for each pixel of a plain screen or two for each point of a dense one. The picture only gets coarser than that when a frame takes more than 40 ms. A scene with a slow simulation lowers its detail instead.
+- The canvas always has every pixel of the screen. The picture inside it starts smaller, and only grows when the graphics card has room. `src/engine/clock.ts` measures the time of the card with `EXT_disjoint_timer_query_webgl2`, or with fences where that is missing, and `src/engine/pace.ts` keeps it near half of a frame.
+- When a frame costs too much, the light effects are reduced first, then the pixels, down to 1.5 for each point on computers and 2 on touch devices. The picture only gets coarser than that when the device cannot reach 60 frames otherwise. A device that still cannot do it shows an even 30.
+- A scene with a slow simulation lowers its detail instead of its pixels.
+- At most two frames wait for the graphics card, and scenes move on by whole refreshes of the screen, so that the motion stays even.
 - Only the scenes before and after the open one are compiled ahead, one program at a time while nothing else happens. The open scene stays on screen until the next one is ready.
-- On screens with 120 frames per second, a device that cannot keep up shows every second frame, so that the motion stays even. While the gallery is open, the scene behind it draws every fourth frame.
-- Touch devices start at 60% detail and slightly reduced light effects.
+- Faster screens still show about 60 pictures a second, evenly spaced. While the gallery is open or a paused scene is left alone, only every sixth picture is drawn.
+- Touch devices start at 60% detail.
 - The Test lab and Chimes take two or four samples per pixel at the edges of surfaces. Phones only do so on the "Highest" setting, because their pixels are small.
 - "Highest" under Picture quality fixes the full resolution and all light effects. It draws more pixels than the screen has, up to 3840 × 2160 on computers and 6 million on touch devices, and it can be slow.
 - With reduced motion set, scenes start paused in a settled state.

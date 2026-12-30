@@ -34,6 +34,7 @@ import { Device, type Program, type Smooth, type Target } from "./gl"
 import { BACKDROP, SCREEN } from "./glsl"
 import type { Kernel } from "./kernel"
 import type { Command, Mark, Report } from "./messages"
+import { Clock } from "./clock"
 import { Pace } from "./pace"
 import { Sounds } from "./sounds"
 import { tintOf } from "./tints"
@@ -50,15 +51,17 @@ const CLASSES: Record<string, SceneClass> = {
 
 const MOST_PIXELS = 3840 * 2160
 const MOST_TOUCH_PIXELS = 3000 * 2000
+/** The most that the page chooses by itself. */
+const USUAL_PIXELS = 6_000_000
 const MOST_SMOOTH_PIXELS = 3_600_000
-const SMOOTH_FROM = 0.7
+const SMOOTH_FROM = 0.85
 
 /**
  * A slow device first gives up shadows, rays and reflections, then the pixels beyond those that the eye can see:
  * `floor` keeps one for each pixel of a plain screen, and two for each point of a dense one. Only a very slow device goes below it.
  */
 const sharpness = (effort: number, floor: number) =>
-  effort >= 0.6 ? floor + (1 - floor) * Math.min(1, (effort - 0.6) / 0.25) : Math.min(floor, effort + 0.4, effort * 2.2)
+  effort >= 0.6 ? floor + (1 - floor) * Math.min(1, (effort - 0.6) / 0.25) : floor * (effort / 0.6) ** 0.7
 const richness = (effort: number) => Math.max(0, Math.min(1, (effort - 0.6) / 0.3))
 
 export class Engine {
@@ -95,8 +98,10 @@ export class Engine {
   private queue: string[] = []
   private prepared = 0
   private resting = false
+  private touched = 0
   private turns = 0
-  private pace = new Pace()
+  private pace = new Pace({ scale: 0.65, detail: 1 })
+  private clock: Clock
   private labels: Mark[] = []
   private labelled = false
   private settled = new Set<Scene>()
@@ -107,6 +112,7 @@ export class Engine {
     }) as WebGL2RenderingContext | null
     if (!gl) throw new Error("WebGL 2 is unavailable")
     this.device = new Device(gl)
+    this.clock = new Clock(gl, (cost) => this.pace.measure(cost))
     this.sounds = new Sounds(kernel, send)
     this.post = new Post(this.device)
     this.light = new Light(this.device)
@@ -126,9 +132,10 @@ export class Engine {
   }
 
   handle(command: Command) {
+    this.touched = performance.now()
     switch (command.type) {
       case "resize":
-        if (command.touch !== this.size.touch) this.pace.begin(command.touch ? { scale: 0.9, detail: 0.6 } : { scale: 1, detail: 1 })
+        if (command.touch !== this.size.touch) this.pace.begin(command.touch ? { scale: 0.7, detail: 0.6 } : { scale: 0.65, detail: 1 })
         this.size = command
         this.stale = true
         break
@@ -201,6 +208,11 @@ export class Engine {
     return scene
   }
 
+  /** Whether the picture hardly matters: behind the gallery, or paused and untouched. */
+  private get calm() {
+    return this.fade === 1 && this.wanted === this.current && (this.resting || (!this.playing && performance.now() - this.touched > 1500))
+  }
+
   private scheduled = false
   private request() {
     if (this.scheduled) return
@@ -208,7 +220,7 @@ export class Engine {
     requestAnimationFrame((now) => {
       this.scheduled = false
       if (!this.visible) return
-      if (!this.pace.turn(now) || (this.resting && this.fade === 1 && ++this.turns % 4)) return this.request()
+      if (!this.pace.turn(now, this.clock.full) || (this.calm && ++this.turns % 6)) return this.request()
       try {
         this.tick(now)
         this.request()
@@ -220,12 +232,13 @@ export class Engine {
 
   /** The canvas always has every pixel of the screen. The picture inside it can have fewer, or more on the best setting. */
   private fit() {
-    const { width, height, ratio, touch } = this.size
+    const { width, height, ratio, native, touch } = this.size
     const most = touch ? MOST_TOUCH_PIXELS : MOST_PIXELS
-    const full = Math.min(this.best ? Math.max(ratio, touch ? 3.5 : 3) : ratio, Math.sqrt(most / (width * height)))
+    const full = Math.min(this.best ? Math.max(ratio, touch ? 3.5 : 3) : ratio, Math.sqrt((this.best ? most : Math.min(most, USUAL_PIXELS)) / (width * height)))
+    const screen = Math.min(native, 3, Math.sqrt(most / (width * height)))
     const round = (size: number, scale: number) => Math.max(2, Math.round(size * scale))
-    const [across, down] = [round(width, full), round(height, full)]
-    const scale = full * (this.best ? 1 : sharpness(this.pace.level.scale, Math.min(1, Math.min(this.size.native, 2) / full)))
+    const [across, down] = [round(width, screen), round(height, screen)]
+    const scale = full * (this.best ? 1 : sharpness(this.pace.level.scale, Math.min(1, Math.min(native, touch ? 2 : 1.5) / full)))
     const [w, h] = [round(width, scale), round(height, scale)]
     this.stale = false
     if (this.canvas.width !== across || this.canvas.height !== down) {
@@ -237,7 +250,7 @@ export class Engine {
     this.output?.dispose()
     this.smooth?.dispose()
     this.smooth = null
-    this.smoothable = across * down <= MOST_SMOOTH_PIXELS
+    this.smoothable = width * height * full * full <= MOST_SMOOTH_PIXELS
     gl.deleteTexture(this.depth ?? null)
     this.depth = this.device.texture(w, h, gl.DEPTH_COMPONENT24, gl.NEAREST)
     this.output = this.device.target(w, h, true, this.depth)
@@ -247,7 +260,7 @@ export class Engine {
 
   /** Where the scene draws: with several samples per pixel if its surfaces and the device allow it. */
   private surface(scene: Scene) {
-    const dense = this.output.width / this.size.width > 2.2
+    const dense = this.output.width / this.size.width > 1.75
     if (!scene.surfaces) {
       this.smooth?.dispose()
       this.smooth = null
@@ -343,8 +356,8 @@ export class Engine {
     const began = performance.now()
     const gap = this.last ? (now - this.last) / 1000 : 1 / 60
     this.last = now
-    const step = Math.min(gap, 1 / 30)
-    if (this.pace.add(gap * 1000)) this.stale = true
+    const step = Math.min(this.pace.step(gap * 1000), 1000 / 30) / 1000
+    if (!this.calm && this.pace.add(gap * 1000)) this.stale = true
     if (this.stale) this.fit()
     if ((this.wanted !== this.current && this.awaited) || this.pending) {
       this.fade = this.current ? Math.max(0, this.fade - step * 5) : 0
@@ -369,6 +382,7 @@ export class Engine {
     const frame = this.frame(dt)
     const { gl } = this.device
     this.kernel.spent = 0
+    this.clock.begin()
     scene.update(frame)
     const spent = this.kernel.spent
     const surface = this.surface(scene)
@@ -387,12 +401,13 @@ export class Engine {
     if (this.labels.length || this.labelled) this.send({ type: "labels", labels: this.fade > 0.6 ? this.labels : [] })
     this.labelled = this.labels.length > 0
     this.post.run(this.output, this.canvas.width, this.canvas.height, this.fade * this.fade, this.time, scene.bloom)
+    this.clock.end()
     this.pace.simulate(spent, performance.now() - began)
     this.foresee(now)
     if (!this.reported) this.send({ type: "ready" })
     if (now - this.reported > 500) {
       this.reported = now
-      this.send({ type: "stats", rate: this.pace.rate, simulation: this.pace.simulation, width: this.output.width, height: this.output.height, detail: this.pace.level.detail })
+      this.send({ type: "stats", rate: this.pace.rate, simulation: this.pace.simulation, graphics: this.pace.graphics, width: this.output.width, height: this.output.height, detail: this.pace.level.detail })
     }
   }
 }

@@ -58,4 +58,4 @@ export type Report =
   | { type: "ready" }
   | { type: "failed"; message: string }
   | { type: "changed"; scene: string; key: string; value: number }
-  | { type: "stats"; rate: number; simulation: number; width: number; height: number; detail: number }
+  | { type: "stats"; rate: number; simulation: number; graphics: number; width: number; height: number; detail: number }

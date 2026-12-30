@@ -16,12 +16,13 @@ const updated = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeSt
 type Props = { info: SceneInfo; settings: Adjustable[]; values: Record<string, number>; onChange: (key: string, value: number) => void }
 
 function Numbers() {
-  const [stats, setStats] = useState({ rate: 0, simulation: 0, width: 0, height: 0, detail: 1 })
+  const [stats, setStats] = useState({ rate: 0, simulation: 0, graphics: 0, width: 0, height: 0, detail: 1 })
   useEffect(() => listen((report) => { if (report.type === "stats") setStats(report) }), [])
   return (
     <dl className="grid grid-cols-[1fr_auto] gap-y-1 text-xs text-muted-foreground tabular-nums">
       <dt>Frame rate</dt><dd>{stats.rate ? Math.round(stats.rate) + " fps" : "Measuring"}</dd>
       <dt>Blood simulation</dt><dd>{stats.simulation.toFixed(1)} ms</dd>
+      <dt>Graphics card</dt><dd>{stats.graphics ? stats.graphics.toFixed(1) + " ms" : "Not measured"}</dd>
       <dt>Resolution</dt><dd>{stats.width ? `${stats.width} × ${stats.height}` : "Measuring"}</dd>
       <dt>Detail</dt><dd>{Math.round(stats.detail * 100)}%</dd>
       <dt>Last updated</dt><dd><time dateTime={BUILT_AT}>{updated}</time></dd>
