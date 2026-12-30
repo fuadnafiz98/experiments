@@ -1,0 +1,319 @@
+{
+  "sections": {
+    "mount": {
+      "fastapi-mcp seconds": 0.183,
+      "sdk seconds": 0.062
+    },
+    "arguments": {
+      "fastapi-mcp count=abc exit": 1,
+      "fastapi-mcp missing required exit": 1,
+      "sdk qty=0 exit": 1,
+      "sdk unknown enum exit": 1,
+      "--expres true gives express": {
+        "fastapi-mcp": false,
+        "sdk": false
+      }
+    },
+    "auth": {
+      "no token error": "mcpfs-fusefs: connecting to MCP server: Send message error Transport [rmcp::transport::worker::WorkerTransport<rmcp::transport::streamable_http_client::StreamableHttpClientWorker<mcpfs_vfs::http::BoundedHttpClient>>] error: unexpected server response: HTTP 401 Unauthorized: {\"error\":\"missing or wron",
+      "no token seconds": 0.06,
+      "wrong token error": "mcpfs-fusefs: connecting to MCP server: Send message error Transport [rmcp::transport::worker::WorkerTransport<rmcp::transport::streamable_http_client::StreamableHttpClientWorker<mcpfs_vfs::http::BoundedHttpClient>>] error: unexpected server response: HTTP 401 Unauthorized: {\"error\":\"missing or wron"
+    },
+    "discovery": {
+      "fastapi-mcp create_order help lines": 83,
+      "sdk create_order help lines": 125,
+      "fastapi-mcp get_order description characters": 512,
+      "search seconds": 0.0064
+    },
+    "errors": {
+      "fastapi-mcp 404 exit": 1,
+      "fastapi-mcp 404 output": "{\"content\":[{\"type\":\"text\",\"text\":\"Error calling get_order. Status code: 404. Response: {\\\"detail\\\":\\\"No order has ID ord_99999.\\\"}\"}],\"isError\":true}",
+      "sdk 404 exit": 1,
+      "sdk 404 output": "{\"resultType\":\"complete\",\"content\":[{\"type\":\"text\",\"text\":\"Error executing tool get_order: No order has ID ord_99999.\"}],\"isError\":true,\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":\"orders-sdk\",\"version\":\"\"}}}"
+    },
+    "latency": {
+      "REST over HTTP": {
+        "p50 ms": 1.74,
+        "p95 ms": 2.63,
+        "mean ms": 1.84
+      },
+      "MCP SDK client, open session": {
+        "p50 ms": 3.09,
+        "p95 ms": 4.5,
+        "mean ms": 3.42
+      },
+      "MCP SDK client, new session per call": {
+        "p50 ms": 31.69,
+        "p95 ms": 36.86,
+        "mean ms": 32.14
+      },
+      "mcpfs script, fastapi-mcp": {
+        "p50 ms": 11.72,
+        "p95 ms": 16.1,
+        "mean ms": 11.97
+      },
+      "mcpfs script, sdk server": {
+        "p50 ms": 8.14,
+        "p95 ms": 10.68,
+        "mean ms": 8.43
+      },
+      "mcpfs --help, no server call": {
+        "p50 ms": 6.6,
+        "p95 ms": 9.42,
+        "mean ms": 6.96
+      },
+      "mcpfs added p50 ms": 5.05
+    },
+    "limits": {
+      "fastapi-mcp 10000 rows": {
+        "exit": 0,
+        "bytes": 861091,
+        "message": ""
+      },
+      "fastapi-mcp 60000 rows": {
+        "exit": 0,
+        "bytes": 5222132,
+        "message": ""
+      },
+      "fastapi-mcp 200000 rows": {
+        "exit": 1,
+        "bytes": 281,
+        "message": "{\"error\":{\"message\":\"Transport send error: Transport [rmcp::transport::worker::WorkerTransport<rmcp::transport::streamable_http_client::StreamableHttpClientWork"
+      },
+      "sdk 10000 rows": {
+        "exit": 0,
+        "bytes": 741103,
+        "message": ""
+      },
+      "sdk 60000 rows": {
+        "exit": 0,
+        "bytes": 4502144,
+        "message": ""
+      },
+      "sdk 200000 rows": {
+        "exit": 1,
+        "bytes": 281,
+        "message": "{\"error\":{\"message\":\"Transport send error: Transport [rmcp::transport::worker::WorkerTransport<rmcp::transport::streamable_http_client::StreamableHttpClientWork"
+      },
+      "sales_report 50000 rows bytes": 3749933,
+      "after filtering bytes": 7,
+      "fastapi-mcp argument sizes (MiB)": {
+        "1": "ok",
+        "3": "ok",
+        "4": "unexpected server response: HTTP 413 Payload Too Large\"}}",
+        "5": "unexpected server response: HTTP 413 Payload Too Large\"}}",
+        "7": "unexpected server response: HTTP 413 Payload Too Large\"}}",
+        "9": "mcpfs-fusefs: tool arguments exceed 8 MiB"
+      },
+      "sdk argument sizes (MiB)": {
+        "1": "ok",
+        "3": "ok",
+        "4": "unexpected server response: HTTP 413 Payload Too Large\"}}",
+        "5": "unexpected server response: HTTP 413 Payload Too Large\"}}",
+        "7": "unexpected server response: HTTP 413 Payload Too Large\"}}",
+        "9": "mcpfs-fusefs: tool arguments exceed 8 MiB"
+      },
+      "200000-row report": {
+        "raw MiB": 12.3,
+        "exit": 1
+      }
+    },
+    "multi": {
+      "mount seconds": 0.122,
+      "merged tools": 67,
+      "renamed in merged view": [
+        "orders:create_order",
+        "orders:get_order",
+        "orders:get_stats",
+        "orders:refund_order",
+        "orders:sales_report",
+        "orders:slow_operation",
+        "payments:get_customer",
+        "payments:list_customers",
+        "rest:create_order",
+        "rest:get_customer",
+        "rest:get_order",
+        "rest:get_stats",
+        "rest:list_customers",
+        "rest:refund_order",
+        "rest:sales_report",
+        "rest:slow_operation"
+      ],
+      "mount without trailing slash": "ort<rmcp::transport::streamable_http_client::StreamableHttpClientWorker<mcpfs_vfs::http::BoundedHttpClient>>] error: unexpected server response: HTTP 307 Temporary Redirect, when send discover request",
+      "redirect followed": false,
+      "mount with an unreachable server": "nsport::streamable_http_client::StreamableHttpClientWorker<mcpfs_vfs::http::BoundedHttpClient>>] error: Client error: error sending request for url (http://127.0.0.1:9/mcp), when send discover request",
+      "mounts when one server is down": false
+    },
+    "resources": {
+      "server reads for 10 file reads, default server": 10,
+      "server reads for 20 file reads, 60 s cache hint": 1,
+      "fresh read after 31 seconds with a 60 s hint": true,
+      "files with --resource": [
+        "orders/catalog/products",
+        "orders/customers/cus_00042",
+        "orders/stats/live"
+      ]
+    },
+    "scale": {
+      "0 extra routes": {
+        "server start seconds": 0.7,
+        "tools listed": 11,
+        "all-tools tokens": 2464,
+        "mount seconds": 0.08,
+        "tools": 11,
+        "search seconds": 0.007,
+        "call seconds": 0.016
+      },
+      "1000 extra routes": {
+        "server start seconds": 2.0,
+        "tools listed": 1011,
+        "all-tools tokens": 134464,
+        "mount seconds": 0.1,
+        "tools": 1011,
+        "search seconds": 0.007,
+        "call seconds": 0.015
+      },
+      "3000 extra routes": {
+        "server start seconds": 4.6,
+        "tools listed": 3011,
+        "all-tools tokens": 400464,
+        "mount seconds": 0.22,
+        "tools": 3011,
+        "search seconds": 0.008,
+        "call seconds": 0.025
+      },
+      "6000 extra routes": {
+        "server start seconds": 8.5,
+        "tools listed": 6011,
+        "all-tools tokens": 799464,
+        "mount error": "mcpfs-fusefs: catalog exceeds mount byte limit",
+        "mount seconds": 0.41
+      }
+    },
+    "timeouts": {
+      "fastapi-mcp 2 s call seconds": 2.02,
+      "sdk 2 s call seconds": 2.02,
+      "fastapi-mcp 8 s call": {
+        "exit": 1,
+        "seconds": 5.02,
+        "output": "{\"error\":{\"message\":\"request timeout after PT5S\"}}"
+      },
+      "fastapi-mcp handler finished after the timeout": false,
+      "sdk 8 s call": {
+        "exit": 1,
+        "seconds": 5.01,
+        "output": "{\"error\":{\"message\":\"request timeout after PT5S\"}}"
+      },
+      "sdk handler finished after the timeout": false,
+      "call during slow call seconds": 0.015,
+      "fastapi-mcp 1 parallel 1 s calls seconds": 1.02,
+      "fastapi-mcp 8 parallel 1 s calls seconds": 1.04,
+      "fastapi-mcp 32 parallel 1 s calls seconds": 2.12,
+      "fastapi-mcp 64 parallel 1 s calls seconds": 4.13,
+      "sdk 1 parallel 1 s calls seconds": 1.01,
+      "sdk 8 parallel 1 s calls seconds": 1.03,
+      "sdk 32 parallel 1 s calls seconds": 2.06,
+      "sdk 64 parallel 1 s calls seconds": 4.08
+    }
+  },
+  "findings": [
+    {
+      "area": "arguments",
+      "text": "Invalid input exits nonzero in every case tried: a non-numeric integer, a missing required field, a Pydantic range violation, and an unknown enum value."
+    },
+    {
+      "area": "arguments",
+      "text": "mcpfs passes unknown options to the server unchanged, and both FastAPI integrations ignore unexpected keys. A misspelled optional option such as --expres true is dropped without an error, and the order is created without express shipping. A misspelled required option does fail, because the required field is missing."
+    },
+    {
+      "area": "auth",
+      "text": "Each named server can read its bearer token from its own environment variable (--bearer-token-env), and the token never appears in the mounted files. A token is read once at mount time; mcpfs has no interactive OAuth or token refresh, so a rotated or expired token needs a remount."
+    },
+    {
+      "area": "discovery",
+      "text": "fastapi-mcp exposes each route as a tool named by its operation_id. It publishes no resources, so the mount has only tools/ and search."
+    },
+    {
+      "area": "discovery",
+      "text": "The SDK server's resource template orders://customers/{customer_id} does not appear in the mount. Templates need a concrete --resource URI at mount time."
+    },
+    {
+      "area": "discovery",
+      "text": "fastapi-mcp appends a Responses section, with example and schema text, to every tool description. A gateway would send that text with every request; mcpfs shows it only when a tool's --help is read."
+    },
+    {
+      "area": "results",
+      "text": "MCP SDK tools with return type annotations declare an output schema and return structuredContent, so mcpfs prints compact JSON. fastapi-mcp returns the REST body as indented text, which mcpfs prints verbatim."
+    },
+    {
+      "area": "errors",
+      "text": "A failed call prints the tool result as JSON with isError: true and exits nonzero, so scripts can branch on the exit code and still read the server's message."
+    },
+    {
+      "area": "errors",
+      "text": "When porting FastAPI handlers to MCP SDK 2.x tools, raise ToolError for HTTPException. A ValueError or any other exception reaches the agent only as 'Error executing tool <name>', so a 404 looks the same as a crash."
+    },
+    {
+      "area": "latency",
+      "text": "A tool call through an mcpfs script took 8.14 ms at the median, against 3.09 ms from an MCP client that keeps its session open. Most of the difference is starting the script; compared with a model turn it is small."
+    },
+    {
+      "area": "limits",
+      "text": "A tool response is limited to 16 MiB. Below that, the whole response is printed and can be piped to jq, head or grep, so only the part the agent needs enters its context."
+    },
+    {
+      "area": "limits",
+      "text": "mcpfs refuses tool arguments over 8 MiB before sending them. The servers' own limits are lower: the largest argument accepted was 3 MiB through fastapi-mcp (MCP SDK 1.x) and 3 MiB through MCP SDK 2.x; larger ones came back as HTTP 413. Both MCP SDK versions cap request bodies at 4 MiB (DEFAULT_MAX_REQUEST_BODY_SIZE), so large inputs should go to a FastAPI upload endpoint and be passed to tools by reference."
+    },
+    {
+      "area": "limits",
+      "text": "The 16 MiB response limit applies to the whole HTTP body. A 12.3 MiB text result failed, because a tool result carries its text twice (content and structuredContent) and JSON escapes every quote."
+    },
+    {
+      "area": "multi",
+      "text": "Servers written with different FastAPI tooling, plus stdio servers, share one mount. Tools that exist on more than one server become tools/<server>:<name> in the merged view, and search returns those merged paths. Every tool is also at <server>/tools/<name>, which does not change when another server is added, so scripts should use that path."
+    },
+    {
+      "area": "multi",
+      "text": "app.mount('/mcp', ...) in FastAPI answers /mcp with a 307 redirect to /mcp/. mcpfs does not follow redirects, so the server URL must end with the slash."
+    },
+    {
+      "area": "multi",
+      "text": "If any server in a named mount cannot be reached, the whole mount fails. One unavailable FastAPI service takes away every other tool until it is removed from the command."
+    },
+    {
+      "area": "resources",
+      "text": "MCP SDK 2.x sends ttlMs 0 with every resource read unless the server sets a cache hint, and mcpfs honours it: every file read goes to the FastAPI app. Pass cache_hints={'resources/read': CacheHint(ttl_ms=...)} to MCPServer to let mcpfs cache."
+    },
+    {
+      "area": "resources",
+      "text": "With a cache hint, repeated reads come from the mount until any tool call on that server clears its cache. mcpfs caps the hint at 30 seconds."
+    },
+    {
+      "area": "scale",
+      "text": "A fastapi-mcp app with 6011 routes did not mount: mcpfs-fusefs: catalog exceeds mount byte limit"
+    },
+    {
+      "area": "timeouts",
+      "text": "mcpfs gives up on a tool call after 5 seconds; the script prints 'request timeout after PT5S' and exits 1. This limit is fixed in the source (REQUEST_TIMEOUT), so FastAPI endpoints that take longer need a start-and-poll design."
+    },
+    {
+      "area": "timeouts",
+      "text": "When mcpfs gave up, both servers cancelled the async FastAPI handler, so its side effect never happened. Do not assume a timed-out write either happened or did not on other servers: a sync handler running in a thread pool cannot be cancelled this way."
+    }
+  ],
+  "versions": {
+    "mcpfs": "48b359f",
+    "sdk env": {
+      "fastapi": "0.168.0",
+      "mcp": "2.3.0",
+      "pydantic": "2.14.4",
+      "uvicorn": "0.56.0"
+    },
+    "fastapi-mcp env": {
+      "fastapi-mcp": "0.4.0",
+      "mcp": "1.30.0"
+    }
+  },
+  "finished_at": "2026-12-12T16:05:18Z"
+}

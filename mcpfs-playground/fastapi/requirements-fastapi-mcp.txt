@@ -1,0 +1,5 @@
+# fastapi-mcp 0.4.0 needs the 1.x MCP SDK; it fails to start with mcp 2.x.
+fastapi==0.168.0
+uvicorn==0.56.0
+fastapi-mcp==0.4.0
+mcp==1.30.0
