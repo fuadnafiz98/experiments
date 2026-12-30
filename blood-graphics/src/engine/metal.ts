@@ -25,7 +25,9 @@ uniform float uRough;
 void main() {
   vec3 n = sphere();
   vec3 p = vCentre + n * vRadius;
-  vec3 c = surface(vColor, uRough, p, n, normalize(-p));
+  vec3 v = normalize(-p);
+  vec3 c = surface(vColor, uRough, p, n, v) * 0.72 + min(vColor * 1.3, vec3(1.0)) * stage(reflect(-v, n), 0.12) * 0.6;
+
   color = vec4(c + vGlow * (0.4 + 0.6 * n.z), 1.0);
 }`
 

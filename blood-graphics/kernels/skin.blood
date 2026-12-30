@@ -14,6 +14,8 @@ namespace graphics.skin
 const SIDE: u64 = 61
 const STEP: f32 = 0.707_106_78
 const ROUGH: u32 = 9
+/// Values for each corner of the surface.
+const WIDE: u64 = 16
 const FACE: u64 = 6
 
 priv fn place(i: u64, j: u64, k: u64) -> u64 { (i * SIDE + j) * SIDE + k }
@@ -206,8 +208,9 @@ priv fn snap(kind: u32, mut home: [f32], at: u64) {
 }
 
 /// Ends the cells around bonds that broke and opened, updates the local deformation of the points at
-/// the outside, and writes the surface as triangles. Each corner has twelve values: position, stress,
-/// normal, wear, place on the first shape and face. `chips` receives position and size of
+/// the outside, and writes the surface as triangles. Each corner has sixteen values: position, stress,
+/// normal, wear, place on the first shape, face, and a side direction that follows the metal: outwards from the axis of a round
+/// specimen, or along x (z on the ends) of a bar. `chips` receives position and size of
 /// the points that no cell holds. Returns the number of corners and writes the number of chips.
 @overflow(wrap)
 pub fn wrap(kind: u32, state: [f32], mut home: [f32], mut frame: [f32], mut sums: [f32], pairs: [u32], bonds: [f32], grid: [u32], cubes: [u32], faces: [u32], mut alive: [u32], mut out: [f32], mut chips: [f32], mut counts: [u32]) -> u32 {
@@ -249,12 +252,12 @@ pub fn wrap(kind: u32, state: [f32], mut home: [f32], mut frame: [f32], mut sums
                 home[a * 8 + 7] = 1.0
                 home[b * 8 + 7] = 1.0
                 home[c * 8 + 7] = 1.0
-                if oct != tet && (corners + 3) * 12 <= out.len() {
+                if oct != tet && (corners + 3) * WIDE <= out.len() {
                     let face = faces[at + 5]
-                    corner(kind, state, home, frame, a, face, mut out, corners * 12)
-                    corner(kind, state, home, frame, if oct { b } else { c }, face, mut out, corners * 12 + 12)
-                    corner(kind, state, home, frame, if oct { c } else { b }, face, mut out, corners * 12 + 24)
-                    if face == ROUGH { flat(mut out, corners * 12) }
+                    corner(kind, state, home, frame, a, face, mut out, corners * WIDE)
+                    corner(kind, state, home, frame, if oct { b } else { c }, face, mut out, corners * WIDE + WIDE)
+                    corner(kind, state, home, frame, if oct { c } else { b }, face, mut out, corners * WIDE + 2 * WIDE)
+                    if face == ROUGH { flat(mut out, corners * WIDE) }
                     corners += 3
                 }
             }
@@ -387,24 +390,38 @@ priv fn corner(kind: u32, state: [f32], home: [f32], frame: [f32], n: u64, face:
     out[to + 9] = sy
     out[to + 10] = sz
     out[to + 11] = face.to_f32()
+    let ax = sx
+    let az = sz
+    if kind == 2 || kind == 3 {
+        ax = if face == 0 || face == 3 { 0.0 } else { 1.0 }
+        az = 1.0 - ax
+    }
+    let x = frame[f] * ax + frame[f + 2] * az
+    let y = frame[f + 3] * ax + frame[f + 5] * az
+    let z = frame[f + 6] * ax + frame[f + 8] * az
+    let size = 1.0 / (x * x + y * y + z * z + 0.000_001).sqrt()
+    out[to + 12] = x * size
+    out[to + 13] = y * size
+    out[to + 14] = z * size
+    out[to + 15] = 0.0
 }
 
 /// Gives the three corners at `at` the direction of their triangle.
 @overflow(wrap)
 priv fn flat(mut out: [f32], at: u64) {
-    let ax = out[at + 12] - out[at]
-    let ay = out[at + 13] - out[at + 1]
-    let az = out[at + 14] - out[at + 2]
-    let bx = out[at + 24] - out[at]
-    let by = out[at + 25] - out[at + 1]
-    let bz = out[at + 26] - out[at + 2]
+    let ax = out[at + WIDE] - out[at]
+    let ay = out[at + WIDE + 1] - out[at + 1]
+    let az = out[at + WIDE + 2] - out[at + 2]
+    let bx = out[at + 2 * WIDE] - out[at]
+    let by = out[at + 2 * WIDE + 1] - out[at + 1]
+    let bz = out[at + 2 * WIDE + 2] - out[at + 2]
     let x = ay * bz - az * by
     let y = az * bx - ax * bz
     let z = ax * by - ay * bx
     let size = 1.0 / (x * x + y * y + z * z + 0.000_000_1).sqrt()
     for k in 0..3u64 {
-        out[at + k * 12 + 4] = x * size
-        out[at + k * 12 + 5] = y * size
-        out[at + k * 12 + 6] = z * size
+        out[at + k * WIDE + 4] = x * size
+        out[at + k * WIDE + 5] = y * size
+        out[at + k * WIDE + 6] = z * size
     }
 }

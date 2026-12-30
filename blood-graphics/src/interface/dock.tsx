@@ -39,7 +39,7 @@ export function Dock({ ref, className, settings, values, active, onActive, onCha
         onValueChange={(next) => onActive(next[0] ? String(next[0]) : null)}
       >
         {settings.map((item) => (
-          <ToggleGroupItem key={item.key} value={item.key} className="h-12 grow flex-col gap-0 px-2 max-md:px-1.5">
+          <ToggleGroupItem key={item.key} value={item.key} className="h-12 grow flex-col gap-0 px-2 max-md:px-1">
             <span className="text-xs text-muted-foreground">{item.label}</span>
             <span className="tabular-nums">{reading(item, values[item.key])}</span>
           </ToggleGroupItem>

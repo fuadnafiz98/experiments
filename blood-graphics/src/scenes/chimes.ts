@@ -64,7 +64,7 @@ void main() {
   n = normalize(n + vec3(grain * 0.12, 0.0, 0.0));
   vec3 v = normalize(uEye - vWorld);
   vec3 metal = uColors[vBar].rgb;
-  vec3 c = surface(metal, 0.3 + grain * 0.16, vWorld, n, v);
+  vec3 c = surface(metal, 0.3 + grain * 0.16, vWorld, n, v) * 0.45 + steel(metal, 0.16 + grain * 0.08, vWorld, n, v, vec3(0.0, 0.0, 0.05)) * 0.8;
   float energy = uBars[vBar].y;
   float nodes = abs(vAlong - 0.5) - 0.276;
   c += tint(0.1 + float(vBar) * 0.09) * energy * (0.35 + 0.9 * smoothstep(0.0, 0.25, abs(nodes)));
@@ -148,7 +148,7 @@ export class Chimes implements Scene {
     const { device } = this
     const { gl } = device
     const { settings, light, tint } = frame
-    frame.backdrop(0.55)
+    frame.backdrop(0.55, true)
     gl.enable(gl.DEPTH_TEST)
     device.bare()
     const bars = new Float32Array(COUNT * 4)

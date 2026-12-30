@@ -382,7 +382,7 @@ export class Atoms implements Scene {
     const { device } = this
     const { gl } = device
     const { camera, settings } = frame
-    frame.backdrop(settings.look === 0 ? 0.55 : 1)
+    frame.backdrop(settings.look === 0 ? 0.55 : 1, settings.look === 0)
     const pixels = (0.5 * frame.height) / camera.tangent
     const shared = {
       uMatrix: camera.matrix, uView: camera.view, uProjection: camera.projection, uEye: camera.eye,

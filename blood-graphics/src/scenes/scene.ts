@@ -22,7 +22,7 @@ export type Frame = {
   output: Target
   light: Light
   settings: Record<string, number>
-  backdrop: (glow: number) => void
+  backdrop: (glow: number, clean?: boolean) => void
   fadeThen: (action: () => void) => void
   label: (text: string, at: Vec3) => void
   report: (key: string, value: number) => void

@@ -25,9 +25,11 @@ The name at the top opens a gallery of the scenes. The panel at the bottom shows
 
 - Atoms, Test lab, Al-Mg-Si and Chimes stand in a room with one broad key light, a shadow map whose edges are sharp near the contact and soft further away, a reflecting floor, contact shadows and faint light rays. `src/engine/light.ts` holds all of it. The set-up follows the lighting notes of [Bloodshot](https://github.com/anomalyco/bloodshot). No code was copied from it.
 - The rays, contact shadows and shadow edges use fewer samples when the resolution drops, and the reflection is left out at the lowest one.
-- The rooms are a studio, a workshop with lamps, windows and a concrete floor, and daylight. Each one has its own floor, background and reflections.
+- The rooms are a studio and a workshop with lamps, windows and a concrete floor. Each one has its own floor, background and reflections.
+- The machines of the test lab are modelled in `src/scenes/parts.ts` from rounded outlines that are turned or cut, with screws, knurling and threads. The graphics card cuts every triangle of the specimen into nine, so that round bars stay round.
+- Metal only reflects its room and has no paint-like shading.
 - Dendrites and Gyroid trace their own shadows.
-- The last pass smooths jagged edges.
+- The last pass smooths jagged edges and sharpens the rest. The picture uses up to three pixels per point, or fewer when a device is slow.
 - Every scene has its own colours, called Natural, in `src/engine/tints.ts`. The other colours apply to all scenes.
 - The picture goes through an AgX film curve.
 - The pictures of the gallery are in `src/previews`.

@@ -75,3 +75,25 @@ test("each scene keeps its own level", () => {
   pace.enter("a")
   assert.equal(pace.level.scale, 0.5)
 })
+
+test("a very slow start is corrected within a few frames", () => {
+  const pace = new Pace()
+  pace.least = 0.27
+  for (let i = 0; i < 8; i++) pace.add(16)
+  for (let i = 0; i < 3; i++) pace.add(400)
+  assert.ok(pace.level.scale <= 0.4)
+})
+
+test("a device that cannot keep a higher resolution is asked less and less often", () => {
+  const pace = new Pace()
+  const raised = []
+  let before = pace.level.scaleCeiling
+  for (let i = 0; i < 120_000; i++) {
+    pace.add(16.7 * Math.max(1, (pace.level.scale / 0.6) ** 2 * 1.2))
+    if (pace.level.scaleCeiling > before) raised.push(i)
+    before = pace.level.scaleCeiling
+  }
+  const gaps = raised.slice(1).map((at, i) => at - raised[i])
+  assert.ok(raised.length > 3 && raised.length < 15, `${raised.length} attempts`)
+  assert.ok(gaps.at(-1) > gaps[0] * 2, gaps.join(" "))
+})

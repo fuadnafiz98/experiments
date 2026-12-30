@@ -1,7 +1,6 @@
 type Level = { scale: number; detail: number; scaleCeiling: number; detailCeiling: number }
 
 const WINDOW = 40
-const LEAST_SCALE = 0.4
 const LEAST_DETAIL = 0.25
 const BUDGET = 0.32
 
@@ -15,6 +14,11 @@ export class Pace {
   private calm = 0
   private ignore = 8
   private stuck = 0
+  private waited = 0
+  private patience = 6
+  private tried = false
+  /** The lowest scale. It depends on how many pixels the screen has. */
+  least = 0.4
   private last = 0
 
   private start: { scale: number; detail: number }
@@ -44,7 +48,9 @@ export class Pace {
     this.levels.set(scene, known)
     this.level = known
     this.simulation = 0
-    this.calm = this.stuck = this.last = 0
+    this.calm = this.stuck = this.last = this.waited = 0
+    this.patience = 6
+    this.tried = false
     this.skip()
   }
 
@@ -59,7 +65,7 @@ export class Pace {
     }
     this.gaps.push(gap)
     const total = this.gaps.reduce((sum, x) => sum + x, 0)
-    const struggling = this.gaps.length >= 8 && total / this.gaps.length > this.refresh * 2.1
+    const struggling = (this.gaps.length >= 8 && total / this.gaps.length > this.refresh * 2.1) || (this.gaps.length >= 3 && total > 450)
     if (this.gaps.length < WINDOW && !struggling) return false
     const sorted = this.gaps.toSorted((a, b) => a - b)
     const mean = total / sorted.length
@@ -80,10 +86,13 @@ export class Pace {
         this.refresh = usual
         this.stuck = this.last = 0
         Object.assign(level, this.open())
-      } else if (heavy || level.scale <= LEAST_SCALE || (this.stuck >= 2 && !limited)) this.simplify()
+      } else if (heavy || level.scale <= this.least || (this.stuck >= 2 && !limited)) this.simplify()
       else {
-        level.scaleCeiling = Math.min(level.scaleCeiling, level.scale)
-        level.scale = Math.max(LEAST_SCALE, level.scale * Math.max(0.62, Math.min(0.92, Math.sqrt((this.refresh * 1.05) / mean))))
+        level.scaleCeiling = Math.min(level.scaleCeiling, Math.max(this.least, level.scale * 0.96))
+        if (this.tried) this.patience = Math.min(96, this.patience * 2)
+        this.tried = false
+        this.waited = 0
+        level.scale = Math.max(this.least, level.scale * Math.max(mean > 100 ? 0.4 : 0.62, Math.min(0.92, Math.sqrt((this.refresh * 1.05) / mean))))
       }
     } else {
       this.last = this.stuck = 0
@@ -91,7 +100,11 @@ export class Pace {
       else if (++this.calm >= 5) {
         this.calm = 0
         if (level.scale < level.scaleCeiling) level.scale = Math.min(level.scaleCeiling, level.scale * 1.1)
-        else if (level.detail < level.detailCeiling && this.simulation < this.refresh * BUDGET * 0.75)
+        else if (++this.waited >= this.patience && level.scaleCeiling < 1) {
+          this.waited = 0
+          this.tried = true
+          level.scaleCeiling = Math.min(1, level.scaleCeiling * 1.12)
+        } else if (level.detail < level.detailCeiling && this.simulation < this.refresh * BUDGET * 0.75)
           level.detail = Math.min(level.detailCeiling, level.detail * 1.15)
       }
     }

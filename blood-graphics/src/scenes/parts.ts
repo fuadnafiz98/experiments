@@ -1,0 +1,246 @@
+/** Models of the machine parts. Each corner has nine values: position, direction, finish and the place on the surface. */
+export type Model = number[]
+
+/** Finishes: dark steel, polished steel, knurling, orange, black and thread. */
+export const [DARK, BRIGHT, KNURL, ORANGE, BLACK, THREAD] = [0, 1, 2, 3, 4, 5]
+
+type Corner = [x: number, y: number, round?: number]
+type Sample = { x: number; y: number; nx: number; ny: number; along: number }
+
+const unit = (x: number, y: number) => {
+  const size = Math.hypot(x, y) || 1
+  return [x / size, y / size]
+}
+
+/** Follows the corners clockwise and rounds them. The outside is on the left. */
+function trace(corners: Corner[], closed: boolean, steps = 4) {
+  const out: Sample[] = []
+  const count = corners.length
+  let along = 0
+  const add = (x: number, y: number, n: number[]) => {
+    const last = out[out.length - 1]
+    if (last) along += Math.hypot(x - last.x, y - last.y)
+    const [nx, ny] = unit(n[0], n[1])
+    out.push({ x, y, nx, ny, along })
+  }
+  for (let i = 0; i < count; i++) {
+    const [x, y, round = 0] = corners[i]
+    const before = corners[(i + count - 1) % count]
+    const after = corners[(i + 1) % count]
+    const a = unit(x - before[0], y - before[1])
+    const b = unit(after[0] - x, after[1] - y)
+    const [first, second] = [[-a[1], a[0]], [-b[1], b[0]]]
+    if (!closed && i === 0) add(x, y, second)
+    else if (!closed && i === count - 1) add(x, y, first)
+    else if (!round) {
+      add(x, y, first)
+      add(x, y, second)
+    } else
+      for (let k = 0; k <= steps; k++) {
+        const t = k / steps
+        const [p, q] = [(1 - t) ** 2 * round, t ** 2 * round]
+        add(x - a[0] * p + b[0] * q, y - a[1] * p + b[1] * q, [first[0] * (1 - t) + second[0] * t, first[1] * (1 - t) + second[1] * t])
+      }
+  }
+  if (closed) {
+    const { x, y, nx, ny } = out[0]
+    add(x, y, [nx, ny])
+  }
+  return out
+}
+
+type Point = [x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number]
+
+const corner = (model: Model, p: Point, finish: number) => model.push(p[0], p[1], p[2], p[3], p[4], p[5], finish, p[6], p[7])
+
+function quad(model: Model, a: Point, b: Point, c: Point, d: Point, finish: number) {
+  for (const p of [a, b, c, a, c, d]) corner(model, p, finish)
+}
+
+/** Turns an outline of radius and height around the upright axis. */
+export function turned(outline: Corner[], finish: number, sides = 72): Model {
+  const model: Model = []
+  const line = trace(outline, false)
+  const at = (s: Sample, i: number): Point => {
+    const angle = (i / sides) * Math.PI * 2
+    const [c, w] = [Math.cos(angle), Math.sin(angle)]
+    return [c * s.x, s.y, w * s.x, c * s.nx, s.ny, w * s.nx, angle * Math.max(...outline.map((p) => p[0])), Math.abs(s.ny) > 0.7 ? s.x : s.y]
+  }
+  for (let n = 1; n < line.length; n++) {
+    const [a, b] = [line[n - 1], line[n]]
+    if (a.along === b.along) continue
+    for (let i = 0; i < sides; i++) quad(model, at(a, i), at(a, i + 1), at(b, i + 1), at(b, i), finish)
+  }
+  return model
+}
+
+/** Gives an outline a depth of `half` to both sides along z, with rounded edges. `middle` must see the whole outline. */
+export function cut(outline: Corner[], half: number, edge: number, finish: number, middle: [number, number] = [0, 0]): Model {
+  const model: Model = []
+  const line = trace(outline, true)
+  const rows = [0, 1, 2, 3].map((k) => (k / 3) * Math.PI * 0.5)
+  const at = (s: Sample, turn: number, way: number): Point => {
+    const inwards = -edge * (1 - Math.cos(turn))
+    const z = way * (half - edge + edge * Math.sin(turn))
+    return [s.x + s.nx * inwards, s.y + s.ny * inwards, z, s.nx * Math.cos(turn), s.ny * Math.cos(turn), way * Math.sin(turn), z, s.along]
+  }
+  for (let n = 1; n < line.length; n++) {
+    const [a, b] = [line[n - 1], line[n]]
+    quad(model, at(a, 0, -1), at(b, 0, -1), at(b, 0, 1), at(a, 0, 1), finish)
+    for (const way of [-1, 1]) {
+      for (let k = 1; k < rows.length; k++) quad(model, at(a, rows[k - 1], way), at(b, rows[k - 1], way), at(b, rows[k], way), at(a, rows[k], way), finish)
+      const flat = (s: Sample): Point => {
+        const p = at(s, Math.PI / 2, way)
+        return [p[0], p[1], p[2], 0, 0, way, p[0], p[1]]
+      }
+      for (const p of [flat(a), flat(b), [middle[0], middle[1], way * half, 0, 0, way, middle[0], middle[1]] as Point]) corner(model, p, finish)
+    }
+  }
+  return model
+}
+
+export const block = (x: number, y: number, z: number, edge: number, finish: number) =>
+  cut([[-x, y, edge], [x, y, edge], [x, -y, edge], [-x, -y, edge]], z, edge, finish)
+
+/** Moves a model. `lay` tips its top towards +z (1) or -z (-1), and `flip` mirrors it upside down. */
+export function put(model: Model, x: number, y: number, z: number, lay = 0, flip = false): Model {
+  const out: Model = []
+  for (let i = 0; i < model.length; i += 9) {
+    for (const k of [0, 3]) {
+      let [a, b, c] = model.slice(i + k, i + k + 3)
+      if (flip) b = -b
+      if (lay) [b, c] = [-c * lay, b * lay]
+      out.push(...(k ? [a, b, c] : [a + x, b + y, c + z]))
+    }
+    out.push(model[i + 6], model[i + 7], model[i + 8])
+  }
+  return out
+}
+
+/** A socket screw that stands on the origin. */
+export function screw(size: number): Model {
+  const top = size * 0.8
+  return [
+    ...turned([[size * 1.35, 0], [size * 1.35, 0.06], [size * 1.02, 0.06]], BLACK, 28),
+    ...turned([[0, top], [size, top, size * 0.16], [size, 0]], BRIGHT, 28),
+    ...turned([[0, top + 0.012], [size * 0.55, top + 0.012]], BLACK, 6),
+  ]
+}
+
+/** Screws in a circle. */
+export const circle = (count: number, radius: number, y: number, size: number, start = 0) =>
+  Array.from({ length: count }, (_, i) => {
+    const angle = ((i + start) / count) * Math.PI * 2
+    return put(screw(size), Math.cos(angle) * radius, y, Math.sin(angle) * radius)
+  }).flat()
+
+const rod = (radius: number, low: number, high: number, finish: number) => turned([[radius, high], [radius, low]], finish, 48)
+
+/** Half a circle as corners, clockwise from `from` in turns. */
+const half = (radius: number, from: number): Corner[] => {
+  const count = 14
+  const size = 2 * radius * Math.tan(Math.PI / count / 2)
+  return Array.from({ length: count }, (_, i) => {
+    const angle = (from - (i + 0.5) / count / 2) * Math.PI * 2
+    const far = radius / Math.cos(Math.PI / count / 2)
+    return [Math.cos(angle) * far, Math.sin(angle) * far, size / 2 - 1e-4] as Corner
+  })
+}
+
+const chuck = (): Model => [
+  ...turned([[5.45, 3.1], [5.5, 3.5, 0.05], [6.15, 3.5, 0.2], [6.35, 2.2, 0.2], [7.1, 1.5, 0.25], [7.1, 1.1]], BRIGHT),
+  ...turned([[7.1, 1.1, 0], [7.35, 1.0, 0.08], [7.35, -1.0, 0.08], [7.1, -1.1]], KNURL),
+  ...turned([[7.1, -1.1], [6.7, -1.2, 0.05], [6.7, -1.5, 0.05], [8.6, -1.5, 0.22], [8.6, -2.9, 0.22], [7, -2.9]], DARK),
+  ...circle(8, 7.75, -1.5, 0.42),
+]
+
+/** The lower grip on its base plate. The floor is at -25.7. */
+export const lowerGrip = (): Model => [
+  ...put(chuck(), 0, -21.5, 0),
+  ...put(block(12, 0.65, 12, 0.3, DARK), 0, -25.05, 0),
+  ...[-10.2, 10.2].flatMap((x) => [-10.2, 10.2].flatMap((z) => put(screw(0.7), x, -24.4, z))),
+]
+
+/** The upper grip with its load cell, around the end of the specimen at 21. */
+export const upperGrip = (): Model => [
+  ...put(chuck(), 0, 21.5, 0, 0, true),
+  ...turned([[3, 26.6], [3.4, 26.4, 0.1], [3.4, 24.4]], BRIGHT),
+  ...turned([[3.2, 30.4], [5.9, 30.4, 0.35], [5.9, 29.3]], DARK),
+  ...turned([[5.9, 29.3], [6.02, 29.2, 0.05], [6.02, 27.9, 0.05], [5.9, 27.8]], ORANGE),
+  ...turned([[5.9, 27.8], [5.9, 26.6, 0.35], [3, 26.6]], DARK),
+  ...circle(6, 4.6, 30.4, 0.36),
+  ...rod(2.5, 30.4, 62, THREAD),
+]
+
+/** A striking edge with the radius that the specimen meets. */
+const nose = (radius: number, wide: number, high: number): Model =>
+  cut([[-wide, high, 0.3], [wide, high, 0.3], [wide, high - 1.4, 0.4], [radius, radius * 0.3, 0.6], ...half(radius, 0), [-radius, radius * 0.3, 0.6], [-wide, high - 1.4, 0.4]], 6.5, 0.28, BRIGHT, [0, radius * 0.2])
+
+/** The falling hammer. The origin is the centre of its striking edge. */
+export const hammer = (): Model => [
+  ...nose(2.2, 3.3, 4.6),
+  ...put(block(6, 0.45, 6.8, 0.2, BLACK), 0, 4.95, 0),
+  ...put(block(6.6, 3.5, 7.1, 0.5, DARK), 0, 8.9, 0),
+  ...put(block(6.75, 0.32, 7.25, 0.12, ORANGE), 0, 7, 0),
+  ...[-1, 1].flatMap((side) => [-4.9, 4.9].flatMap((x) => [8.2, 11.2].flatMap((y) => put(screw(0.62), x, y, side * 7.1, side)))),
+  ...[-1, 1].flatMap((side) => put(turned([[0, 0.1], [2.1, 0.1, 0.1], [2.1, 0]], BRIGHT, 48), 0, 9.7, side * 7.1, side)),
+  ...put(turned([[1.3, 3], [1.9, 2.2, 0.3], [1.9, 0]], BRIGHT, 48), 0, 12.4, 0),
+  ...rod(1.15, 12.4, 60, BRIGHT),
+]
+
+/** The upper tool of the bend test. */
+export const ram = (): Model => [
+  ...nose(3, 3.6, 5.6),
+  ...put(turned([[2.6, 5.2], [5.4, 5.2, 0.4], [5.4, 2], [5.52, 1.9, 0.05], [5.52, 0.9, 0.05], [5.4, 0.8], [5.4, 0, 0.4], [2, 0]], DARK), 0, 5.6, 0),
+  ...circle(6, 4.2, 10.8, 0.4),
+  ...rod(2.6, 10.8, 60, BRIGHT),
+]
+
+/** A support with a rounded top. The origin is the centre of the rounding, and the bed lies at `-high`. */
+export const anvil = (radius: number, high: number): Model => {
+  const foot = radius + 2.3
+  return [
+    ...cut([...half(radius, 0.5), [radius, -high + 1.5, 0.9], [foot, -high + 1.5, 0.2], [foot, -high, 0.1], [-foot, -high, 0.1], [-foot, -high + 1.5, 0.2], [-radius, -high + 1.5, 0.9]], 6.5, 0.26, BRIGHT, [0, -high + 0.9]),
+    ...[-1, 1].flatMap((side) => [-4.4, 0, 4.4].flatMap((z) => put(screw(0.46), side * (radius + 1.35), -high + 1.5, z))),
+  ]
+}
+
+/** The bed that carries the supports. Its top is at `level`. */
+export const bed = (level: number, long: number): Model => [
+  ...put(block(long, 0.6, 8.6, 0.25, DARK), 0, level - 0.6, 0),
+  ...[-1, 1].flatMap((side) => put(block(long - 1.2, 0.03, 0.34, 0.02, BLACK), 0, level + 0.005, side * 7.4)),
+  ...put(block(long + 0.04, 0.12, 8.64, 0.04, ORANGE), 0, level - 0.82, 0),
+]
+
+const rings: Corner[] = [10.4, 8.6, 6.8].flatMap((r) => [[r - 0.14, 0], [r - 0.07, -0.1], [r + 0.07, -0.1], [r + 0.14, 0]] as Corner[]).toSorted((a, b) => a[0] - b[0])
+
+/** The lower plate of the crush and dent tests, with its face at the origin. */
+export const lowerPlate = (radius: number): Model => [
+  ...turned([[0, 0], ...rings, [radius, 0, 0.18], [radius, -1.2, 0.12], [radius - 0.3, -1.3]], BRIGHT, 96),
+  ...turned([[radius - 0.3, -1.3], [radius + 1.6, -1.3, 0.2], [radius + 1.6, -2.1]], DARK, 96),
+  ...circle(10, radius + 0.8, -1.3, 0.36),
+]
+
+export const upperPlate = (): Model => [
+  ...turned([[4, 2], [10.7, 2], [11, 1.9, 0.12], [11, 0, 0.18], [0, 0]], BRIGHT, 96),
+  ...turned([[3, 5.2], [5.6, 5.2, 0.4], [6.6, 2.7, 0.3], [8.4, 2.7, 0.3], [8.4, 2]], DARK),
+  ...turned([[5.62, 5], [5.74, 4.9, 0.04], [5.86, 4.5, 0.04], [5.7, 4.5]], ORANGE),
+  ...circle(8, 7.5, 2.7, 0.38),
+  ...rod(2.9, 5.2, 60, BRIGHT),
+]
+
+/** The ball of the dent test in its holder. The origin is the centre of the ball. */
+export const ball = (radius: number): Model => {
+  const sphere: Corner[] = Array.from({ length: 33 }, (_, i) => {
+    const angle = (i / 32) * Math.PI
+    return [Math.sin(angle) * radius, Math.cos(angle) * radius, i % 32 ? (Math.PI / 32) * radius * 0.49 : 0]
+  })
+  return [
+    ...turned(sphere, BRIGHT, 96),
+    ...turned([[3, 8.4], [5.1, 8.4, 0.3], [5.1, 7.6]], DARK),
+    ...turned([[5.1, 7.6], [5.3, 7.5, 0.05], [5.3, 5.9, 0.05], [5.1, 5.8]], KNURL),
+    ...turned([[5.1, 5.8], [5.1, 4.6, 0.2], [4.6, 2.4, 0.15], [4.2, 2.4]], DARK),
+    ...circle(6, 4, 8.4, 0.34),
+    ...rod(2.5, 8.4, 60, BRIGHT),
+  ]
+}

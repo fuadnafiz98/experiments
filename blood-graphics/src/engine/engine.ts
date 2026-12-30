@@ -28,7 +28,7 @@ const CLASSES: Record<string, SceneClass> = {
   chimes: Chimes, lab: Lab, slip: Slip, ink: Ink, galaxy: Galaxy,
 }
 
-const MOST_PIXELS = 2560 * 1600
+const MOST_PIXELS = 3200 * 1800
 
 export class Engine {
   private device: Device
@@ -91,7 +91,7 @@ export class Engine {
   handle(command: Command) {
     switch (command.type) {
       case "resize":
-        if (command.touch !== this.size.touch) this.pace.begin(command.touch ? { scale: 0.75, detail: 0.6 } : { scale: 1, detail: 1 })
+        if (command.touch !== this.size.touch) this.pace.begin(command.touch ? { scale: 0.8, detail: 0.6 } : { scale: 1, detail: 1 })
         this.size = command
         this.stale = true
         break
@@ -174,6 +174,7 @@ export class Engine {
   private fit() {
     const { width, height, ratio } = this.size
     const limit = Math.sqrt(Math.min(1, MOST_PIXELS / (width * height * ratio * ratio)))
+    this.pace.least = Math.min(0.5, (ratio < 2 ? 0.4 : 0.8) / (ratio * limit))
     const scale = ratio * limit * this.pace.level.scale
     const w = Math.max(2, Math.round(width * scale))
     const h = Math.max(2, Math.round(height * scale))
@@ -187,7 +188,7 @@ export class Engine {
     this.depth = this.device.texture(w, h, gl.DEPTH_COMPONENT24, gl.NEAREST)
     this.output = this.device.target(w, h, true, this.depth)
     this.post.resize(w, h)
-    this.light.resize(w, h)
+    this.light.resize(w, h, w / width)
   }
 
   private frame(dt: number): Frame {
@@ -197,11 +198,11 @@ export class Engine {
       ratio: this.output.width / this.size.width, detail: this.pace.level.detail,
       camera, pointer: this.pointer, tint: this.tint, noise: this.noise, output: this.output, light: this.light,
       settings: this.values[this.current],
-      backdrop: (glow) => {
+      backdrop: (glow, clean = false) => {
         device.gl.disable(device.gl.DEPTH_TEST)
         this.backdrop.use({
           uRight: camera.right, uUp: camera.up, uBack: camera.back,
-          uLens: [camera.tangent * camera.aspect, camera.tangent], uTint: this.tint, uTime: this.time, uGlow: glow, uRoom: this.light.room, uShift: camera.shift,
+          uLens: [camera.tangent * camera.aspect, camera.tangent], uTint: this.tint, uTime: this.time, uGlow: glow, uRoom: this.light.room, uClean: clean, uShift: camera.shift,
         }).texture("uNoise", 0, this.noise)
         device.fill()
       },

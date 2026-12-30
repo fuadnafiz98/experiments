@@ -7,26 +7,54 @@ import { LIGHT, type Look } from "../engine/light"
 import { HEATED } from "../engine/metal"
 import { METALS } from "./alloys"
 import { AXES, BEND, CRUSH, DENT, FATIGUE, FLOOR, IMPACT, PULL, Rig, TWIST } from "./rig"
+import { anvil, ball, bed, hammer, lowerGrip, lowerPlate, ram, upperGrip, upperPlate, type Model } from "./parts"
 import { pitch } from "./elements"
 import type { Frame, Scene } from "./scene"
 
-const SIDES = 48
 const VIEWS = [[84, 0.45], [62, 1.1], [74, 1.3], [84, 0.45], [62, 1.3], [66, 1.3], [84, 0.45]]
 
+/** Cuts every triangle of the surface into nine and moves the new corners onto the round shape. */
 const SKIN_VERTEX = `${HEAD}
-layout(location = 0) in vec4 aPlace;
-layout(location = 1) in vec4 aNormal;
-layout(location = 2) in vec4 aFirst;
+layout(location = 0) in vec4 aPlace0;
+layout(location = 1) in vec4 aNormal0;
+layout(location = 2) in vec4 aFirst0;
+layout(location = 3) in vec4 aSide0;
+layout(location = 4) in vec4 aPlace1;
+layout(location = 5) in vec4 aNormal1;
+layout(location = 6) in vec4 aFirst1;
+layout(location = 7) in vec4 aSide1;
+layout(location = 8) in vec4 aPlace2;
+layout(location = 9) in vec4 aNormal2;
+layout(location = 10) in vec4 aFirst2;
+layout(location = 11) in vec4 aSide2;
 uniform mat4 uMatrix;
-out vec3 vWorld, vNormal, vFirst;
+uniform float uRound, uCuts;
+out vec3 vWorld, vNormal, vFirst, vSide;
 out vec2 vState;
 flat out float vFace;
 void main() {
-  vWorld = aPlace.xyz;
-  vNormal = aNormal.xyz;
-  vFirst = aFirst.xyz;
-  vState = vec2(aPlace.w, aNormal.w);
-  vFace = aFirst.w;
+  int row = int(sqrt(float(gl_VertexID / 3)) + 0.0001);
+  int spot = gl_VertexID / 3 - row * row;
+  int corner = gl_VertexID % 3;
+  ivec2 at = ivec2(row, spot / 2);
+  if ((spot & 1) == 0) at += corner == 0 ? ivec2(0) : corner == 1 ? ivec2(1, 0) : ivec2(1, 1);
+  else at += corner == 0 ? ivec2(0) : corner == 1 ? ivec2(1, 1) : ivec2(0, 1);
+  vec3 w = vec3(uCuts - float(at.x), float(at.x - at.y), float(at.y)) / uCuts;
+  vec4 place = aPlace0 * w.x + aPlace1 * w.y + aPlace2 * w.z;
+  vec4 normal = aNormal0 * w.x + aNormal1 * w.y + aNormal2 * w.z;
+  vFirst = aFirst0.xyz * w.x + aFirst1.xyz * w.y + aFirst2.xyz * w.z;
+  vSide = aSide0.xyz * w.x + aSide1.xyz * w.y + aSide2.xyz * w.z;
+  if (uRound > 0.5) {
+    float wide = dot(w, vec3(length(aFirst0.xz), length(aFirst1.xz), length(aFirst2.xz)));
+    float now = length(vFirst.xz);
+    float more = min(wide - now, 0.4);
+    place.xyz += vSide * more / max(length(vSide), 0.3);
+    vFirst.xz *= 1.0 + more / max(now, 0.1);
+  }
+  vWorld = place.xyz;
+  vNormal = normal.xyz;
+  vState = vec2(place.w, normal.w);
+  vFace = aFirst0.w;
   gl_Position = uMatrix * vec4(vWorld, 1.0);
 }`
 
@@ -34,7 +62,7 @@ void main() {
 const CHIP_VERTEX = `${HEAD}
 layout(location = 0) in vec4 aPlace;
 uniform mat4 uMatrix;
-out vec3 vWorld, vNormal, vFirst;
+out vec3 vWorld, vNormal, vFirst, vSide;
 out vec2 vState;
 flat out float vFace;
 const vec3 TIPS[4] = vec3[4](vec3(1.0, 1.0, 1.0), vec3(1.0, -1.0, -1.0), vec3(-1.0, 1.0, -1.0), vec3(-1.0, -1.0, 1.0));
@@ -46,6 +74,7 @@ void main() {
   mat3 turn = mat3(cos(a), sin(a), 0.0, -sin(a), cos(a), 0.0, 0.0, 0.0, 1.0) * mat3(1.0, 0.0, 0.0, 0.0, cos(b), sin(b), 0.0, -sin(b), cos(b));
   vNormal = turn * -TIPS[side];
   vFirst = p + n;
+  vSide = vec3(0.0);
   vWorld = aPlace.xyz + turn * p * aPlace.w;
   vState = vec2(0.0);
   vFace = 9.0;
@@ -75,17 +104,33 @@ vec3 iron(float t) {
 }`
 
 const SKIN_FRAGMENT = `${HEAD}${PALETTE}${LIGHT}${HEATED}${RANDOM}${IRON}
-in vec3 vWorld, vNormal, vFirst;
+in vec3 vWorld, vNormal, vFirst, vSide;
 in vec2 vState;
 flat in float vFace;
 out vec4 color;
-uniform vec3 uEye;
+uniform vec3 uEye, uHalf;
 uniform float uLimit, uShow, uCelsius, uGlass, uRound;
 float grain(vec3 p) {
   vec3 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
     mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+/** Bends the direction close to an edge, so that the edge catches the light like a real broken edge. */
+vec3 bevel(vec3 n) {
+  if (vFace > 5.5) return n;
+  const float WIDE = 0.2;
+  if (uRound > 0.5) {
+    if (vFace < 0.5 || vFace > 2.5) return n;
+    float more = smoothstep(uHalf.x - WIDE, uHalf.x, length(vFirst.xz));
+    return normalize(n + normalize(vSide) * more);
+  }
+  vec3 first = vFace < 0.5 ? vec3(1, 0, 0) : vFace < 1.5 ? vec3(0, 1, 0) : vFace < 2.5 ? vec3(0, -1, 0) : vFace < 3.5 ? vec3(-1, 0, 0) : vFace < 4.5 ? vec3(0, 0, 1) : vec3(0, 0, -1);
+  vec3 a = abs(first.x) > 0.5 ? vec3(0, 0, 1) : vec3(1, 0, 0);
+  vec3 b = cross(first, a);
+  vec3 more = smoothstep(uHalf - WIDE, uHalf, abs(vFirst)) * sign(vFirst);
+  vec3 side = normalize(vSide);
+  return normalize(n + side * dot(more, a) + cross(n, side) * dot(more, b));
 }
 vec3 bumps(vec3 p) { return vec3(grain(p), grain(p + 17.3), grain(p + 41.7)) * 2.0 - 1.0; }
 void main() {
@@ -96,8 +141,10 @@ void main() {
   float stress = clamp(vState.x / (18.0 * uLimit), 0.0, 1.6);
   float fine = 1.0 - smoothstep(0.02, 0.09, length(fwidth(vFirst)));
   bool chrome = uShow > 0.5 && uShow < 1.5;
-  vec3 metal = chrome ? vec3(0.9, 0.91, 0.93) : vec3(0.5, 0.515, 0.54);
-  float rough = 0.26;
+  vec3 metal = chrome ? vec3(0.93, 0.94, 0.95) : vec3(0.84, 0.85, 0.87);
+  float rough = 0.2;
+  vec3 streak = vec3(0.0);
+  if (!torn) n = bevel(n);
   if (uShow > 3.5) {
     float hot = 0.12 + (uCelsius - 20.0) / 900.0 + 0.85 * (1.0 - exp(-vState.y * 4.5)) + (torn ? 0.08 : 0.0);
     color = vec4(iron(hot) * (0.72 + 0.28 * max(dot(n, v), 0.0)), 1.0);
@@ -105,19 +152,22 @@ void main() {
   }
   if (torn) {
     if (dot(n, v) < 0.0) n = -n;
-    n = normalize(n + (bumps(vFirst * 2.3) * 0.55 + bumps(vFirst * 7.0) * 0.5 * fine) * (1.0 - uGlass * 0.85));
-    rough = 0.55;
-    metal *= 0.55 + 0.45 * grain(vFirst * 5.0);
+    n = normalize(n + (bumps(vFirst * 2.3) * 0.5 + bumps(vFirst * 7.0) * 0.4 * fine + bumps(vFirst * 19.0) * 0.35 * fine) * (1.0 - uGlass * 0.85));
+    rough = 0.42;
+    metal *= 0.45 + 0.4 * grain(vFirst * 5.0);
   } else if (chrome) {
     n = normalize(n + (bumps(vFirst * 1.9) * wear * 0.1 + bumps(vFirst * 0.3) * 0.035));
     rough = mix(0.04, 0.2, wear);
   } else {
     bool end = vFace > 0.5 && vFace < 2.5;
-    float line = uRound > 0.5 ? (end ? length(vFirst.xz) : vFirst.y) : (end ? vFirst.z : vFirst.y + vFirst.z * 0.37);
-    float cut = grain(vec3(line * 9.0, 3.0, 7.0)) + grain(vec3(line * 23.0, 1.0, 5.0)) * fine - 0.75;
-    vec3 across = uRound > 0.5 ? (end ? vec3(normalize(vFirst.xz + 0.001), 0.0).xzy : vec3(0.0, 1.0, 0.0)) : (end ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0));
-    n = normalize(n + (across * cut * 0.1 + bumps(vFirst * 1.9) * wear * 0.16 + bumps(vFirst * 4.5) * wear * 0.12) * (1.0 - uGlass));
-    rough = mix(0.24, 0.46, wear) + cut * 0.05;
+    vec3 side = normalize(vSide);
+    float line = uRound > 0.5 ? (end ? length(vFirst.xz) : vFirst.y) : vFace > 3.5 || vFace > 0.5 && vFace < 2.5 ? dot(vFirst.yz, vec2(1.0)) : vFirst.y;
+    vec3 across = uRound > 0.5 ? (end ? side : normalize(cross(n, cross(vec3(0.0, 1.0, 0.0), n)))) : normalize(cross(n, side));
+    float thin = fwidth(line);
+    float cut = (grain(vec3(line * 34.0, 3.0, 7.0)) - 0.5) * smoothstep(0.03, 0.008, thin) + (grain(vec3(line * 11.0, 9.0, 2.0)) - 0.5) * 0.35 * smoothstep(0.09, 0.03, thin);
+    n = normalize(n + (across * cut * 0.055 + bumps(vFirst * 1.9) * wear * 0.09 + bumps(vFirst * 5.0) * wear * 0.09) * (1.0 - uGlass));
+    streak = across * 0.13;
+    rough = mix(0.17, 0.34, wear);
   }
   vec3 c;
   float solid = 1.0;
@@ -130,10 +180,7 @@ void main() {
       c += vec3(0.1, 0.17, 0.16) * (0.3 + 0.7 * sunlight(vWorld, n)) * (0.5 + grain(vFirst * 4.0));
       solid = 0.6;
     }
-  } else if (chrome && !torn) {
-    float nl = max(dot(n, uSun), 0.0);
-    c = metal * studio(reflect(-v, n), rough) * mix(0.55, 1.0, sunlight(vWorld, n)) * (uRoom > 1.5 ? 0.75 : 1.3) + KEY * 0.04 * nl;
-  } else c = surface(metal, rough, vWorld, n, v);
+  } else c = steel(metal, rough, vWorld, n, v, streak);
   if (uShow > 1.5) {
     float level = uShow < 2.5 ? stress : clamp(vState.y * 2.2, 0.0, 1.0);
     vec3 paint = uShow < 2.5 ? tint(0.62 + level * 0.75) : tint(0.05 + level * 0.8);
@@ -144,58 +191,69 @@ void main() {
 }`
 
 const TOOL_VERTEX = `${HEAD}
+layout(location = 0) in vec3 aPlace;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec3 aLook;
 uniform mat4 uMatrix;
-uniform vec3 uPlace, uSize;
-uniform float uTurn, uBall;
-out vec3 vNormal, vWorld, vLocal;
+uniform vec3 uPlace;
+uniform float uTurn;
+out vec3 vNormal, vWorld;
+out vec2 vSpot;
+flat out float vFinish;
 void main() {
-  int step = gl_VertexID % 2;
-  float angle = float(gl_VertexID / 2) / ${SIDES}.0 * 6.2831853;
-  int ring = gl_InstanceID + step;
-  vec2 p;
-  vec2 n;
-  if (uBall > 0.5) {
-    float t = float(ring) / 16.0 * 3.14159265;
-    p = vec2(sin(t), cos(t));
-    n = p;
-  } else {
-    p = ring == 0 ? vec2(0.0, 1.0) : ring == 1 ? vec2(0.94, 1.0) : ring == 2 ? vec2(1.0, 0.92) : ring == 3 ? vec2(1.0, -0.92) : ring == 4 ? vec2(0.94, -1.0) : vec2(0.0, -1.0);
-    n = gl_InstanceID == 0 ? vec2(0.0, 1.0) : gl_InstanceID == 4 ? vec2(0.0, -1.0) : gl_InstanceID == 1 ? vec2(0.7, 0.7) : gl_InstanceID == 3 ? vec2(0.7, -0.7) : vec2(1.0, 0.0);
-  }
-  vec3 at = vec3(cos(angle) * p.x * uSize.x, p.y * uSize.y, sin(angle) * p.x * uSize.x);
-  vec3 normal = vec3(cos(angle) * n.x, n.y, sin(angle) * n.x);
-  vLocal = vec3(angle, uSize.z > 0.5 ? 0.0 : p.x, p.y);
-  if (uSize.z < 0.0) {
-    vec2 q = vec2(cos(angle), sin(angle));
-    q /= max(abs(q.x), abs(q.y));
-    at = vec3(q.x * p.x * uSize.x, p.y * uSize.y, -q.y * p.x * uSize.z);
-  }
-  if (uSize.z > 0.5) { at = at.xzy; normal = normal.xzy; }
   float c = cos(uTurn), s = sin(uTurn);
-  at.xz = mat2(c, -s, s, c) * at.xz;
-  normal.xz = mat2(c, -s, s, c) * normal.xz;
-  vNormal = normal;
-  vWorld = at + uPlace;
+  mat2 turn = mat2(c, -s, s, c);
+  vec3 p = aPlace;
+  vNormal = aNormal;
+  p.xz = turn * p.xz;
+  vNormal.xz = turn * vNormal.xz;
+  vWorld = p + uPlace;
+  vSpot = aLook.yz;
+  vFinish = aLook.x;
   gl_Position = uMatrix * vec4(vWorld, 1.0);
 }`
 
 const TOOL_FRAGMENT = `${HEAD}${PALETTE}${LIGHT}${IRON}
-in vec3 vNormal, vWorld, vLocal;
+in vec3 vNormal, vWorld;
+in vec2 vSpot;
+flat in float vFinish;
 out vec4 color;
 uniform vec3 uEye;
-uniform vec3 uSize;
-uniform float uBall, uShow, uCelsius;
+uniform float uShow, uCelsius, uTurn;
 void main() {
+  vec3 v = normalize(uEye - vWorld);
   vec3 n = normalize(vNormal);
-  if (uSize.z < 0.0) {
-    n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
-    if (dot(n, uEye - vWorld) < 0.0) n = -n;
-  }
-  float grip = uSize.z != 0.0 || uBall > 0.5 || uSize.x < 5.0 || uSize.x > 8.0 ? 0.0 : smoothstep(0.55, 0.9, sin(vLocal.x * 24.0)) * step(0.97, vLocal.y) * step(abs(vLocal.z), 0.7);
-  vec3 c = surface(mix(uSize.z < 0.0 ? vec3(0.16, 0.18, 0.22) : vec3(0.42, 0.43, 0.46), vec3(0.08), grip), uSize.z < 0.0 ? 0.38 : 0.2, vWorld, n, normalize(uEye - vWorld));
   if (uShow > 3.5) {
-    float facing = abs(dot(n, normalize(uEye - vWorld)));
-    c = uShow > 4.5 ? vec3(0.05, 0.12, 0.2) * (0.16 + pow(1.0 - facing, 2.0)) : iron(0.1 + 0.06 * facing + (uCelsius - 20.0) / 2400.0);
+    float facing = abs(dot(n, v));
+    color = vec4(uShow > 4.5 ? vec3(0.05, 0.12, 0.2) * (0.12 + pow(1.0 - facing, 2.0)) : iron(0.1 + 0.06 * facing + (uCelsius - 20.0) / 2400.0), 1.0);
+    return;
+  }
+  vec3 base = vec3(0.68, 0.7, 0.73);
+  float rough = 0.13;
+  vec3 streak = vec3(0.0);
+  vec3 c;
+  if (vFinish < 0.5) { base = vec3(0.115, 0.122, 0.135); rough = 0.3; }
+  else if (vFinish > 3.5 && vFinish < 4.5) { base = vec3(0.025); rough = 0.4; }
+  else if (vFinish > 1.5 && vFinish < 2.5) {
+    vec2 q = vec2(vSpot.x + vSpot.y, vSpot.x - vSpot.y) * 2.1;
+    float clear = smoothstep(0.7, 0.25, max(fwidth(q.x), fwidth(q.y)));
+    vec2 slope = (fract(q) - 0.5) * 2.0;
+    slope = sign(slope) * smoothstep(0.1, 0.45, abs(slope)) * clear * 0.5;
+    vec3 around = normalize(vec3(-n.z, 0.0, n.x) + 0.0001);
+    n = normalize(n + around * (slope.x + slope.y) + vec3(0.0, 1.0, 0.0) * (slope.x - slope.y));
+    base = vec3(0.4, 0.41, 0.43);
+    rough = 0.26;
+  } else if (vFinish > 4.5) {
+    float q = vSpot.y * 1.5 + atan(n.z, n.x) / 6.2831853;
+    float clear = smoothstep(0.5, 0.2, fwidth(vSpot.y * 1.5));
+    float slope = (abs(fract(q) - 0.5) * 4.0 - 1.0);
+    n = normalize(n + vec3(0.0, (fract(q) < 0.5 ? 0.75 : -0.75) * smoothstep(1.0, 0.6, abs(slope)) * clear, 0.0));
+    rough = 0.2;
+  } else if (vFinish > 0.5 && vFinish < 1.5) streak = normalize(cross(n, vec3(0.31, 0.9, 0.3))) * 0.035;
+  c = steel(base, rough, vWorld, n, v, streak);
+  if (vFinish > 2.5 && vFinish < 3.5) {
+    vec3 paint = vec3(0.95, 0.2, 0.025);
+    c = steel(paint * 0.55, 0.28, vWorld, n, v, vec3(0.0)) + paint * (0.035 + 0.3 * max(dot(n, uSun), 0.0) * sunlight(vWorld, n));
   }
   color = vec4(c, 1.0);
 }`
@@ -205,7 +263,7 @@ void main() {}`
 
 export class Lab implements Scene {
   orbit: Orbit = { yaw: 0.5, pitch: 0.16, distance: 90, nearest: 24, farthest: 170, low: -0.6, high: 1.3, drift: 0.02, fov: 0.55, spread: 0.45 }
-  bloom = 0.3
+  bloom = 0.1
   settle = 90
   programs: Program[]
   private skin: Program
@@ -216,6 +274,7 @@ export class Lab implements Scene {
   private rig?: Rig
   private surface: ReturnType<Device["stream"]>
   private crumbs: ReturnType<Device["stream"]>
+  private models = new Map<string, { stream: ReturnType<Device["stream"]>; count: number }>()
   private shake = 0
   private hush = 0
   private curve: number[] = []
@@ -236,7 +295,7 @@ export class Lab implements Scene {
     this.xray = device.program(SKIN_VERTEX, XRAY_FRAGMENT)
     this.shadows = [SKIN_VERTEX, CHIP_VERTEX, TOOL_VERTEX].map((vertex) => device.program(vertex, TOOL_SHADOW))
     this.programs = [this.skin, this.chip, this.tool, this.xray, ...this.shadows]
-    this.surface = device.stream([4, 4, 4])
+    this.surface = device.stream(Array(12).fill(4), 1)
     this.crumbs = device.stream([4], 1)
   }
 
@@ -384,24 +443,26 @@ export class Lab implements Scene {
     const { camera, settings, light, tint } = frame
     const rig = this.rig!
     const tall = rig.test === PULL || rig.test === TWIST || rig.test === FATIGUE
-    const level = FLOOR[rig.test]
+    const level = FLOOR[rig.test] - (rig.test === BEND || rig.test === IMPACT ? 1.2 : 0)
+    let cuts = light.fine ? 2 : 1
     const state = {
       uTint: tint, uLimit: rig.limit, uShow: settings.view, uCelsius: settings.temperature, uGlass: METALS[rig.metal].snap === 0, uRound: rig.test !== BEND && rig.test !== IMPACT,
+      uHalf: rig.test === BEND ? [21, 2.9, 3.6] : rig.test === IMPACT ? [18, 3.6, 3.6] : [rig.test === CRUSH ? 6.3 : rig.test === DENT ? 10.5 : 5.4, 0, 0],
     }
     const parts = (skin: Program, chip: Program, tool: Program, clear: boolean, use: (program: Program) => Program) => {
-      this.device.bare()
-      this.tools(use(tool), tall, level)
-      use(skin)
+      this.tools(use(tool), tall)
+      use(skin).use({ uCuts: cuts })
+      const draw = () => gl.drawArraysInstanced(gl.TRIANGLES, 0, cuts * cuts * 3, rig.corners / 3)
       this.surface.bind()
       if (clear) {
         gl.enable(gl.BLEND)
         gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE)
         gl.enable(gl.CULL_FACE)
         gl.cullFace(gl.FRONT)
-        gl.drawArrays(gl.TRIANGLES, 0, rig.corners)
+        draw()
         gl.cullFace(gl.BACK)
       }
-      gl.drawArrays(gl.TRIANGLES, 0, rig.corners)
+      draw()
       gl.disable(gl.CULL_FACE)
       if (rig.chips) {
         use(chip)
@@ -422,71 +483,66 @@ export class Lab implements Scene {
       const values = { ...state, ...light.look().world, uMatrix: look.matrix, uEye: look.eye }
       if (settings.view === 4) parts(this.skin, this.chip, this.tool, false, (program) => light.bind(program.use(values)))
       else {
-        this.xray.use({ uMatrix: look.matrix, uEye: look.eye, uDense: 0.55 / (rig.test === DENT ? 16 : rig.test === CRUSH ? 12 : 7) })
+        this.xray.use({ uCuts: 3, uRound: state.uRound, uMatrix: look.matrix, uEye: look.eye, uDense: 0.55 / (rig.test === DENT ? 16 : rig.test === CRUSH ? 12 : 7) })
         gl.enable(gl.BLEND)
         gl.blendFunc(gl.ONE, gl.ONE)
         gl.disable(gl.DEPTH_TEST)
         this.surface.bind()
-        gl.drawArrays(gl.TRIANGLES, 0, rig.corners)
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 27, rig.corners / 3)
         this.device.bare()
-        this.tools(light.bind(this.tool.use(values)), tall, level)
+        this.tools(light.bind(this.tool.use(values)), tall)
         gl.disable(gl.BLEND)
       }
       return
     }
     const [skin, chip, tool] = this.shadows
-    frame.backdrop(0.55)
+    frame.backdrop(0.55, true)
     light.shine(tall ? 32 : 20, level, 0.14, (view, projection) => {
       const matrix = multiply(projection, view)
-      parts(skin, chip, tool, false, (program) => program.use({ uMatrix: matrix }))
+      parts(skin, chip, tool, false, (program) => program.use({ uMatrix: matrix, uRound: state.uRound }))
     })
     const show = (look: Look) => parts(this.skin, this.chip, this.tool, !!state.uGlass, (program) => light.bind(program.use({ ...state, ...look.world, uMatrix: look.matrix, uEye: look.eye })))
     light.floor(show)
     this.device.bare()
+    cuts = light.fine ? 3 : 2
     show(light.look())
   }
 
-  /** Draws the tools. A size with a negative last value makes a block. */
-  private tools(program: Program, tall: boolean, level: number) {
+  private model(name: string, make: () => Model) {
+    let model = this.models.get(name)
+    if (!model) {
+      const values = new Float32Array(make())
+      model = { stream: this.device.stream([3, 3, 3]), count: values.length / 9 }
+      model.stream.write(values, true)
+      this.models.set(name, model)
+    }
+    return model
+  }
+
+  private tools(program: Program, tall: boolean) {
     const { gl } = this.device
     const rig = this.rig!
-    const put = (place: Vec3, size: Vec3, turn = 0, ball = false) => {
-      program.use({ uPlace: place, uSize: size, uTurn: turn, uBall: ball })
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (SIDES + 1) * 2, ball ? 16 : 5)
+    const floor = FLOOR[rig.test]
+    const put = (name: string, make: () => Model, place: Vec3 = [0, 0, 0], turn = 0) => {
+      const { stream, count } = this.model(name, make)
+      program.use({ uPlace: place, uTurn: turn })
+      stream.bind()
+      gl.drawArrays(gl.TRIANGLES, 0, count)
     }
     if (tall) {
-      const top = 21 + rig.grip
-      put([0, -19.9, 0], [6.1, 1.6, 0])
-      put([0, -23.2, 0], [7.4, 1.7, 0])
-      put([0, -25.2, 0], [10, 0.45, -10])
-      put([0, top - 1.1, 0], [6.1, 1.6, 0], rig.angle)
-      put([0, top + 2.2, 0], [7.4, 1.7, 0], rig.angle)
-      put([0, top + 14, 0], [2.6, 10.2, 0], rig.angle)
+      put("lower grip", lowerGrip)
+      put("upper grip", upperGrip, [0, rig.grip, 0], rig.angle)
       return
     }
+    if (rig.test === BEND || rig.test === IMPACT) put(`bed ${rig.test}`, () => bed(floor, rig.test === BEND ? 23 : 21))
     for (let i = 0; i < 4; i++) {
       const [kind, x, y, z, radius] = rig.tools.subarray(i * 8, i * 8 + 5)
-      if (kind === 1) {
-        put([x, y, z], [radius, 6.5, 1])
-        if (i > 0) put([x, (y - radius * 0.3 + level) / 2, z], [radius * 0.8, (y - radius * 0.3 - level) / 2, -5.6])
-        else if (rig.test === IMPACT) {
-          put([x, y + radius * 0.4 + 1.3, z], [radius * 0.85, 1.4, -6])
-          put([x, y + 7.4, z], [5.6, 4, -6.4])
-        } else {
-          put([x, y + 3.6, z], [radius * 0.9, 3.2, -6])
-          put([x, y + 16, z], [2.2, 10, 0])
-        }
-      }
-      if (kind === 2) {
-        put([x, y, z], [radius, radius, 0], 0, true)
-        put([x, y + radius + 1.4, z], [radius * 0.86, 3, 0])
-        put([x, y + radius + 13, z], [2, 9, 0])
-      }
-      if (kind === 3) {
-        put([x, y + 1, z], [radius, 1, 0])
-        put([x, y + 12, z], [4, 10, 0])
-      }
-      if (kind === 4) put([x, y - 1, z], [radius, 1, 0])
+      const place: Vec3 = [x, y, z]
+      if (kind === 1 && i > 0) put(`anvil ${rig.test}`, () => anvil(radius, y - floor), place)
+      if (kind === 1 && i === 0) rig.test === IMPACT ? put("hammer", hammer, place) : put("ram", ram, place)
+      if (kind === 2) put("ball", () => ball(radius), place)
+      if (kind === 3) put("upper plate", upperPlate, place)
+      if (kind === 4) put(`lower plate ${radius}`, () => lowerPlate(radius), place)
     }
   }
 }

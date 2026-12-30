@@ -59,10 +59,11 @@ vec3 film(vec3 c) {
 vec3 smoothed() {
   vec2 s = 1.0 / vec2(textureSize(uImage, 0));
   vec3 m = texture(uImage, vUv).rgb;
-  float a = luma(texture(uImage, vUv + vec2(-0.5, -0.5) * s).rgb), b = luma(texture(uImage, vUv + vec2(0.5, -0.5) * s).rgb);
-  float c = luma(texture(uImage, vUv + vec2(-0.5, 0.5) * s).rgb), d = luma(texture(uImage, vUv + vec2(0.5, 0.5) * s).rgb);
+  vec3 e = texture(uImage, vUv + vec2(-0.5, -0.5) * s).rgb, f = texture(uImage, vUv + vec2(0.5, -0.5) * s).rgb;
+  vec3 g = texture(uImage, vUv + vec2(-0.5, 0.5) * s).rgb, h = texture(uImage, vUv + vec2(0.5, 0.5) * s).rgb;
+  float a = luma(e), b = luma(f), c = luma(g), d = luma(h);
   float low = min(min(a, b), min(c, d)), high = max(max(a, b), max(c, d));
-  if (high - low < max(0.03, high * 0.12)) return m;
+  if (high - low < max(0.03, high * 0.12)) return max(m + (m - (e + f + g + h) * 0.25) * 0.4, 0.0);
   vec2 way = vec2(c + d - a - b, a + c - b - d);
   way = clamp(way / (min(abs(way.x), abs(way.y)) + 0.03 * (a + b + c + d) + 0.004), -6.0, 6.0) * s;
   vec3 near = 0.5 * (texture(uImage, vUv - way * 0.1667).rgb + texture(uImage, vUv + way * 0.1667).rgb);

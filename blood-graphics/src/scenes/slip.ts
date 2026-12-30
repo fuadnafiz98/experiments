@@ -251,7 +251,7 @@ export class Slip implements Scene {
     const { device } = this
     const { gl } = device
     const { camera, settings, light, tint } = frame
-    frame.backdrop(0.55)
+    frame.backdrop(0.55, true)
     const loose = 1 - Math.min(1, age(settings.mg, settings.si, settings.celsius, settings.hours).needles) * 0.8
     const state = { uTint: tint, uTime: frame.time, uMg: settings.mg * 0.011 * loose, uSi: settings.si * 0.0096 * loose, uRough: 0.4, uNeedles: this.uniform }
     const balls = (programs: Program[], shared: Parameters<Program["use"]>[0], bind: (program: Program) => Program) => {

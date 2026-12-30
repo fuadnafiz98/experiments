@@ -12,7 +12,7 @@ export type SceneInfo = { id: string; name: string; about: string; tap: string; 
 export const PALETTES = ["Natural", "Prism", "Neon", "Ember", "Aurora", "Acid"]
 
 /** The surroundings of a lit scene. */
-const room = (extra: boolean, value = 0): Setting => ({ kind: "choice", key: "room", label: "Room", options: ["Studio", "Workshop", "Daylight"], value, extra })
+const room = (extra: boolean): Setting => ({ kind: "choice", key: "room", label: "Room", options: ["Studio", "Workshop"], value: 0, extra })
 
 export const SCENES: SceneInfo[] = [
   {
@@ -44,7 +44,7 @@ export const SCENES: SceneInfo[] = [
       { kind: "range", key: "load", label: "Load", min: 0, max: 100, step: 1, value: 0, unit: "%" },
       { kind: "range", key: "temperature", label: "Heat", min: 20, max: 600, step: 10, value: 20, unit: " °C" },
       { kind: "choice", key: "view", label: "Show", options: ["Metal", "Chrome", "Stress", "Damage", "Thermal", "X-ray"], value: 0 },
-      room(false, 1),
+      room(false),
       { kind: "action", key: "again", label: "New specimen" },
       { kind: "toggle", key: "repeat", label: "Repeat", value: 1, extra: true },
     ],

@@ -15,7 +15,7 @@ const PIECES = 48
 /** Gravity in units per second squared on screen, about 160 times weaker than real because time runs slower. */
 const GRAVITY = 60
 /** Values for each corner of the surface. */
-export const CORNER = 12
+export const CORNER = 16
 const FIRM = 0.12
 /** Yield stretch of a bond for aged 6061, and the stress in MPa that one unit of load per area stands for. */
 const YIELD = 0.022

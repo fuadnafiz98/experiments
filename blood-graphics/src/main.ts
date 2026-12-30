@@ -22,7 +22,7 @@ export const listen = (listener: (report: Report) => void) => {
 
 const sceneInAddress = () => SCENES.find((scene) => scene.id === location.hash.slice(1))?.id ?? SCENES[0].id
 const measure = () => ({
-  type: "resize" as const, width: innerWidth, height: innerHeight, ratio: Math.min(devicePixelRatio, 2),
+  type: "resize" as const, width: innerWidth, height: innerHeight, ratio: Math.min(Math.max(devicePixelRatio, 1.5), 3),
   touch: matchMedia("(pointer: coarse)").matches,
 })
 
