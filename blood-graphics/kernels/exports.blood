@@ -201,3 +201,33 @@ pub fn solid_solve(nodes: [f32], held: [f32], mut u: [f32], mut past: [f32], mut
 pub fn solid_gather(now: [f32], mut out: [f32], mut count: [f32], nu: u32, nv: u32) {
     graphics.solid.gather(now, mut out, mut count, nu, nv)
 }
+
+@export("blood_graphics_bay_wave")
+pub fn bay_wave(mut high: [f32], mut rise: [f32], solid: [f32], pull: f32, keep: f32) {
+    graphics.bay.wave(mut high, mut rise, solid, pull, keep)
+}
+
+@export("blood_graphics_bay_dip")
+pub fn bay_dip(mut high: [f32], x: f32, y: f32, radius: f32, depth: f32) {
+    graphics.bay.dip(mut high, x, y, radius, depth)
+}
+
+@export("blood_graphics_mill_shape")
+pub fn mill_shape(kind: u32, mut out: [f32]) {
+    graphics.milling.shape(kind, mut out)
+}
+
+@export("blood_graphics_mill_drop")
+pub fn mill_drop(shape: [f32], x: f32, y: f32, radius: f32, ball: f32) -> f32 {
+    graphics.milling.drop(shape, x, y, radius, ball)
+}
+
+@export("blood_graphics_mill_sweep")
+pub fn mill_sweep(mut block: [f32], ax: f32, ay: f32, az: f32, bx: f32, by: f32, bz: f32, radius: f32, ball: f32) -> f32 {
+    graphics.milling.sweep(mut block, ax, ay, az, bx, by, bz, radius, ball)
+}
+
+@export("blood_graphics_rotor_answer")
+pub fn rotor_answer(parts: [f32], bend: f32, heavy: f32, step: f32, omega: f32, mut out: [f32]) {
+    graphics.rotor.answer(parts, bend, heavy, step, omega, mut out)
+}

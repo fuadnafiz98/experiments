@@ -1,12 +1,14 @@
 # Blood Graphics
 
-Twenty-two real-time scenes for the web. The simulations are written in [Blood](https://github.com/anomalyco/blood), compiled to WebAssembly with SIMD, and drawn with WebGL 2 shaders in a worker.
+Twenty-nine real-time scenes for the web. The simulations are written in [Blood](https://github.com/anomalyco/blood), compiled to WebAssembly with SIMD, and drawn with WebGL 2 shaders in a worker.
 
 | Scene | Blood computes | Shaders draw |
 | --- | --- | --- |
 | Atoms | The forces between up to 2,500 aluminium and magnesium atoms and their motion | Metal spheres or dots coloured by element and speed, with measurements |
 | Test lab | Pull, crush, bend, twist, dent, impact and fatigue tests on a specimen of up to 5,000 points and 38,000 bonds | A smooth metal surface bent by cross-sections of the points, with torn faces, glass splinters and tools. It can be shown as machined metal, chrome, stress, damage, a thermal image or an X-ray |
 | Stress solver | Finite elements with yielding and hardening on a plate with a hole, slot or notch, or on a beam: up to 1,845 nodes, solved again at every step | The bent part with its elements, coloured by stress, pull or push, or plastic stretch |
+| Milling | The planned path of a flat and a round tool, and the metal that they take from 57,600 heights | The block, the tools and the chips |
+| Rotor | How a shaft of 16 beam elements with discs and springy bearings shakes at any speed | The bending shaft, slowed down and enlarged |
 | Al-Mg-Si | Dislocation lines that bow out between needles | A slipping crystal with Mg5Si6 needles |
 | Chimes | The ring of ten bars, each a pure element | Bars that bend in their three lowest modes, 400 times slower than real |
 | Dendrites | A phase-field model of a freezing melt | Crystal, thermal and neon views |
@@ -21,13 +23,15 @@ Twenty-two real-time scenes for the web. The simulations are written in [Blood](
 | Smoke | The same fluid, lifted by warmth | Coloured smoke that shades itself |
 | Liquid gold | The same fluid | Folds of metal that reflect a studio |
 | Marbling | The same fluid, very thick | Drops of paint and the pull of combs |
+| Glowing bay | Waves on the water, and the flow that carries the plankton | The sky, the lamps, stones under the water and everything the plankton light up |
+| Ribbed glass, Linked rings, Interference, Grooved ball | Nothing: these are shader studies | Refraction, traced reflections and waves |
 | Gas giant | The same fluid, driven by belts of wind | Clouds on a lit planet, with storms |
 | Wind tunnel | The same fluid, around a solid body | Threads of smoke, the spin or the speed of the air |
 | Living patterns | A slow flow | Two reacting chemicals that grow corals, mazes and spots |
 | Galaxies | Up to 262,144 stars around heavy cores | Stars coloured by speed |
 | Black hole | A table of bent light paths | The disk and the star field |
 
-Tap or click a scene to act on it: strike a crystal, place a needle, play a bar or drop a black hole. In the ten fluid scenes, dragging stirs or paints. Elsewhere, drag to turn, scroll or pinch to zoom. The arrow keys, `+` and `-` do the same when the picture has focus. Every scene has its own page, such as `/dendrites`. Older links such as `/#dendrites` still work.
+Tap or click a scene to act on it: strike a crystal, place a needle, play a bar or drop a black hole. In the fluid scenes and the bay, dragging stirs or paints. Elsewhere, drag to turn, scroll or pinch to zoom. The arrow keys, `+` and `-` do the same when the picture has focus. Every scene has its own page, such as `/dendrites`. Older links such as `/#dendrites` still work.
 
 The name at the top opens a gallery of the scenes. The buttons at the bottom show the main settings and their values: press one to open its choices above, and tap the scene to close them. The Test lab and the Stress solver arrange them around the specimen instead: heat on the left, load on the right, the material at the top right, pictures at the bottom, and the result at the top left. The smaller panels are see-through until you touch them. The button at the top right explains the scene and holds the other settings.
 
@@ -59,7 +63,7 @@ Both scenes share one model in `src/scenes/alloys.ts`, so every input acts on ev
 
 ## Fluids
 
-`src/scenes/fluid.ts` holds the flow that the ten fluid scenes share, from Ink to Wind tunnel. `kernels/ink.blood` solves it on 192 × 192 cells. The picture that it carries is finer, 1280 × 1280 or 768 × 768 on phones, and is read with smooth curves, so the cells do not show.
+`src/scenes/fluid.ts` holds the flow that the ten fluid scenes and Glowing bay share. `kernels/ink.blood` solves it on 192 × 192 cells. The picture that it carries is finer, 1280 × 1280 or 768 × 768 on phones, and is read with smooth curves, so the cells do not show.
 
 ## Pages
 
@@ -67,7 +71,7 @@ Both scenes share one model in `src/scenes/alloys.ts`, so every input acts on ev
 
 ## Light and colour
 
-- Atoms, Test lab, Stress solver, Al-Mg-Si and Chimes stand in a room with one broad key light, a shadow map whose edges are sharp near the contact and soft further away, a reflecting floor, contact shadows and faint light rays. `src/engine/light.ts` holds all of it. The set-up follows the lighting notes of [Bloodshot](https://github.com/anomalyco/bloodshot). No code was copied from it.
+- Atoms, Test lab, Stress solver, Milling, Rotor, Al-Mg-Si and Chimes stand in a room with one broad key light, a shadow map whose edges are sharp near the contact and soft further away, a reflecting floor, contact shadows and faint light rays. `src/engine/light.ts` holds all of it. The set-up follows the lighting notes of [Bloodshot](https://github.com/anomalyco/bloodshot). No code was copied from it.
 - On a slow device the rays, contact shadows and shadow edges use fewer samples, and the reflection is left out.
 - The rooms are a studio and a workshop with lamps, windows and a concrete floor. Each one has its own floor, background and reflections.
 - The machines of the test lab are modelled in `src/scenes/parts.ts` from rounded outlines that are turned or cut, with screws, knurling, threads, yellow paint and black and yellow warning stripes. A striped safety line is painted on the floor around them. `src/scenes/specimen.ts` draws the specimen.
@@ -100,7 +104,7 @@ The kernels were built with Blood 0.0.26. Run `blood check .` and `blood lint .`
 
 ## Speed
 
-- The first frame needs four files, about 155 kB compressed. The controls and fonts load separately.
+- The first frame needs four files, about 185 kB compressed. The controls and fonts load separately.
 - Simulation and drawing run in a worker. A browser without `OffscreenCanvas` draws on the main thread.
 - The simulations stay in vector registers. Lane-by-lane functions of the standard library, such as `f32x4.sqrt` and `f32x4.to_u32`, are replaced in `kernels/vector.blood`.
 - The canvas always has every pixel of the screen. The page aims for 60 frames per second. When frames take too long, the light effects are reduced first. The resolution inside the canvas only drops when a frame takes more than 40 ms, normally to 75% at the lowest. If a lower resolution does not help, it goes back up. The first seconds of a scene do not count, because loading slows them down. When the simulation takes too long, the number of particles, dots and time steps drops. Both rise again when there is room, and each scene keeps its own level.
@@ -153,9 +157,14 @@ The controls show when the site was last built, in the time zone of the visitor.
 - In Marbling, a drop pushes the paint around it outward by the exact rule that keeps every area, and a comb pulls it along straight or waved lines.
 - The winds of the gas giant are set for each belt. Motion towards the poles is slowed, which stands in for the effect of the planet's turning. Its great storm is kept alive on purpose.
 - Convection has no unit of temperature or time. The flow is two-dimensional, as in a thin slot.
+- Milling uses typical handbook cutting speeds and cutting energies, so its spindle speed, feed and power are realistic. Chips, tool wear, bending and the acceleration of the machine are not calculated. Tests check the removed volume, and that no path cuts deeper than its shape within 1 mm of a wall.
+- Rotor solves the steady motion of a shaft of Euler-Bernoulli beam elements, with the gyroscopic effect of its discs and equal bearings in all directions. Tests check the critical speed of a plain shaft against beam theory within 1%, and that a disc turns around its centre of mass above the critical speed. The motion settles faster than in a real machine when the speed changes.
+- The ripples in Glowing bay follow the wave equation. How fast the plankton flash and fade is chosen by eye.
 - Living patterns follow the Gray-Scott model with the values of Pearson, *Complex Patterns in a Simple System* (1993).
 - Orbitals mix the +m and −m states.
 
 ## Sources
 
 Aluminium and magnesium cells come from the public-domain [OpenChemistry crystals](https://github.com/OpenChemistry/crystals). The visual ideas follow [Echoes Shader Lab](https://shader.echoes.art/), [SOLIDIFY](https://github.com/fronkt/solidify), [Flow Field Particles](https://flowfield.niccolofanton.dev/), [Graded Gyroid](https://smirnov-artur.github.io/webgl/lattice/) and [Particle Specimen Atlas](https://github.com/vikramlingam/particle-specimen-atlas). No code was copied from them.
+
+Ribbed glass, Linked rings, Interference and Grooved ball follow motion posters by Joshua Guo. Milling and Rotor were chosen from [Awesome AI for Manufacturing](https://github.com/boltbird-ai/awesome-ai-for-manufacturing), whose list includes OpenCAMLib and ROSS. Their code was not used.

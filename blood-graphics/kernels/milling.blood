@@ -1,0 +1,111 @@
+/// Milling on a square block. The block is a grid of heights in mm, half a millimetre apart, and zero is its top.
+/// Tools are flat or have a round end. Places are in mm from a corner of the block.
+namespace graphics.milling
+
+const SIDE: u64 = 240
+const CELL: f32 = 0.5
+
+fn cell(place: f32) -> u64 {
+    std.f32.min(std.f32.max(place / CELL, 0.0), SIDE.to_f32()).to_u64()
+}
+
+/// How much higher the tool is at a distance from its axis than at its tip.
+fn rise(radius: f32, square: f32, ball: f32) -> f32 {
+    if ball < 0.5 { return 0.0 }
+    radius - std.f32.max(radius * radius - square, 0.0).sqrt()
+}
+
+fn smooth(from: f32, to: f32, at: f32) -> f32 {
+    let t = std.f32.min(std.f32.max((at - from) / (to - from), 0.0), 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn far(x: f32, y: f32) -> f32 {
+    let a = std.f32.max(x, 0.0)
+    let b = std.f32.max(y, 0.0)
+    (a * a + b * b).sqrt()
+}
+
+/// The shape to cut. Kind 0 has curved blades around a hub, 1 is a rippled surface and 2 a bracket with pockets.
+pub fn shape(kind: u32, mut out: [f32]) {
+    for j in 0..SIDE {
+        for i in 0..SIDE {
+            let x = (i.to_f32() + 0.5) * CELL - 60.0
+            let y = (j.to_f32() + 0.5) * CELL - 60.0
+            let r = (x * x + y * y).sqrt()
+            let high: f32 = 0.0
+            if kind == 0 {
+                high = -17.0
+                if r < 55.0 {
+                    let turn = std.f32.atan2(y, x)
+                    let wave = (turn * 9.0 + r * 0.075).sin()
+                    let blade = smooth(0.2, 0.75, wave)
+                    let slope = 15.0 - 12.5 * smooth(16.0, 55.0, r)
+                    high = -16.0 + blade * slope
+                }
+                if r < 19.0 { high = std.f32.max(high, -15.0 + (19.0 * 19.0 - r * r).sqrt() * 0.78) }
+                if r < 6.0 { high = -8.0 }
+                if r > 55.0 && r < 58.5 { high = -9.0 }
+            } else if kind == 1 {
+                let a = ((x + 26.0) * (x + 26.0) + (y - 18.0) * (y - 18.0)).sqrt()
+                let b = ((x - 30.0) * (x - 30.0) + (y + 22.0) * (y + 22.0)).sqrt()
+                high = -8.0 + 3.6 * (a * 0.3).cos() * (0.0 - a * 0.016).exp() + 3.6 * (b * 0.3).cos() * (0.0 - b * 0.016).exp()
+            } else {
+                let ax = x.abs()
+                let ay = y.abs()
+                high = -16.0
+                let corner = far(ax - 38.0, ay - 26.0)
+                if corner < 17.0 { high = -1.0 }
+                let pocket = far(ax - 24.0, ay - 16.0)
+                if pocket < 10.0 { high = -12.0 }
+                if r < 15.0 { high = -3.0 }
+                if r < 8.5 { high = -16.0 }
+                let hx = ax - 43.0
+                let hy = ay - 31.0
+                if hx * hx + hy * hy < 30.0 { high = -16.0 }
+            }
+            out[j * SIDE + i] = std.f32.min(high, 0.0)
+        }
+    }
+}
+
+/// The lowest height at which a tool at `(x, y)` does not cut into the shape.
+pub fn drop(shape: [f32], x: f32, y: f32, radius: f32, ball: f32) -> f32 {
+    let best: f32 = -1000.0
+    for j in cell(y - radius)..cell(y + radius + CELL) {
+        for i in cell(x - radius)..cell(x + radius + CELL) {
+            let dx = (i.to_f32() + 0.5) * CELL - x
+            let dy = (j.to_f32() + 0.5) * CELL - y
+            let square = dx * dx + dy * dy
+            if square < radius * radius { best = std.f32.max(best, shape[j * SIDE + i] - rise(radius, square, ball)) }
+        }
+    }
+    best
+}
+
+/// Moves a tool in a line and takes away the metal in its way. Returns the volume of the chips in mm3.
+pub fn sweep(mut block: [f32], ax: f32, ay: f32, az: f32, bx: f32, by: f32, bz: f32, radius: f32, ball: f32) -> f32 {
+    let sx = bx - ax
+    let sy = by - ay
+    let long = std.f32.max(sx * sx + sy * sy, 0.000_001)
+    let volume: f32 = 0.0
+    for j in cell(std.f32.min(ay, by) - radius)..cell(std.f32.max(ay, by) + radius + CELL) {
+        for i in cell(std.f32.min(ax, bx) - radius)..cell(std.f32.max(ax, bx) + radius + CELL) {
+            let px = (i.to_f32() + 0.5) * CELL - ax
+            let py = (j.to_f32() + 0.5) * CELL - ay
+            let t = std.f32.min(std.f32.max((px * sx + py * sy) / long, 0.0), 1.0)
+            let dx = px - sx * t
+            let dy = py - sy * t
+            let square = dx * dx + dy * dy
+            if square < radius * radius {
+                let low = az + (bz - az) * t + rise(radius, square, ball)
+                let at = j * SIDE + i
+                if low < block[at] {
+                    volume += block[at] - low
+                    block[at] = low
+                }
+            }
+        }
+    }
+    volume * CELL * CELL
+}

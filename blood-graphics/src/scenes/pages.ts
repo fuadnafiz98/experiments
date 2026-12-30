@@ -9,7 +9,7 @@ export const HOME = "lab"
 export const PAGES: Record<string, Page> = {
   lab: {
     title: "Break metal in 3D: an interactive materials test lab",
-    description: "Pull, crush, bend, twist and hit aluminium, magnesium and glass until they fail. Then stir ink, light flames and melt crystals in 21 more live scenes.",
+    description: "Pull, crush, bend, twist and hit aluminium, magnesium and glass until they fail. Then stir ink, light flames and melt crystals in 28 more live scenes.",
     picture: "A yellow hammer with warning stripes tearing a bent aluminium bar, next to the words Break metal in 3D.",
   },
   solver: {
@@ -26,6 +26,16 @@ export const PAGES: Record<string, Page> = {
     title: "Play the elements: metal bars that ring true",
     description: "Tap ten bars of the same size, from lead to iron. Each rings at the pitch set by the stiffness and density of its element, and bends in slow motion.",
     picture: "A row of metal bars, each a different element, bending as they ring.",
+  },
+  milling: {
+    title: "Milling: cut a turbine from a metal block in 3D",
+    description: "Watch a milling machine carve a part from aluminium, brass, steel or titanium, with real cutting speeds and power, or cut the block by hand.",
+    picture: "A milling tool cuts curved blades into a shiny metal block held in a vise.",
+  },
+  rotor: {
+    title: "Rotor: find the critical speed of a spinning shaft",
+    description: "Speed up a turbine shaft and see it bend and shake at its critical speeds. Add weights to its discs, change the bearings and balance it.",
+    picture: "Two bladed discs on a steel shaft between bearings, driven by a yellow motor.",
   },
   atoms: {
     title: "Melt a metal crystal atom by atom",
@@ -106,6 +116,31 @@ export const PAGES: Record<string, Page> = {
     title: "Wind tunnel: see air flow around a wing",
     description: "Move a cylinder, wing, plate or square through the wind. Threads of smoke show the eddies that break off behind it, live in your browser.",
     picture: "Coloured threads of smoke rolling into eddies behind a cylinder.",
+  },
+  bay: {
+    title: "Glowing bay: light up the sea with your cursor",
+    description: "Move your cursor or finger through a bay at night. Plankton flash blue along its path, ripples spread and the light falls on stones and rocks.",
+    picture: "A dark bay at dusk with a bright blue trail of glowing plankton in the water.",
+  },
+  ribbed: {
+    title: "Ribbed glass: bend soft colours with your finger",
+    description: "Soft colours drift behind a pane of ribbed glass that bends them into stripes. Drag to pull the colour, tap for a ripple, and turn the ribs.",
+    picture: "Violet and cream colours seen through diagonal ribbed glass.",
+  },
+  rings: {
+    title: "Linked rings: spin chrome that never touches",
+    description: "Tap to spin linked chrome rings under bands of blue, white and orange light. Turn them, add more links and watch the reflections flow.",
+    picture: "Two linked chrome rings with blue and orange reflections inside a dial.",
+  },
+  interference: {
+    title: "Interference: place waves and watch them cancel",
+    description: "Tap to add sources of waves and drag them around. See where the waves add up and where they cancel out, live in glowing blue light.",
+    picture: "Glowing blue beams where waves from two sources add up.",
+  },
+  lathe: {
+    title: "Grooved ball: turned metal that opens and closes",
+    description: "Turn a grooved metal ball in dark blue light. Its grooves open and close as it tumbles, and a tap sends a wave through all of them.",
+    picture: "A grooved metal ball with blue and violet reflections inside a dial.",
   },
   galaxy: {
     title: "Collide two galaxies in your browser",

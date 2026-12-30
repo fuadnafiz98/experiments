@@ -1,9 +1,14 @@
 import { Atoms } from "../scenes/atoms"
 import { SCENES } from "../scenes/catalog"
+import { Milling } from "../scenes/milling"
+import { Rotor } from "../scenes/rotor"
+import { Bay } from "../scenes/bay"
 import { Chimes } from "../scenes/chimes"
 import { Convection } from "../scenes/convection"
 import { Flames } from "../scenes/flames"
 import { Patterns } from "../scenes/patterns"
+import { Ribbed } from "../scenes/ribbed"
+import { Rings } from "../scenes/rings"
 import { Smoke } from "../scenes/smoke"
 import { Soap } from "../scenes/soap"
 import { Solver } from "../scenes/solver"
@@ -17,6 +22,8 @@ import { Hole } from "../scenes/hole"
 import { Ink } from "../scenes/ink"
 import { Lab } from "../scenes/lab"
 import { Liquid } from "../scenes/liquid"
+import { Interference } from "../scenes/interference"
+import { Lathe } from "../scenes/lathe"
 import { Marbling } from "../scenes/marbling"
 import { Orbitals } from "../scenes/orbitals"
 import type { Frame, Scene, SceneClass } from "../scenes/scene"
@@ -38,6 +45,7 @@ const CLASSES: Record<string, SceneClass> = {
   chimes: Chimes, lab: Lab, slip: Slip, ink: Ink, galaxy: Galaxy, solver: Solver,
   soap: Soap, flames: Flames, convection: Convection, patterns: Patterns,
   smoke: Smoke, gold: Gold, marbling: Marbling, giant: Giant, tunnel: Tunnel,
+  ribbed: Ribbed, rings: Rings, interference: Interference, lathe: Lathe, bay: Bay, milling: Milling, rotor: Rotor,
 }
 
 const MOST_PIXELS = 3840 * 2160

@@ -104,6 +104,11 @@ export class Fluid {
     return [x * 0.5 * wide + u, y * 0.5 * high + v]
   }
 
+  /** The picture that the flow carries. */
+  get image() {
+    return this.pictures[0].texture
+  }
+
   push(x: number, y: number, along: number, up: number, radius: number) {
     this.kernel.call("ink_stir", this.planes[0], this.planes[1], x * CELLS, y * CELLS, along, up, radius)
   }

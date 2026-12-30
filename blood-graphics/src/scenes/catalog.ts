@@ -1,3 +1,4 @@
+import { STOCKS } from "./toolpath"
 import { METALS, RECIPES } from "./alloys"
 import { TESTS } from "./rig"
 import { PARTS } from "./solid"
@@ -53,6 +54,36 @@ export const SCENES: SceneInfo[] = [
       { kind: "range", key: "grow", label: "Movement", min: 1, max: 20, step: 1, value: 8, unit: "×", extra: true },
       room(true),
       { kind: "action", key: "again", label: "New part" },
+    ],
+  },
+  {
+    id: "milling",
+    name: "Milling",
+    about: "A machine cuts a part from a metal block. A flat tool clears the metal in layers, then a round tool finishes the surface along a path that never cuts too deep.",
+    tap: "Tap the block to drill a hole. Choose By hand to cut with your pointer.",
+    settings: [
+      { kind: "choice", key: "part", label: "Part", options: ["Turbine", "Ripples", "Bracket", "By hand"], value: 0 },
+      { kind: "choice", key: "metal", label: "Metal", options: STOCKS.map((stock) => stock.name), value: 0 },
+      { kind: "range", key: "speed", label: "Time", min: 1, max: 60, step: 1, value: 20, unit: "× faster" },
+      { kind: "range", key: "depth", label: "Depth by hand", min: 1, max: 16, step: 1, value: 6, unit: " mm" },
+      { kind: "choice", key: "tool", label: "Tool by hand", options: ["Flat", "Round"], value: 1, extra: true },
+      room(true),
+      { kind: "action", key: "reset", label: "New block" },
+    ],
+  },
+  {
+    id: "rotor",
+    name: "Rotor",
+    about: "A shaft with discs, like the one in a turbine. The smallest uneven weight shakes it, most of all at its critical speeds. The motion is shown 60 times slower and enlarged.",
+    tap: "Tap a disc to add a small weight, then press Balance.",
+    settings: [
+      { kind: "range", key: "speed", label: "Speed", min: 0, max: 12000, step: 100, value: 3000, unit: " rpm" },
+      { kind: "choice", key: "discs", label: "Discs", options: ["One", "Two", "Three"], value: 1 },
+      { kind: "choice", key: "bearings", label: "Bearings", options: ["Soft", "Medium", "Stiff"], value: 1 },
+      { kind: "range", key: "damping", label: "Damping", min: 5, max: 100, step: 5, value: 25, unit: "%" },
+      { kind: "action", key: "balance", label: "Balance" },
+      { kind: "range", key: "grow", label: "Movement", min: 10, max: 400, step: 10, value: 150, unit: "×", extra: true },
+      room(true),
     ],
   },
   {
@@ -284,6 +315,70 @@ export const SCENES: SceneInfo[] = [
       { kind: "choice", key: "view", label: "Show", options: ["Smoke", "Spin", "Speed"], value: 0 },
       { kind: "range", key: "wind", label: "Wind", min: 10, max: 100, step: 1, value: 55, unit: "%" },
       { kind: "range", key: "angle", label: "Angle", min: -40, max: 40, step: 1, value: 12, unit: "°" },
+    ],
+  },
+  {
+    id: "bay",
+    name: "Glowing bay",
+    about: "A bay at night, full of plankton that flash when the water moves. Real ones do this to startle whatever wants to eat them.",
+    tap: "Move through the water to make it glow. Tap for a splash.",
+    settings: [
+      { kind: "choice", key: "species", label: "Light", options: ["Blue", "Green", "Violet"], value: 0 },
+      { kind: "range", key: "glow", label: "Glow", min: 10, max: 100, step: 1, value: 60, unit: "%" },
+      { kind: "range", key: "fade", label: "Fades in", min: 1, max: 12, step: 1, value: 4, unit: " s" },
+      { kind: "range", key: "waves", label: "Waves", min: 0, max: 100, step: 1, value: 50, unit: "%" },
+      { kind: "toggle", key: "swim", label: "Fish swim by", value: 1, extra: true },
+      { kind: "toggle", key: "follow", label: "Look around with the pointer", value: 1, extra: true },
+    ],
+  },
+  {
+    id: "ribbed",
+    name: "Ribbed glass",
+    about: "Soft colours drift behind a pane of ribbed glass. Every rib is a lens that bends them. After a motion poster by Joshua Guo.",
+    tap: "Drag to pull colour behind the glass. Tap for a ripple.",
+    settings: [
+      { kind: "range", key: "ribs", label: "Ribs", min: 8, max: 80, step: 1, value: 40 },
+      { kind: "range", key: "bend", label: "Bending", min: 0, max: 100, step: 1, value: 40, unit: "%" },
+      { kind: "range", key: "angle", label: "Angle", min: -90, max: 90, step: 1, value: -27, unit: "°" },
+      { kind: "range", key: "speed", label: "Speed", min: 0, max: 100, step: 1, value: 45, unit: "%" },
+    ],
+  },
+  {
+    id: "rings",
+    name: "Linked rings",
+    about: "Chrome rings that pass through each other and never touch, under bands of coloured light. After a motion poster by Joshua Guo.",
+    tap: "Tap to spin the rings. Drag to turn the view.",
+    settings: [
+      { kind: "choice", key: "count", label: "Rings", options: ["Two", "Three", "Four"], value: 0 },
+      { kind: "range", key: "thickness", label: "Thickness", min: 0, max: 80, step: 1, value: 60, unit: "%" },
+      { kind: "range", key: "bands", label: "Light bands", min: 0, max: 100, step: 1, value: 45, unit: "%" },
+      { kind: "range", key: "spin", label: "Speed", min: 0, max: 100, step: 1, value: 30, unit: "%" },
+    ],
+  },
+  {
+    id: "interference",
+    name: "Interference",
+    about: "Waves from every source add up in some places and cancel out in others. After a motion poster by Joshua Guo.",
+    tap: "Tap to add a source. Drag to move the nearest one.",
+    settings: [
+      { kind: "range", key: "wavelength", label: "Wavelength", min: 5, max: 50, step: 1, value: 18, unit: "%" },
+      { kind: "range", key: "ripple", label: "Ripple", min: 0, max: 100, step: 1, value: 60, unit: "%" },
+      { kind: "range", key: "sweep", label: "Sweep", min: 0, max: 100, step: 1, value: 45, unit: "%" },
+      { kind: "toggle", key: "marks", label: "Show sources", value: 1, extra: true },
+      { kind: "action", key: "reset", label: "Start again" },
+    ],
+  },
+  {
+    id: "lathe",
+    name: "Grooved ball",
+    about: "A turned metal ball whose grooves open and close as it tumbles. After a motion poster by Joshua Guo.",
+    tap: "Tap to send a wave through the grooves. Drag to turn the ball.",
+    settings: [
+      { kind: "range", key: "grooves", label: "Grooves", min: 4, max: 40, step: 1, value: 20 },
+      { kind: "range", key: "depth", label: "Depth", min: 0, max: 100, step: 1, value: 45, unit: "%" },
+      { kind: "range", key: "spin", label: "Speed", min: 0, max: 100, step: 1, value: 45, unit: "%" },
+      { kind: "range", key: "bands", label: "Light bands", min: 0, max: 100, step: 1, value: 40, unit: "%", extra: true },
+      { kind: "toggle", key: "breathe", label: "Open and close", value: 1, extra: true },
     ],
   },
   {
