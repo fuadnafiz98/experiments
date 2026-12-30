@@ -1,0 +1,365 @@
+/// Finite elements for a flat metal part in plane stress. The part is a grid of `nu` by `nv` nodes
+/// joined by four-node elements with four integration points each. Metal yields by the von Mises rule
+/// and hardens evenly in all directions. Every call of `solve` is one Newton iteration with the exact
+/// tangent, and its equations are solved directly by a Cholesky factorisation of the banded matrix.
+///
+/// `held` has one value per direction of every node: 0 free, 1 held, 2 moved by the machine. `past` has
+/// the plastic strains `xx`, `yy`, `xy` and the total plastic strain at every integration point after the
+/// last finished step. `now` has 16 values per point: those four for the current step, the stresses `xx`,
+/// `yy`, `xy`, whether the point yields, and the six values of the tangent. Lengths are in mm, stresses in MPa.
+namespace graphics.solid
+
+const NOW: u64 = 16
+const ROOT: f32 = 0.577_350_27
+const TWO_THIRDS: f32 = 0.666_666_67
+
+/// Places the nodes and says how they are held. Kind 0 is a quarter of a plate, 40 mm wide and 80 mm high,
+/// around an oval hole with the half axes `a` and `b`. Kind 1 has the same shape with the hole at the edge
+/// of the plate, as a notch. Kind 2 is a beam, 80 mm long and `2 a` high, fixed on the left.
+pub fn mesh(kind: u32, nu: u32, nv: u32, a: f32, b: f32, mut nodes: [f32], mut held: [f32]) {
+    let side = nu * 3 / 5
+    let wide: f32 = 20.0
+    let high: f32 = 40.0
+    let growth: f32 = 1.075
+    let most: f32 = 1.0
+    for _ in 1..nv { most *= growth }
+    let far: f32 = 1.0
+    for j in 0..nv {
+        let out = (far - 1.0) / (most - 1.0)
+        far *= growth
+        for i in 0..nu {
+            let at = ((j * nu + i) * 2).to_u64()
+            held[at] = 0.0
+            held[at + 1] = 0.0
+            if kind == 2 {
+                nodes[at] = 80.0 * j.to_f32() / (nv - 1).to_f32()
+                nodes[at + 1] = a * (2.0 * i.to_f32() / (nu - 1).to_f32() - 1.0)
+                if j == 0 {
+                    held[at] = 1.0
+                    if i == nu / 2 { held[at + 1] = 1.0 }
+                }
+                if j == nv - 1 { held[at + 1] = 2.0 }
+            } else {
+                let turn = 1.570_796_3 * i.to_f32() / (nu - 1).to_f32()
+                let x = a * turn.cos()
+                let y = b * turn.sin()
+                let ox = if i <= side { wide } else { wide * (nu - 1 - i).to_f32() / (nu - 1 - side).to_f32() }
+                let oy = if i >= side { high } else { high * i.to_f32() / side.to_f32() }
+                if i == nu - 1 { x = 0.0 }
+                x += (ox - x) * out
+                y += (oy - y) * out
+                nodes[at] = if kind == 1 { wide - x } else { x }
+                nodes[at + 1] = y
+                if i == 0 { held[at + 1] = 1.0 }
+                if kind == 0 && i == nu - 1 { held[at] = 1.0 }
+                if kind == 1 && j == nv - 1 && i <= side { held[at] = 1.0 }
+                if j == nv - 1 && i >= side { held[at + 1] = 2.0 }
+            }
+        }
+    }
+}
+
+/// The slopes of the four corner functions at an integration point, and the area that belongs to it.
+@inline(always)
+@overflow(wrap)
+priv fn slopes(nodes: [f32], who: [u64; 4], g: u64, mut dx: [f32; 4], mut dy: [f32; 4]) -> f32 {
+    let r = if g == 0 || g == 3 { 0.0 - ROOT } else { ROOT }
+    let s = if g < 2 { 0.0 - ROOT } else { ROOT }
+    let dr: [f32; 4] = [(s - 1.0) * 0.25, (1.0 - s) * 0.25, (1.0 + s) * 0.25, (0.0 - 1.0 - s) * 0.25]
+    let ds: [f32; 4] = [(r - 1.0) * 0.25, (0.0 - 1.0 - r) * 0.25, (1.0 + r) * 0.25, (1.0 - r) * 0.25]
+    let xr: f32 = 0.0
+    let xs: f32 = 0.0
+    let yr: f32 = 0.0
+    let ys: f32 = 0.0
+    for k in 0..4u64 {
+        let x = nodes[who[k] * 2]
+        let y = nodes[who[k] * 2 + 1]
+        xr += dr[k] * x
+        xs += ds[k] * x
+        yr += dr[k] * y
+        ys += ds[k] * y
+    }
+    let area = xr * ys - xs * yr
+    for k in 0..4u64 {
+        dx[k] = (dr[k] * ys - ds[k] * yr) / area
+        dy[k] = (ds[k] * xr - dr[k] * xs) / area
+    }
+    area.abs()
+}
+
+/// Finds the stress that belongs to a strain. When the elastic guess lies outside the yield limit, it is
+/// brought back to it along the plastic flow (Simo and Hughes, Computational Inelasticity, box 3.3).
+@inline(always)
+priv fn bend_back(ex: f32, ey: f32, g: f32, past: [f32], from: u64, mut now: [f32], at: u64, young: f32, poisson: f32, limit: f32, harden: f32, slack: f32) -> bool {
+    let shear = young / (2.0 * (1.0 + poisson))
+    let sum = young / (1.0 - poisson) * (ex - past[from] + ey - past[from + 1])
+    let gap = 2.0 * shear * (ey - past[from + 1] - ex + past[from])
+    let tau = shear * (g - past[from + 2])
+    let old = past[from + 3]
+    let root: f32 = 0.816_496_58
+    let first = sum * sum / 6.0
+    let second = 0.5 * gap * gap + 2.0 * tau * tau
+    let flow: f32 = 0.0
+    let size = (first + second).sqrt()
+    let border = root * (limit + harden * old)
+    let yields = size > border * slack
+    let ka = young / (3.0 * (1.0 - poisson))
+    let kb = 2.0 * shear
+    if size > border {
+        for _ in 0..25 {
+            let p = 1.0 + ka * flow
+            let q = 1.0 + kb * flow
+            size = (first / (p * p) + second / (q * q)).sqrt()
+            let miss = size * (1.0 - TWO_THIRDS * harden * flow) - border
+            let lean = 0.0 - (first * ka / (p * p * p) + second * kb / (q * q * q)) / size
+            let slope = lean * (1.0 - TWO_THIRDS * harden * flow) - TWO_THIRDS * harden * size
+            let change = miss / slope
+            flow -= change
+            if change.abs() < flow.abs() * 0.000_001 { break }
+        }
+        let p = 1.0 + ka * flow
+        let q = 1.0 + kb * flow
+        size = (first / (p * p) + second / (q * q)).sqrt()
+        sum /= p
+        gap /= q
+        tau /= q
+    }
+    let sx = (sum - gap) * 0.5
+    let sy = (sum + gap) * 0.5
+    let nx = (2.0 * sx - sy) / 3.0
+    let ny = (2.0 * sy - sx) / 3.0
+    now[at] = past[from] + flow * nx
+    now[at + 1] = past[from + 1] + flow * ny
+    now[at + 2] = past[from + 2] + flow * 2.0 * tau
+    now[at + 3] = old + root * flow * size
+    now[at + 4] = sx
+    now[at + 5] = sy
+    now[at + 6] = tau
+    now[at + 7] = if yields { 1.0 } else { 0.0 }
+    let wide = 1.0 / ((1.0 - poisson) / young + flow / 3.0)
+    let narrow = 1.0 / ((1.0 + poisson) / young + flow)
+    let main = 0.5 * (wide + narrow)
+    let cross = 0.5 * (wide - narrow)
+    let twist = 0.5 * narrow
+    now[at + 8] = main
+    now[at + 9] = main
+    now[at + 10] = twist
+    now[at + 11] = cross
+    now[at + 12] = 0.0
+    now[at + 13] = 0.0
+    if yields {
+        let fx = main * nx + cross * ny
+        let fy = cross * nx + main * ny
+        let ft = twist * 2.0 * tau
+        let below = nx * fx + ny * fy + 2.0 * tau * ft + TWO_THIRDS * harden / (1.0 - TWO_THIRDS * harden * flow) * size * size
+        now[at + 8] = main - fx * fx / below
+        now[at + 9] = main - fy * fy / below
+        now[at + 10] = twist - ft * ft / below
+        now[at + 11] = cross - fx * fy / below
+        now[at + 12] = 0.0 - fx * ft / below
+        now[at + 13] = 0.0 - fy * ft / below
+    }
+    yields
+}
+
+/// The product of two rows of the matrix.
+@inline(always)
+priv fn meet(band: [f32], a: u64, b: u64, count: u64) -> f32 {
+    let sum = graphics.splat(0.0)
+    let k: u64 = 0
+    while k + 4 <= count {
+        sum = sum + graphics.load(band, a + k) * graphics.load(band, b + k)
+        k += 4
+    }
+    let total = std.simd.f32x4.reduce_add(sum)
+    while k < count {
+        total += band[a + k] * band[b + k]
+        k += 1
+    }
+    total
+}
+
+/// Turns the lower half of the banded matrix into its Cholesky factor. The diagonal holds one over the root.
+priv fn factor(mut band: [f32], size: u64, reach: u64) {
+    let row = reach + 1
+    for i in 0..size {
+        let first = if i > reach { i - reach } else { 0u64 }
+        for j in first..i {
+            let start = if j > reach && j - reach > first { j - reach } else { first }
+            let a = i * row + reach + start - i
+            let b = j * row + reach + start - j
+            let at = i * row + reach + j - i
+            band[at] = (band[at] - meet(band, a, b, j - start)) * band[j * row + reach]
+        }
+        let from = i * row + reach + first - i
+        let left = band[i * row + reach] - meet(band, from, from, i - first)
+        band[i * row + reach] = 1.0 / std.f32.max(left, 0.000_001).sqrt()
+    }
+}
+
+priv fn back_and_forth(band: [f32], mut x: [f32], size: u64, reach: u64) {
+    let row = reach + 1
+    for i in 0..size {
+        let first = if i > reach { i - reach } else { 0u64 }
+        let from = i * row + reach + first - i
+        let sum: f32 = 0.0
+        for k in 0..i - first { sum += band[from + k] * x[first + k] }
+        x[i] = (x[i] - sum) * band[i * row + reach]
+    }
+    for n in 0..size {
+        let i = size - 1 - n
+        let first = if i > reach { i - reach } else { 0u64 }
+        let from = i * row + reach + first - i
+        let value = x[i] * band[i * row + reach]
+        x[i] = value
+        for k in 0..i - first { x[first + k] -= band[from + k] * value }
+    }
+}
+
+/// One Newton iteration. `drive` is how far the machine moves in this one. Returns 0 once the forces balance,
+/// in which case the step is finished and its plastic strain is kept. Otherwise it returns the share of the
+/// force that is out of balance. `law` holds the stiffness, the ratio of side strain, the yield strength, the
+/// hardening, the thickness and the direction of the step before. Metal that yielded in the same direction is
+/// expected to go on yielding, which makes the first guess of a step a good one. The last two values are the share of
+/// force that may stay out of balance and the stretch that the heat causes, which carries no stress by itself. `out` receives the force on the machine, the share of yielded points, the
+/// largest plastic strain, and whether `band` holds the elastic matrix.
+@overflow(wrap)
+pub fn solve(nodes: [f32], held: [f32], mut u: [f32], mut past: [f32], mut now: [f32], mut band: [f32], mut push: [f32], law: [f32], mut out: [f32], nu: u32, nv: u32, drive: f32) -> f32 {
+    let across = nu.to_u64()
+    let size = across * nv.to_u64() * 2
+    let reach = 2 * across + 3
+    let row = reach + 1
+    let thick = law[4]
+    let dx: [f32; 4] = [0.0; 4]
+    let dy: [f32; 4] = [0.0; 4]
+    for i in 0..size { push[i] = 0.0 }
+    let slack = if drive * law[5] > 0.0 { 0.998 } else { 1.0 }
+    let sizes: f32 = 0.0
+    let yielded: u32 = 0
+    let worst: f32 = 0.0
+    let points: u64 = 0
+    for j in 0..nv.to_u64() - 1 {
+        for i in 0..across - 1 {
+            let n = j * across + i
+            let who: [u64; 4] = [n, n + 1, n + 1 + across, n + across]
+            for g in 0..4u64 {
+                let area = slopes(nodes, who, g, mut dx, mut dy) * thick
+                let ex: f32 = 0.0 - law[7]
+                let ey: f32 = 0.0 - law[7]
+                let gamma: f32 = 0.0
+                for k in 0..4u64 {
+                    let ux = u[who[k] * 2]
+                    let uy = u[who[k] * 2 + 1]
+                    ex += dx[k] * ux
+                    ey += dy[k] * uy
+                    gamma += dy[k] * ux + dx[k] * uy
+                }
+                let at = points * NOW
+                if bend_back(ex, ey, gamma, past, points * 4, mut now, at, law[0], law[1], law[2], law[3], slack) { yielded += 1 }
+                worst = std.f32.max(worst, now[at + 3])
+                points += 1
+                sizes += (now[at + 4] * now[at + 4] + now[at + 5] * now[at + 5] + now[at + 6] * now[at + 6]) * area * thick
+                for k in 0..4u64 {
+                    push[who[k] * 2] -= (dx[k] * now[at + 4] + dy[k] * now[at + 6]) * area
+                    push[who[k] * 2 + 1] -= (dy[k] * now[at + 5] + dx[k] * now[at + 6]) * area
+                }
+            }
+        }
+    }
+    let force: f32 = 0.0
+    let scale: f32 = 0.0
+    let miss: f32 = 0.0
+    for i in 0..size {
+        if held[i] == 0.0 { miss += push[i] * push[i] } else { scale += push[i] * push[i] }
+        if held[i] == 2.0 { force -= push[i] }
+        if held[i] != 0.0 { push[i] = 0.0 }
+    }
+    out[0] = force
+    out[1] = yielded.to_f32() / points.to_f32()
+    out[2] = worst
+    let share = (miss / std.f32.max(scale + sizes, 0.000_001)).sqrt()
+    if drive == 0.0 && share < law[6] {
+        for p in 0..points { for k in 0..4u64 { past[p * 4 + k] = now[p * NOW + k] } }
+        return 0.0
+    }
+    let fresh = yielded > 0 || out[3] == 0.0
+    if fresh {
+        for i in 0..size * row { band[i] = 0.0 }
+    }
+    let element: u64 = 0
+    for j in 0..nv.to_u64() - 1 {
+        for i in 0..across - 1 {
+            let edge = drive != 0.0 && (j + 2 == nv.to_u64())
+            if fresh || edge {
+                let n = j * across + i
+                let who: [u64; 4] = [n, n + 1, n + 1 + across, n + across]
+                for g in 0..4u64 {
+                    let area = slopes(nodes, who, g, mut dx, mut dy) * thick
+                    let at = (element * 4 + g) * NOW + 8
+                    let xx = now[at]
+                    let yy = now[at + 1]
+                    let tt = now[at + 2]
+                    let xy = now[at + 3]
+                    let xt = now[at + 4]
+                    let yt = now[at + 5]
+                    for b in 0..8u64 {
+                        let bx = if b % 2 == 0 { dx[b / 2] } else { 0.0 }
+                        let by = if b % 2 == 0 { 0.0 } else { dy[b / 2] }
+                        let bt = if b % 2 == 0 { dy[b / 2] } else { dx[b / 2] }
+                        let sx = (xx * bx + xy * by + xt * bt) * area
+                        let sy = (xy * bx + yy * by + yt * bt) * area
+                        let st = (xt * bx + yt * by + tt * bt) * area
+                        let column = who[b / 2] * 2 + b % 2
+                        for a in 0..8u64 {
+                            let line = who[a / 2] * 2 + a % 2
+                            if held[line] == 0.0 {
+                                let value = if a % 2 == 0 { dx[a / 2] * sx + dy[a / 2] * st } else { dy[a / 2] * sy + dx[a / 2] * st }
+                                if held[column] == 2.0 { push[line] -= value * drive }
+                                if fresh && held[column] == 0.0 && column <= line { band[line * row + reach + column - line] += value }
+                            }
+                        }
+                    }
+                }
+            }
+            element += 1
+        }
+    }
+    if fresh {
+        for i in 0..size { if held[i] != 0.0 { band[i * row + reach] = 1.0 } }
+        factor(mut band, size, reach)
+        out[3] = if yielded == 0 { 1.0 } else { 0.0 }
+    }
+    back_and_forth(band, mut push, size, reach)
+    for i in 0..size { u[i] += if held[i] == 2.0 { drive } else { push[i] } }
+    std.f32.max(share, 0.000_01)
+}
+
+/// Carries the stresses and the plastic strain from the integration points to the nodes and averages them there.
+pub fn gather(now: [f32], mut out: [f32], mut count: [f32], nu: u32, nv: u32) {
+    let across = nu.to_u64()
+    for i in 0..count.len() { count[i] = 0.0 }
+    for i in 0..count.len() * 4 { out[i] = 0.0 }
+    let element: u64 = 0
+    for j in 0..nv.to_u64() - 1 {
+        for i in 0..across - 1 {
+            let n = j * across + i
+            let who: [u64; 4] = [n, n + 1, n + 1 + across, n + across]
+            for k in 0..4u64 {
+                count[who[k]] += 1.0
+                for v in 0..4u64 {
+                    let slot = if v == 3 { 3u64 } else { v + 4 }
+                    let base = element * 4
+                    let here = now[(base + k) * NOW + slot]
+                    let next = now[(base + (k + 1) % 4) * NOW + slot] + now[(base + (k + 3) % 4) * NOW + slot]
+                    let over = now[(base + (k + 2) % 4) * NOW + slot]
+                    out[who[k] * 4 + v] += 1.866_025_4 * here - 0.5 * next + 0.133_974_6 * over
+                }
+            }
+            element += 1
+        }
+    }
+    for i in 0..count.len() {
+        for v in 0..4u64 { out[i * 4 + v] /= count[i] }
+        out[i * 4 + 3] = std.f32.max(out[i * 4 + 3], 0.0)
+    }
+}

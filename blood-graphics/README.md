@@ -1,11 +1,12 @@
 # Blood Graphics
 
-Twelve real-time 3D scenes for the web. The simulations are written in [Blood](https://github.com/anomalyco/blood), compiled to WebAssembly with SIMD, and drawn with WebGL 2 shaders in a worker.
+Thirteen real-time 3D scenes for the web. The simulations are written in [Blood](https://github.com/anomalyco/blood), compiled to WebAssembly with SIMD, and drawn with WebGL 2 shaders in a worker.
 
 | Scene | Blood computes | Shaders draw |
 | --- | --- | --- |
 | Atoms | The forces between up to 2,500 aluminium and magnesium atoms and their motion | Metal spheres or dots coloured by element and speed, with measurements |
 | Test lab | Pull, crush, bend, twist, dent, impact and fatigue tests on a specimen of up to 5,000 points and 38,000 bonds | A smooth metal surface bent by cross-sections of the points, with torn faces, glass splinters and tools. It can be shown as machined metal, chrome, stress, damage, a thermal image or an X-ray |
+| Stress solver | Finite elements with yielding and hardening on a plate with a hole, slot or notch, or on a beam: up to 1,845 nodes, solved again at every step | The bent part with its elements, coloured by stress, pull or push, or plastic stretch |
 | Al-Mg-Si | Dislocation lines that bow out between needles | A slipping crystal with Mg5Si6 needles |
 | Chimes | The ring of ten bars, each a pure element | Bars that bend in their three lowest modes, 400 times slower than real |
 | Dendrites | A phase-field model of a freezing melt | Crystal, thermal and neon views |
@@ -19,11 +20,35 @@ Twelve real-time 3D scenes for the web. The simulations are written in [Blood](h
 
 Tap or click a scene to act on it: strike a crystal, place a needle, play a bar or drop a black hole. In Ink, dragging stirs the fluid. Elsewhere, drag to turn, scroll or pinch to zoom. The arrow keys, `+` and `-` do the same when the picture has focus. A scene opens directly from its address, such as `#dendrites`.
 
-The name at the top opens a gallery of the scenes. The buttons at the bottom show the main settings and their values: press one to open its choices above, and tap the scene to close them. The Test lab arranges them around the specimen instead: heat on the left, load on the right, the material at the top right, and pictures of the tests and looks at the bottom. The smaller panels are see-through until you touch them. The button at the top right explains the scene and holds the other settings.
+The name at the top opens a gallery of the scenes. The buttons at the bottom show the main settings and their values: press one to open its choices above, and tap the scene to close them. The Test lab and the Stress solver arrange them around the specimen instead: sliders on both sides, the material and the graph at the top right, and pictures at the bottom. The smaller panels are see-through until you touch them. The button at the top right explains the scene and holds the other settings.
+
+## Stress solver
+
+`kernels/solid.blood` solves plane stress with four-node elements and four integration points each. Metal yields by von Mises and hardens in a straight line to its strength. Every load step is balanced with Newton's method and a banded Cholesky factorisation. `src/scenes/solid.ts` sets up the parts and compares the results with handbook tables.
+
+- **Graphs:** the stress along the cut beside theory, force against movement, and Mohr's circle for the point that was tapped.
+- **Accuracy:** the stress at the edge of a hole, slot or notch is within 3% of Roark's tables, and the deflection of a beam within 3% of beam theory. `tests/solid.test.mjs` checks both.
+- **Heat:** the clamps hold both ends of a plate, so a plate that cannot grow is squeezed, yields when it is hot enough, and is pulled when it cools again. A beam is free to grow, so its growth is left out and it only gets weaker.
+- **Limits:** the shape is assumed to change little, the plate is thin, the hardening is a straight line, and metal does not crack. Glass stays elastic and stops at the load where its highest pull reaches its strength.
+- Movement is drawn 8 times larger, or 2 times for the beam. The setting changes this.
+
+The Test lab keeps the curves of up to two earlier materials for comparison. Its "True stress" graph uses the thinner bar and ends where a neck forms. "All metals" ranks the materials by strength for their weight at the present temperature.
+
+## Temperature, force and inputs
+
+Both scenes share one model in `src/scenes/alloys.ts`, so every input acts on every other one:
+
+- The slider for heat sets the oven. The specimen follows in seconds, where a real one needs minutes, and an automatic test waits until it is hot.
+- Every material has its own handbook curve of strength against temperature. The stiffness of the metals follows Eurocode 9, which is written for aluminium; magnesium uses the same shares. The values for soft 6061 and for magnesium are approximate.
+- Aged alloys that were hotter than about 200 °C stay weaker after they cool, with an approximate curve. How long they were hot is left out.
+- The labels above the sliders show the measured temperature and force. The handle is only the goal.
+- The Thermal view shows degrees: about 90% of the work of yielding turns into heat. It does not flow away, as in a fast test, so a slow pull is shown warmer than it would be.
+- The upper grip of the Test lab follows the growth of a hot specimen, as in a hot tensile test, so heat alone puts no load on it.
+- The slider ends at 450 °C, because 7075 starts to melt near 477 °C.
 
 ## Light and colour
 
-- Atoms, Test lab, Al-Mg-Si and Chimes stand in a room with one broad key light, a shadow map whose edges are sharp near the contact and soft further away, a reflecting floor, contact shadows and faint light rays. `src/engine/light.ts` holds all of it. The set-up follows the lighting notes of [Bloodshot](https://github.com/anomalyco/bloodshot). No code was copied from it.
+- Atoms, Test lab, Stress solver, Al-Mg-Si and Chimes stand in a room with one broad key light, a shadow map whose edges are sharp near the contact and soft further away, a reflecting floor, contact shadows and faint light rays. `src/engine/light.ts` holds all of it. The set-up follows the lighting notes of [Bloodshot](https://github.com/anomalyco/bloodshot). No code was copied from it.
 - On a slow device the rays, contact shadows and shadow edges use fewer samples, and the reflection is left out.
 - The rooms are a studio and a workshop with lamps, windows and a concrete floor. Each one has its own floor, background and reflections.
 - The machines of the test lab are modelled in `src/scenes/parts.ts` from rounded outlines that are turned or cut, with screws, knurling, threads, yellow paint and black and yellow warning stripes. A striped safety line is painted on the floor around them. `src/scenes/specimen.ts` draws the specimen.
@@ -56,7 +81,7 @@ The kernels were built with Blood 0.0.26. Run `blood check .` and `blood lint .`
 
 ## Speed
 
-- The first frame needs four files, about 78 kB compressed. The controls and fonts load separately.
+- The first frame needs four files, about 135 kB compressed. The controls and fonts load separately.
 - Simulation and drawing run in a worker. A browser without `OffscreenCanvas` draws on the main thread.
 - The simulations stay in vector registers. Lane-by-lane functions of the standard library, such as `f32x4.sqrt` and `f32x4.to_u32`, are replaced in `kernels/vector.blood`.
 - The canvas always has every pixel of the screen. The page aims for 60 frames per second. When frames take too long, the light effects are reduced first. The resolution inside the canvas only drops when a frame takes more than 40 ms, normally to 75% at the lowest. If a lower resolution does not help, it goes back up. The first seconds of a scene do not count, because loading slows them down. When the simulation takes too long, the number of particles, dots and time steps drops. Both rise again when there is room, and each scene keeps its own level.

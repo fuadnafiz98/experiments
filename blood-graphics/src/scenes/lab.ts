@@ -5,7 +5,7 @@ import type { Kernel } from "../engine/kernel"
 import { multiply, type Vec3 } from "../engine/math"
 import { LIGHT, type Look } from "../engine/light"
 import { HEATED } from "../engine/metal"
-import { METALS } from "./alloys"
+import { METALS, soak, softening, warming } from "./alloys"
 import { AXES, BEND, CRUSH, DENT, FATIGUE, FLOOR, IMPACT, PULL, Rig, TWIST } from "./rig"
 import { BREAK, Specimen, SPECIMEN_VERTEX } from "./specimen"
 import { anvil, ball, bed, hammer, indexed, lowerGrip, lowerPlate, ram, upperGrip, upperPlate, PAIR, type Model } from "./parts"
@@ -59,13 +59,24 @@ vec3 iron(float t) {
   return c * c * 1.5;
 }`
 
+/** The same colours for the legend. */
+const IRON_STOPS = Array.from({ length: 7 }, (_, i) => {
+  const ease = (a: number, b: number, t: number) => {
+    const s = Math.max(0, Math.min(1, (t - a) / (b - a)))
+    return s * s * (3 - 2 * s)
+  }
+  const t = 0.12 + (i / 6) * 0.88
+  const parts = [ease(0, 0.55, t), ease(0.3, 0.95, t), 0.48 * ease(0, 0.25, t) * ease(0.5, 0.2, t) + ease(0.8, 1, t)]
+  return `rgb(${parts.map((part) => Math.round(Math.min(1, part) * 255)).join(" ")})`
+})
+
 const SKIN_FRAGMENT = `${HEAD}${PALETTE}${LIGHT}${HEATED}${RANDOM}${IRON}${BREAK}
 in vec3 vWorld, vNormal, vRest, vAcross, vU, vV;
 in vec2 vState;
 flat in float vPart, vHalf;
 out vec4 color;
 uniform vec3 uEye;
-uniform float uLimit, uShow, uCelsius, uGlass, uMarks;
+uniform float uLimit, uShow, uCelsius, uGlass, uMarks, uWarm, uSpan;
 float grain(vec3 p) {
   vec3 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
@@ -88,7 +99,7 @@ void main() {
   float shade = 1.0;
   vec3 streak = vec3(0.0);
   if (uShow > 3.5) {
-    float hot = 0.12 + (uCelsius - 20.0) / 900.0 + 0.85 * (1.0 - exp(-vState.y * 4.5)) + (torn ? 0.08 : 0.0);
+    float hot = 0.12 + 0.88 * clamp(vState.y * uWarm / uSpan, 0.0, 1.0);
     color = vec4(iron(hot) * (0.72 + 0.28 * max(dot(n, v), 0.0)), 1.0);
     return;
   }
@@ -154,7 +165,7 @@ void main() {
   color = vec4(c + heated(uCelsius), uShow > 1.5 ? max(solid, 0.6) : solid);
 }`
 
-const TOOL_VERTEX = `${HEAD}
+export const TOOL_VERTEX = `${HEAD}
 layout(location = 0) in vec3 aPlace;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec3 aLook;
@@ -177,7 +188,7 @@ void main() {
   gl_Position = uMatrix * vec4(vWorld, 1.0);
 }`
 
-const TOOL_FRAGMENT = `${HEAD}${PALETTE}${LIGHT}${IRON}
+export const TOOL_FRAGMENT = `${HEAD}${PALETTE}${LIGHT}${IRON}
 #define PAIR ${PAIR.toFixed(1)}
 in vec3 vNormal, vWorld;
 in vec2 vSpot;
@@ -190,7 +201,7 @@ void main() {
   vec3 n = normalize(vNormal);
   if (uShow > 3.5) {
     float facing = abs(dot(n, v));
-    color = vec4(uShow > 4.5 ? vec3(0.05, 0.12, 0.2) * (0.12 + pow(1.0 - facing, 2.0)) : iron(0.1 + 0.06 * facing + (uCelsius - 20.0) / 2400.0), 1.0);
+    color = vec4(uShow > 4.5 ? vec3(0.05, 0.12, 0.2) * (0.12 + pow(1.0 - facing, 2.0)) : iron(0.1 + 0.06 * facing), 1.0);
     return;
   }
   vec3 base = vec3(0.68, 0.7, 0.73);
@@ -223,8 +234,17 @@ void main() {
   color = vec4(c, 1.0);
 }`
 
-const TOOL_SHADOW = `${HEAD}
+export const TOOL_SHADOW = `${HEAD}
 void main() {}`
+
+/** Stress on the real, thinner cross-section against the logarithmic strain. It holds until a neck forms at the highest load. */
+function trueCurve(points: number[]) {
+  let top = 1
+  for (let i = 1; i < points.length; i += 2) if (points[i] > points[top]) top = i
+  const out: number[] = []
+  for (let i = 0; i < top; i += 2) out.push(100 * Math.log(1 + points[i] / 100), points[i + 1] * (1 + points[i] / 100))
+  return out
+}
 
 export class Lab implements Scene {
   orbit: Orbit = { yaw: 0.5, pitch: 0.16, distance: 90, nearest: 24, farthest: 170, low: -0.6, high: 1.3, drift: 0.02, fov: 0.55, spread: 0.45 }
@@ -254,6 +274,10 @@ export class Lab implements Scene {
   private broke = 0
   private quiet = 0
   private struck = false
+  /** Temperature of the specimen, which follows the oven. */
+  private celsius = 20
+  /** Curves of the last specimens in the same test. */
+  private earlier: { name: string; test: number; points: number[] }[] = []
 
   constructor(private device: Device, private kernel: Kernel) {
     this.skin = device.program(SPECIMEN_VERTEX, SKIN_FRAGMENT)
@@ -272,10 +296,17 @@ export class Lab implements Scene {
 
   private begin(frame: Frame) {
     const { settings } = frame
+    if (this.rig && this.curve.length > 40) {
+      const { test } = this.rig
+      const name = this.title
+      const kept = this.earlier.filter((run) => run.test === test && run.name !== name).slice(-2)
+      this.earlier = [...kept, { name, test, points: this.curve }]
+    }
     this.rig ??= new Rig(this.kernel)
     this.rig.begin(settings.test, settings.metal)
     this.curve = []
     this.dents = []
+    this.celsius = 20
     this.rest = this.yielded = this.broke = 0
     this.hand = this.leaving = this.struck = false
     this.sent = 0
@@ -372,7 +403,9 @@ export class Lab implements Scene {
       const steps = rig.test === IMPACT ? 1 : frame.detail < 0.55 ? 3 : 5
       const pull = rig.load
       const before = { broken: rig.broken, failed: rig.failed, load: rig.load }
-      rig.step(steps, settings.temperature, this.hand ? (settings.load / 100) * rig.furthest : null)
+      this.celsius = soak(this.celsius, settings.temperature, dt)
+      const soaking = !this.hand && rig.ticks === 0 && Math.abs(this.celsius - settings.temperature) > 4
+      if (!soaking) rig.step(steps, this.celsius, this.hand ? (settings.load / 100) * rig.furthest : null)
       if (!this.hand && rig.test !== FATIGUE) {
         const share = Math.min(100, Math.round((rig.travel / rig.furthest) * 100))
         if (share >= this.sent + 2) frame.report("load", (this.sent = share))
@@ -410,6 +443,20 @@ export class Lab implements Scene {
     if (rig.failed && !this.broke) this.broke = x
   }
 
+  /** The metal, with its temperature when it is not cold. */
+  private get title() {
+    const rig = this.rig!
+    return METALS[rig.metal].name + (rig.hottest > 30 ? `, ${this.celsius.toFixed(0)} °C` : "")
+  }
+
+  private get warm() {
+    return warming(METALS[this.rig!.metal], this.celsius, this.rig!.hottest)
+  }
+
+  private get span() {
+    return Math.max(20, this.warm * 0.7)
+  }
+
   private tell(frame: Frame) {
     const rig = this.rig!
     const metal = METALS[rig.metal]
@@ -423,8 +470,32 @@ export class Lab implements Scene {
       if (rig.peak > 0) lines.push(`Peak ${rig.peak.toFixed(digits)} ${unit}`)
       if (this.broke) lines.push(`Broke at ${this.broke.toFixed(1)} ${AXES[rig.test][1].split(", ")[1]}`)
     }
-    if (rig.test === PULL && frame.settings.temperature < 60) lines.push(`Handbook ${metal.yield} / ${metal.peak} MPa, ${metal.stretch}%`)
-    frame.curve({ points: this.curve.slice(), axes: AXES[rig.test], value: `${rig.load.toFixed(digits)} ${unit}`, note: lines.join("\n") })
+    const left = softening(metal, this.celsius, rig.hottest)
+    const hot = this.celsius > 30
+    if (!hot && left > 0.99 && rig.test === PULL) lines.push(`Handbook ${metal.yield} / ${metal.peak} MPa, ${metal.stretch}%`)
+    if (metal.snap && (hot || left <= 0.99)) lines.push(`Yield strength at ${this.celsius.toFixed(0)} °C: ${(metal.yield * left).toFixed(0)} MPa`)
+    if (metal.keeps < 1 && rig.hottest > 230) lines.push("The heat has softened it for good")
+    const readings = { load: `${rig.measured.toFixed(1).replace("-", "−").replace("−0.0", "0.0")} ${rig.test === TWIST ? "N·m" : "kN"}`, temperature: `${this.celsius.toFixed(0)} °C` }
+    const colors = frame.settings.view === 4 ? { stops: IRON_STOPS, low: `${this.celsius.toFixed(0)} °C`, high: `${(this.celsius + this.span).toFixed(0)} °C` } : undefined
+    const value = `${rig.load.toFixed(digits)} ${unit}`
+    if (frame.settings.graph === 2) {
+      const strength = (item: typeof metal) => (item.yield * softening(item, this.celsius)) / item.density
+      return frame.curve({
+        points: [], axes: ["Strength for its weight, kN·m/kg", "Material"], value: `${this.celsius.toFixed(0)} °C`, readings, colors,
+        note: "kN·m/kg, from handbook yield strength\nHeat changes the order",
+        bars: METALS.map((item) => ({ name: item.name, value: strength(item), chosen: item === metal })).toSorted((a, b) => b.value - a.value),
+      })
+    }
+    if (frame.settings.graph === 1 && rig.test === PULL) {
+      const points = trueCurve(this.curve)
+      const high = points.length ? points[points.length - 1] : 0
+      return frame.curve({
+        points, axes: ["True stress, MPa", "True strain, %"], value, readings, colors,
+        note: `True stress ${high.toFixed(0)} MPa\nUses the thinner bar, up to the neck`, also: [{ name: "Test curve", points: this.curve.slice() }],
+      })
+    }
+    const name = this.title
+    frame.curve({ points: this.curve.slice(), axes: AXES[rig.test], value, readings, colors, note: lines.join("\n"), also: this.earlier.filter((run) => run.test === rig.test && run.name !== name).slice(-2) })
   }
 
   draw(frame: Frame) {
@@ -440,7 +511,7 @@ export class Lab implements Scene {
     if (rig.struck) touch[3] = rig.struck
     const state = {
       ...this.specimen.values(rig.body, drum, tall || rig.test === IMPACT),
-      uTint: tint, uLimit: rig.limit, uShow: settings.view, uCelsius: settings.temperature, uGlass: METALS[rig.metal].snap === 0,
+      uTint: tint, uLimit: rig.limit, uShow: settings.view, uCelsius: this.celsius, uWarm: this.warm, uSpan: this.span, uGlass: METALS[rig.metal].snap === 0,
       uMarks: rig.test === PULL ? 1 : rig.test === TWIST ? 2 : 0, uFree: rig.pieces > 0, uPlain: 0,
       uPress: drum === 2 ? [tools[2], tools[4], 0, 18 * rig.limit] : [Math.min(16, tools[2] + 8), 0, 0, 18 * rig.limit * Math.min(1, Math.abs(rig.load) / Math.max(rig.peak, 1))],
       "uTools[0]": touch.flat(), "uDents[0]": Array.from({ length: 5 }, (_, i) => this.dents[i] ?? [0, 0, 0, 0]).flat(),

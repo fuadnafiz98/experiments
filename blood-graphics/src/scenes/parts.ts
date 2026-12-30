@@ -277,3 +277,41 @@ export const ball = (radius: number): Model => {
     ...rod(2.5, 8.4, 60, BRIGHT),
   ]
 }
+
+/** The clamp that holds the end of a flat plate, 40 wide. The plate ends at the origin and hangs below. */
+const clamp = (): Model => [
+  ...put(block(22.5, 5, 6.5, 0.6, DARK), 0, 5, 0),
+  ...put(block(22.56, 1, 6.56, 0.06, STRIPES), 0, 8.2, 0),
+  ...[-1, 1].flatMap((side) => [-16, -5.5, 5.5, 16].flatMap((x) => put(screw(1.1), x, 3.6, side * 6.5, side))),
+]
+
+/** The upper clamp of the stress solver with its rod. */
+export const plateTop = (): Model => [
+  ...clamp(),
+  ...put(block(7, 1.6, 6, 0.4, YELLOW), 0, 11.6, 0),
+  ...rod(3, 13.2, 110, BRIGHT),
+]
+
+/** The lower clamp on its base plate, which stands on the floor 14 below the plate. */
+export const plateFoot = (): Model => [
+  ...put(clamp(), 0, 0, 0, 0, true),
+  ...put(block(27, 2, 15, 0.5, DARK), 0, -12, 0),
+  ...put(block(27.06, 0.9, 15.06, 0.06, STRIPES), 0, -12.2, 0),
+  ...[-24, 24].flatMap((x) => [-12, 12].flatMap((z) => put(screw(1), x, -10, z))),
+]
+
+/** The wall that holds a beam, whose fixed end is at the origin. It stands on the floor 30 below. */
+export const wall = (): Model => [
+  ...put(block(7, 24, 13, 0.7, DARK), -7, -4, 0),
+  ...put(block(7.06, 1.4, 13.06, 0.06, STRIPES), -7, 16.5, 0),
+  ...put(block(12, 1.5, 17, 0.4, DARK), -7, -28.5, 0),
+  ...[-15, 1].flatMap((x) => [-13.5, 13.5].flatMap((z) => put(screw(1), x, -27, z))),
+]
+
+/** The round-nosed rod that pushes on a beam. The origin is the lowest point. */
+export const pusher = (): Model => [
+  ...turned([[2.6, 5], [2.6, 1.6, 0.3], [1.2, 0, 0.8], [0, 0]], BRIGHT, 48),
+  ...turned([[2.4, 9.5], [4.4, 9.5, 0.4], [4.4, 5, 0.4], [2.4, 5]], YELLOW),
+  ...sleeve(2.4, 9.5),
+  ...rod(2.4, 9.5, 110, BRIGHT),
+]

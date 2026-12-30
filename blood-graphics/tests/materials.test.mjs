@@ -84,7 +84,22 @@ test("glass shatters almost without stretching", () => {
 
 test("hot metal is weaker", () => {
   assert.ok(run(PULL, 1, 300).peak < run(PULL, 1).peak * 0.35)
-  assert.equal(softening(20), 1)
+  assert.equal(softening(METALS[1], 20), 1)
+})
+
+for (const [metal, celsius] of [[1, 150], [1, 200], [3, 150], [4, 200], [5, 150]])
+  test(`${METALS[metal].name} at ${celsius} °C loses the handbook share of its strength`, () => {
+    const share = run(PULL, metal, celsius).peak / run(PULL, metal).peak
+    const wanted = softening(METALS[metal], celsius)
+    assert.ok(Math.abs(share / wanted - 1) < 0.2, `${share} against ${wanted}`)
+  })
+
+test("aged metal that was overheated stays weak after it cools", () => {
+  const rig = new Rig(machine())
+  rig.begin(PULL, 1)
+  rig.step(8, 400, 0)
+  for (let i = 0; i < 1500 && !rig.finished; i++) rig.step(8, 20, null)
+  assert.ok(rig.peak < METALS[1].peak * 0.35, String(rig.peak))
 })
 
 test("soft metal bends where glass breaks", () => {

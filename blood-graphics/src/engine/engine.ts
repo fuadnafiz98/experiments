@@ -1,6 +1,7 @@
 import { Atoms } from "../scenes/atoms"
 import { SCENES } from "../scenes/catalog"
 import { Chimes } from "../scenes/chimes"
+import { Solver } from "../scenes/solver"
 import { Dendrites } from "../scenes/dendrites"
 import { Galaxy } from "../scenes/galaxy"
 import { Flow } from "../scenes/flow"
@@ -25,7 +26,7 @@ import { Post } from "./post"
 
 const CLASSES: Record<string, SceneClass> = {
   atoms: Atoms, dendrites: Dendrites, gyroid: Gyroid, orbitals: Orbitals, flow: Flow, liquid: Liquid, hole: Hole,
-  chimes: Chimes, lab: Lab, slip: Slip, ink: Ink, galaxy: Galaxy,
+  chimes: Chimes, lab: Lab, slip: Slip, ink: Ink, galaxy: Galaxy, solver: Solver,
 }
 
 const MOST_PIXELS = 3840 * 2160

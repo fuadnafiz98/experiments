@@ -1,5 +1,5 @@
 import type { Block, Kernel } from "../engine/kernel"
-import { METALS, softening } from "./alloys.ts"
+import { METALS, softening, springing } from "./alloys.ts"
 import { Body, CUP, FLAT, GLASS, SLANT, TIRED, TORN, type Form } from "./body.ts"
 
 export type Machine = Pick<Kernel, "reserve" | "call" | "floats" | "words">
@@ -85,6 +85,8 @@ export class Rig {
   broken = 0
   cycles = 0
   energy = 0
+  /** The highest temperature that the specimen has had. */
+  hottest = 20
   failed = false
   finished = false
   private way = 1
@@ -119,7 +121,7 @@ export class Rig {
     ;[this.count, this.made] = machine.words(this.counts)
     machine.floats(this.home).fill(1)
     Object.assign(this, { pieces: 0, chips: 0, knock: 0, torn: 0, gave: 0, apart: 0 })
-    Object.assign(this, { test, metal, travel: 0, ticks: 0, load: 0, peak: 0, broken: 0, cycles: 0, energy: 0, failed: false, finished: false, way: 1, turned: 0, swing: 0 })
+    Object.assign(this, { test, metal, travel: 0, ticks: 0, load: 0, peak: 0, broken: 0, cycles: 0, energy: 0, hottest: 20, failed: false, finished: false, way: 1, turned: 0, swing: 0 })
     this.drop = PACE[IMPACT]
     this.place(0)
     this.struck = null
@@ -309,9 +311,11 @@ export class Rig {
   private obey(celsius: number) {
     const metal = METALS[this.metal]
     const glass = metal.snap === 0
-    const soft = glass ? 1 : softening(celsius)
-    const stiff = (FIRM * metal.stiffness) / 69
-    const hold = ((YIELD * metal.yield) / 276) * soft * (69 / metal.stiffness)
+    this.hottest = Math.max(this.hottest, celsius)
+    const soft = softening(metal, celsius, this.hottest)
+    const spring = springing(metal, celsius)
+    const stiff = (FIRM * metal.stiffness * spring) / 69
+    const hold = ((YIELD * metal.yield) / 276) * soft * (69 / metal.stiffness / spring)
     const crushed = this.test === CRUSH || this.test === DENT ? 12 : this.test === BEND ? 1.8 : 1
     const long = glass ? 1 : 1 + 0.9 * (1 - soft)
     this.machine.floats(this.law).set([
@@ -387,6 +391,11 @@ export class Rig {
     }
     if ((this.failed && !this.tearing) || (test !== FATIGUE && this.travel >= TRAVEL[test] && !this.tearing) || this.cycles >= 40) this.finished = true
     this.rip(rate)
+  }
+
+  /** The force on the machine in kN, or the torque in N·m. */
+  get measured() {
+    return this.test === PULL || this.test === FATIGUE ? (this.load * PULL_AREA) / 1000 : this.test === CRUSH ? (this.load * CRUSH_AREA) / 1000 : this.load
   }
 
   /** The horizontal value of the curve. */

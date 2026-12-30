@@ -9,19 +9,19 @@ import { Panel } from "./panel"
 type Of<Kind extends Adjustable["kind"]> = Extract<Adjustable, { kind: Kind }>
 type Props<Kind extends Adjustable["kind"]> = { setting: Of<Kind>; value: number; onChange: (value: number) => void }
 
-const pictures = import.meta.glob<string>("../previews/lab/*.webp", { eager: true, query: "?url", import: "default" })
+const pictures = import.meta.glob<string>("../previews/{lab,solver}/*.webp", { eager: true, query: "?url", import: "default" })
 
-/** An upright slider at the side of the picture: a thermometer on the left or a piston on the right. */
-export function Upright({ setting, value, onChange }: Props<"range">) {
+/** An upright slider at the side of the picture. It sets a goal and shows what is `measured` now. It looks like a thermometer for heat and a piston for everything else. */
+export function Upright({ setting, value, measured, onChange }: Props<"range"> & { measured?: string }) {
   const { min, max, step, label } = setting
   return (
     <Panel bare label={label} className="grid w-12 justify-items-center gap-1 text-xs">
-      <span className="tabular-nums">{reading(setting, value)}</span>
-      <div className="h-[26dvh] max-h-52">
+      <span className="whitespace-nowrap tabular-nums">{measured ?? reading(setting, value)}</span>
+      <div className="h-[20dvh] md:h-[26dvh] max-h-52">
         <Slider
           aria-label={label}
           orientation="vertical"
-          data-look={setting.place === "left" ? "heat" : "load"}
+          data-look={setting.key === "temperature" ? "heat" : "load"}
           className="gauge [&>div]:min-h-0 [&>div]:w-12 [&>div]:items-center"
           min={min}
           max={max}
@@ -46,7 +46,7 @@ export function Menu({ setting, value, onChange }: Props<"choice">) {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" sideOffset={8} className="w-auto min-w-40">
           <DropdownMenuRadioGroup value={String(value)} onValueChange={(next) => onChange(Number(next))}>
-            {setting.options.map((option, i) => <DropdownMenuRadioItem key={option} value={String(i)} className="h-9">{option}</DropdownMenuRadioItem>)}
+            {setting.options.map((option, i) => <DropdownMenuRadioItem key={option} value={String(i)} closeOnClick className="h-9">{option}</DropdownMenuRadioItem>)}
           </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -54,10 +54,10 @@ export function Menu({ setting, value, onChange }: Props<"choice">) {
   )
 }
 
-type StripsProps = { ref: Ref<HTMLElement>; settings: Of<"choice">[]; values: Record<string, number>; onChange: (key: string, value: number) => void }
+type StripsProps = { scene: string; ref: Ref<HTMLElement>; settings: Of<"choice">[]; values: Record<string, number>; onChange: (key: string, value: number) => void }
 
 /** Rows of pictures, one for each choice. */
-export function Pictures({ ref, settings, values, onChange }: StripsProps) {
+export function Pictures({ ref, scene, settings, values, onChange }: StripsProps) {
   return (
     <Panel firm ref={ref} label="Settings" className="mx-auto grid w-full max-w-3xl gap-0.5 p-1 sm:grid-flow-col">
       {settings.map((setting) => (
@@ -67,7 +67,7 @@ export function Pictures({ ref, settings, values, onChange }: StripsProps) {
             return (
               <Button key={option} variant="ghost" aria-pressed={chosen} className="h-auto min-w-0 flex-col gap-0 p-0.5" onClick={() => onChange(setting.key, i)}>
                 <img
-                  src={pictures[`../previews/lab/${setting.key}-${i}.webp`]}
+                  src={pictures[`../previews/${scene}/${setting.key}-${i}.webp`]}
                   alt=""
                   width={128}
                   height={96}

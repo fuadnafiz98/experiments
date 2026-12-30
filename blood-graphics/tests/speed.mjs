@@ -56,6 +56,14 @@ for (const [structure, name] of ["aluminium", "magnesium", "Mg17Al12"].entries()
   })
 }
 {
+  const { BEAM, HOLE, Solid } = await import("../src/scenes/solid.ts")
+  for (const [part, name] of [[HOLE, "plate"], [BEAM, "beam"]]) {
+    const solid = new Solid({ reserve, call, floats: (block, count = block.count) => floats({ at: block.at, count }) })
+    solid.begin(part, 1, 0.4)
+    measure(`Stress solver, ${name}, one round`, () => solid.advance(solid.furthest, 1), 150, 10)
+  }
+}
+{
   const planes = Array.from({ length: 6 }, () => reserve(480 * 288))
   const [phase, heat, cosine, sine, born, grain] = planes
   const image = reserve(480 * 288 * 2)

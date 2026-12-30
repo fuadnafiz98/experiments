@@ -165,3 +165,18 @@ pub fn pieces_step(mut state: [f32], mut speed: [f32], local: [f32], mut bodies:
 pub fn pieces_knock(state: [f32], mut speed: [f32], local: [f32], mut bodies: [f32], ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32, strength: f32) -> u32 {
     graphics.pieces.knock(state, mut speed, local, mut bodies, ox, oy, oz, dx, dy, dz, strength)
 }
+
+@export("blood_graphics_solid_mesh")
+pub fn solid_mesh(kind: u32, nu: u32, nv: u32, a: f32, b: f32, mut nodes: [f32], mut held: [f32]) {
+    graphics.solid.mesh(kind, nu, nv, a, b, mut nodes, mut held)
+}
+
+@export("blood_graphics_solid_solve")
+pub fn solid_solve(nodes: [f32], held: [f32], mut u: [f32], mut past: [f32], mut now: [f32], mut band: [f32], mut push: [f32], law: [f32], mut out: [f32], nu: u32, nv: u32, drive: f32) -> f32 {
+    graphics.solid.solve(nodes, held, mut u, mut past, mut now, mut band, mut push, law, mut out, nu, nv, drive)
+}
+
+@export("blood_graphics_solid_gather")
+pub fn solid_gather(now: [f32], mut out: [f32], mut count: [f32], nu: u32, nv: u32) {
+    graphics.solid.gather(now, mut out, mut count, nu, nv)
+}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { anvil, ball, bed, BRIGHT, hammer, lowerGrip, lowerPlate, ram, turned, upperGrip, upperPlate } from "../src/scenes/parts.ts"
+import { anvil, ball, bed, BRIGHT, hammer, lowerGrip, lowerPlate, ram, turned, plateFoot, plateTop, pusher, upperGrip, upperPlate, wall } from "../src/scenes/parts.ts"
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
@@ -48,6 +48,10 @@ const machines = {
   "bend support": [anvil(2, 6), 0.05],
   "impact support": [anvil(1.7, 6), 0.05],
   bed: [bed(0, 23), 0.05],
+  "upper plate clamp": [plateTop(), -0.9],
+  "lower plate clamp": [plateFoot(), 0.05],
+  "beam wall": [wall(), 0.05],
+  "beam pusher": [pusher(), -0.9],
 }
 
 for (const [name, [model, lowest]] of Object.entries(machines))

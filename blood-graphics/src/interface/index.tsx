@@ -30,6 +30,7 @@ function Interface() {
   const [failure, setFailure] = useState("")
   const dock = useRef<HTMLElement>(null)
   const top = useRef<HTMLElement>(null)
+  const chart = useRef<HTMLDivElement>(null)
   const info = SCENES.find((item) => item.id === scene)!
   const settings = adjustable(scene)
   const main = settings.filter((setting) => !setting.extra)
@@ -68,10 +69,11 @@ function Interface() {
   useEffect(() => {
     if (!dock.current || !top.current) return
     const [low, high] = [dock.current, top.current]
-    const place = () => command({ type: "inset", top: high.getBoundingClientRect().bottom, bottom: innerHeight - low.getBoundingClientRect().top })
+    const place = () => command({ type: "inset", top: (innerWidth < 640 && chart.current ? chart.current : high).getBoundingClientRect().bottom, bottom: innerHeight - low.getBoundingClientRect().top })
     place()
     const watch = new ResizeObserver(place)
     watch.observe(low)
+    if (chart.current) watch.observe(chart.current)
     addEventListener("resize", place)
     return () => {
       watch.disconnect()
@@ -112,13 +114,15 @@ function Interface() {
           </Panel>
         </header>
         <div className="flex items-start justify-between gap-2">
-          {curve ? <Readout curve={curve} /> : <span />}
-          {main.map((setting) => setting.kind === "choice" && setting.place === "top" && (
-            <Menu key={setting.key} setting={setting} value={values[scene][setting.key]} onChange={(value) => change(setting.key, value)} />
-          ))}
+          <div ref={chart}>{curve && <Readout curve={curve} />}</div>
+          <div className="grid justify-items-end gap-1.5">
+            {main.map((setting) => setting.kind === "choice" && setting.place === "top" && (
+              <Menu key={setting.key} setting={setting} value={values[scene][setting.key]} onChange={(value) => change(setting.key, value)} />
+            ))}
+          </div>
         </div>
-        <div className="flex min-h-0 grow items-center justify-between">
-          {sides.map((setting) => <Upright key={setting.key} setting={setting} value={values[scene][setting.key]} onChange={(value) => change(setting.key, value)} />)}
+        <div className="flex min-h-0 grow items-end justify-between sm:items-center">
+          {sides.map((setting) => <Upright key={setting.key} setting={setting} measured={curve?.readings?.[setting.key]} value={values[scene][setting.key]} onChange={(value) => change(setting.key, value)} />)}
         </div>
         <div className="mx-auto flex w-full max-w-3xl items-end justify-between gap-3">
           <p className={`rounded-xl bg-popover/90 px-2.5 py-1.5 text-xs ring-1 ring-foreground/10 transition-opacity duration-150 ease-out ${tried[scene] ? "opacity-0" : ""}`} aria-hidden={tried[scene]}>{info.tap}</p>
@@ -132,7 +136,7 @@ function Interface() {
           )}
         </div>
         {shown.length > 0
-          ? <Pictures ref={dock} settings={shown} values={values[scene]} onChange={change} />
+          ? <Pictures ref={dock} scene={scene} settings={shown} values={values[scene]} onChange={change} />
           : <Dock
               ref={dock}
               settings={main}
