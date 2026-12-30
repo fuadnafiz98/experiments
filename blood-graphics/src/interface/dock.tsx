@@ -35,14 +35,14 @@ export function Dock({ ref, className, settings, values, active, onActive, onCha
               />}
         </div>
       )}
-      <div className={`grid gap-1.5 ${COLUMNS[Math.min(settings.length, 6)]}`}>
+      <div className={`grid gap-1 sm:gap-1.5 ${COLUMNS[Math.min(settings.length, 6)]}`}>
         {settings.map((item) => {
           const open = item.key === active
           return (
             <Button
               key={item.key}
               variant="outline"
-              className={`h-12 min-w-0 justify-between gap-1 px-2 ${open ? "border-foreground dark:border-foreground" : ""}`}
+              className={`h-12 min-w-0 justify-between gap-0.5 px-1.5 sm:px-2.5 ${open ? "border-foreground dark:border-foreground" : ""}`}
               aria-expanded={open}
               aria-controls="choices"
               onClick={() => onActive(open ? null : item.key)}
