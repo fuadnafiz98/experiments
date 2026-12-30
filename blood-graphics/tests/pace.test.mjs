@@ -135,3 +135,29 @@ test("each scene keeps its own level", () => {
   pace.enter("a")
   assert.equal(pace.level.scale, 0.5)
 })
+
+/** Runs a scene whose simulation takes `simulation` milliseconds at full detail, with the given times between pictures. */
+function run(pace, frames, gap, simulation, picture = 5) {
+  for (let i = 0; i < frames; i++) {
+    pace.simulate(simulation * pace.level.detail)
+    pace.measure(picture)
+    pace.add(gap)
+  }
+}
+
+test("late pictures do not lower the detail of a simulation that is quick", () => {
+  const pace = new Pace()
+  pace.enter("scene")
+  run(pace, 600, 16.7, 3.1)
+  run(pace, 300, 25, 3.1)
+  assert.equal(pace.level.detail, 1)
+})
+
+test("detail comes back after a busy moment", () => {
+  const pace = new Pace()
+  pace.enter("scene")
+  run(pace, 300, 30, 14)
+  assert.ok(pace.level.detail < 0.8, String(pace.level.detail))
+  run(pace, 2400, 16.7, 3)
+  assert.equal(pace.level.detail, 1)
+})

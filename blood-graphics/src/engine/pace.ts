@@ -163,7 +163,7 @@ export class Pace {
     if (late && thread && !dear) return this.simplify(mean)
     if (late && graphics && graphics < WANTED * target) {
       this.from = 0
-      if (this.late >= 3 && this.simulation > 1) this.simplify(mean)
+      if (this.late >= 3 && this.work > target * 0.4 && this.simulation > target * 0.2) this.simplify(mean)
       return
     }
     const fair = graphics || mean * WANTED
@@ -206,9 +206,10 @@ export class Pace {
       level.scale = Math.min(level.scaleCeiling, level.scale * Math.min(1.18, graphics ? Math.sqrt((WANTED * this.target) / graphics) : 1.12))
     } else if (level.detail < level.detailCeiling && this.simulation < this.target * BUDGET * 0.75) {
       level.detail = Math.min(level.detailCeiling, level.detail * 1.15)
-    } else if (++this.waited >= this.patience && level.scaleCeiling < 1) {
+    } else if (++this.waited >= this.patience && (level.scaleCeiling < 1 || level.detailCeiling < 1)) {
       this.waited = 0
       level.scaleCeiling = Math.min(1, level.scaleCeiling * 1.12)
+      if (this.simulation < target * BUDGET * 0.6) level.detailCeiling = Math.min(1, level.detailCeiling * 1.2)
     }
   }
 
