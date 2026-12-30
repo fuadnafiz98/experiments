@@ -2,6 +2,8 @@ import { STOCKS } from "./toolpath"
 import { METALS, RECIPES } from "./alloys"
 import { TESTS } from "./rig"
 import { PARTS } from "./solid"
+import { PLANS } from "./carving"
+import { TESTED } from "./tested"
 
 /** Where a setting stands around the picture. Settings without a place share the panel at the bottom. */
 type Place = "left" | "right" | "top" | "pictures" | "chart"
@@ -54,6 +56,56 @@ export const SCENES: SceneInfo[] = [
       { kind: "range", key: "grow", label: "Movement", min: 1, max: 20, step: 1, value: 8, unit: "×", extra: true },
       room(true),
       { kind: "action", key: "again", label: "New part" },
+    ],
+  },
+  {
+    id: "shape",
+    name: "Shape finder",
+    about: "A full plate loses all the metal it does not need. The solver balances the forces on 21,504 small squares, takes metal from where it does little, and starts again. Engineers call this topology optimization.",
+    tap: "Tap beside a yellow arrow to turn its pull. The part grows into a new shape.",
+    settings: [
+      { kind: "choice", key: "plan", label: "Part", options: PLANS.map((plan) => plan.name), value: 0, place: "pictures" },
+      { kind: "choice", key: "view", label: "Show", options: ["Metal", "Stress", "Movement"], value: 1, place: "pictures" },
+      { kind: "range", key: "left", label: "Metal", min: 25, max: 80, step: 5, value: 40, unit: "%", place: "left" },
+      { kind: "range", key: "load", label: "Load", min: 10, max: 100, step: 5, value: 60, unit: "%", place: "right" },
+      { kind: "choice", key: "metal", label: "Material", options: METALS.map((metal) => metal.name), value: 1, place: "top" },
+      room(true),
+      { kind: "action", key: "again", label: "Full plate" },
+    ],
+  },
+  {
+    id: "stop",
+    name: "Crash stop",
+    about: "A parcel on a belt runs into a steel stop. The blow lasts a few thousandths of a second and is shown about 1,300 times slower, with the bending enlarged. The stop is solved with finite elements in three dimensions, and swings as a sum of 24 shapes.",
+    tap: "Tap to send the next parcel. Compare Steel with Urethane.",
+    settings: [
+      { kind: "choice", key: "bumper", label: "Bumper", options: ["Steel", "Urethane"], value: 0, place: "pictures" },
+      { kind: "choice", key: "view", label: "Show", options: ["Stress", "Movement"], value: 0, place: "pictures" },
+      { kind: "range", key: "speed", label: "Speed", min: 5, max: 40, step: 1, value: 20, unit: " m/min", place: "left" },
+      { kind: "range", key: "weight", label: "Weight", min: 1, max: 30, step: 1, value: 10, unit: " kg", place: "right" },
+      { kind: "choice", key: "graph", label: "Graph", options: ["Force", "Stress"], value: 0, place: "chart" },
+      { kind: "range", key: "slow", label: "Playback", min: 0.25, max: 2, step: 0.25, value: 1, unit: "×", extra: true },
+      { kind: "range", key: "grow", label: "Movement", min: 1, max: 30, step: 1, value: 10, unit: "×", extra: true },
+      { kind: "toggle", key: "mesh", label: "Elements", value: 0, extra: true },
+      room(true),
+      { kind: "action", key: "again", label: "Next parcel" },
+    ],
+  },
+  {
+    id: "tester",
+    name: "Part tester",
+    about: "Push on a real part and see how it bends, where it would break and how it swings. Each part is cut into up to 3,200 curved pieces, and the solver balances the forces on all of them. After that every load is answered at once.",
+    tap: "Tap a point to read it. Choose Swing and tap to hear the part.",
+    settings: [
+      { kind: "choice", key: "part", label: "Part", options: TESTED, value: 0, place: "pictures" },
+      { kind: "choice", key: "view", label: "Show", options: ["Stress", "Movement", "Mesh", "Swing"], value: 1, place: "pictures" },
+      { kind: "range", key: "turn", label: "Direction", min: -180, max: 180, step: 5, value: 0, unit: "°", place: "left" },
+      { kind: "range", key: "load", label: "Load", min: 0, max: 120, step: 1, value: 80, unit: "%", place: "right" },
+      { kind: "choice", key: "metal", label: "Material", options: METALS.map((metal) => metal.name), value: 1, place: "top" },
+      { kind: "choice", key: "graph", label: "Graph", options: ["Load", "Shaking"], value: 0, place: "chart" },
+      { kind: "range", key: "grow", label: "Movement", min: 1, max: 50, step: 1, value: 10, unit: "×", extra: true },
+      { kind: "toggle", key: "mesh", label: "Elements", value: 1, extra: true },
+      room(true),
     ],
   },
   {

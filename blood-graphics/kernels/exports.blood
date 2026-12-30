@@ -266,3 +266,93 @@ pub fn wing_roll(plan: [f32], air: [f32], starts: [f32], core: f32, mut wake: [f
 pub fn wing_follow(near: [f32], outer: [f32], shape: [f32], air: [f32], starts: [f32], wake: [f32], place: [f32], angle: f32, pivot: f32, step: f32, core: f32, mut out: [f32]) {
     graphics.wing.follow(near, outer, shape, air, starts, wake, place, angle, pivot, step, core, mut out)
 }
+
+@export("blood_graphics_tetra_shape")
+pub fn tetra_shape(places: [f32], parts: [u32], mut slopes: [f64], mut weight: [f32]) { graphics.tetra.shape(places, parts, mut slopes, mut weight) }
+
+@export("blood_graphics_tetra_envelope")
+pub fn tetra_envelope(parts: [u32], mut rows: [u32]) -> u32 { graphics.tetra.envelope(parts, mut rows) }
+
+@export("blood_graphics_tetra_assemble")
+pub fn tetra_assemble(slopes: [f64], parts: [u32], rows: [u32], held: [f32], poisson: f64, mut band: [f32]) {
+    graphics.tetra.assemble(slopes, parts, rows, held, poisson, mut band)
+}
+
+@export("blood_graphics_tetra_factor")
+pub fn tetra_factor(rows: [u32], mut band: [f32], from: u32, work: u32) -> u32 { graphics.tetra.factor(rows, mut band, from, work) }
+
+@export("blood_graphics_tetra_forces")
+pub fn tetra_forces(slopes: [f64], parts: [u32], held: [f32], poisson: f64, u: [f64], mut out: [f64]) {
+    graphics.tetra.forces(slopes, parts, held, poisson, u, mut out)
+}
+
+@export("blood_graphics_tetra_answer")
+pub fn tetra_answer(slopes: [f64], parts: [u32], rows: [u32], held: [f32], band: [f32], poisson: f64, b: [f64], mut x: [f64], mut left: [f64], mut spare: [f32], rounds: u32) -> f64 {
+    graphics.tetra.answer(slopes, parts, rows, held, band, poisson, b, mut x, mut left, mut spare, rounds)
+}
+
+@export("blood_graphics_tetra_stress")
+pub fn tetra_stress(slopes: [f64], parts: [u32], poisson: f64, u: [f64], mut out: [f32], mut count: [f32]) {
+    graphics.tetra.stress(slopes, parts, poisson, u, mut out, mut count)
+}
+
+@export("blood_graphics_tetra_mix")
+pub fn tetra_mix(modes: [f32], much: [f32], mut out: [f32]) -> f32 { graphics.tetra.mix(modes, much, mut out) }
+
+@export("blood_graphics_tetra_facing")
+pub fn tetra_facing(places: [f32], moves: [f32], faces: [u32], grow: f32, mut out: [f32]) { graphics.tetra.facing(places, moves, faces, grow, mut out) }
+
+@export("blood_graphics_carve_forces")
+pub fn carve_forces(stiff: [f32], sx: [f32], sy: [f32], u: [f32], v: [f32], mut fu: [f32], mut fv: [f32], nx: u32, ny: u32) {
+    graphics.carve.forces(stiff, sx, sy, u, v, mut fu, mut fv, nx, ny)
+}
+
+@export("blood_graphics_carve_diagonal")
+pub fn carve_diagonal(stiff: [f32], sx: [f32], sy: [f32], mut dx: [f32], mut dy: [f32], nx: u32, ny: u32, ease: f32) {
+    graphics.carve.diagonal(stiff, sx, sy, mut dx, mut dy, nx, ny, ease)
+}
+
+@export("blood_graphics_carve_step")
+pub fn carve_step(mut x: [f32], d: [f32], b: [f32], f: [f32]) { graphics.carve.step(mut x, d, b, f) }
+
+@export("blood_graphics_carve_blend")
+pub fn carve_blend(mut x: [f32], keep: f32, b: [f32], much: f32) { graphics.carve.blend(mut x, keep, b, much) }
+
+@export("blood_graphics_carve_product")
+pub fn carve_product(a: [f32], b: [f32]) -> f32 { graphics.carve.product(a, b) }
+
+@export("blood_graphics_carve_gather")
+pub fn carve_gather(fine: [f32], mut coarse: [f32], nx: u32, ny: u32) { graphics.carve.gather(fine, mut coarse, nx, ny) }
+
+@export("blood_graphics_carve_spread")
+pub fn carve_spread(coarse: [f32], mut fine: [f32], nx: u32, ny: u32) { graphics.carve.spread(coarse, mut fine, nx, ny) }
+
+@export("blood_graphics_carve_thin")
+pub fn carve_thin(fine: [f32], mut coarse: [f32], nx: u32) { graphics.carve.thin(fine, mut coarse, nx) }
+
+@export("blood_graphics_carve_smooth")
+pub fn carve_smooth(field: [f32], kind: [u32], sums: [f32], mut out: [f32], nx: u32, radius: f32, way: u32) {
+    graphics.carve.smooth(field, kind, sums, mut out, nx, radius, way)
+}
+
+@export("blood_graphics_carve_stiffen")
+pub fn carve_stiffen(density: [f32], mut stiff: [f32]) { graphics.carve.stiffen(density, mut stiff) }
+
+@export("blood_graphics_carve_worth")
+pub fn carve_worth(density: [f32], lean: [f32], kind: [u32], sums: [f32], u: [f32], v: [f32], mut out: [f32], nx: u32) -> f32 {
+    graphics.carve.worth(density, lean, kind, sums, u, v, mut out, nx)
+}
+
+@export("blood_graphics_carve_shift")
+pub fn carve_shift(mut field: [f32], worth: [f32], weigh: [f32], kind: [u32], share: f32, most: f32, mut spare: [f32]) -> f32 {
+    graphics.carve.shift(mut field, worth, weigh, kind, share, most, mut spare)
+}
+
+@export("blood_graphics_carve_show")
+pub fn carve_show(density: [f32], u: [f32], v: [f32], mut out: [f32], nx: u32) -> f32 { graphics.carve.show(density, u, v, mut out, nx) }
+
+@export("blood_graphics_carve_skin")
+pub fn carve_skin(field: [f32], nx: u32, high: f32, mut out: [f32], mut walls: [f32]) -> u32 { graphics.carve.skin(field, nx, high, mut out, mut walls) }
+
+@export("blood_graphics_carve_sharpen")
+pub fn carve_sharpen(field: [f32], kind: [u32], hard: f32, mut out: [f32], mut lean: [f32]) -> f32 { graphics.carve.sharpen(field, kind, hard, mut out, mut lean) }

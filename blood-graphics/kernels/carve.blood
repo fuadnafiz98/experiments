@@ -1,0 +1,425 @@
+/// Finds the lightest shape that carries a load. A flat plate is a grid of `nx` by `ny` square elements, and every
+/// element has a density between 0 and 1. The forces are balanced by conjugate gradients with a multigrid
+/// step in between, and then metal moves from where it does little to where it does much (SIMP with optimality
+/// criteria, after Sigmund, A 99 line topology optimization code, 2001). A grid has one more node than elements each way.
+namespace graphics.carve
+
+const POISSON: f32 = 0.3
+
+@inline(always)
+priv fn numbers() -> [f32; 8] {
+    let n = POISSON
+    let s = 1.0 / (1.0 - n * n)
+    [s * (0.5 - n / 6.0), s * (0.125 + n / 8.0), s * (0.0 - 0.25 - n / 12.0), s * (0.0 - 0.125 + 3.0 * n / 8.0), s * (0.0 - 0.25 + n / 12.0), s * (0.0 - 0.125 - n / 8.0), s * n / 6.0, s * (0.125 - 3.0 * n / 8.0)]
+}
+
+/// The forces that hold the plate in the shape `u`, `v`. `sx` and `sy` are springs that stand for the supports.
+@overflow(wrap)
+pub fn forces(stiff: [f32], sx: [f32], sy: [f32], u: [f32], v: [f32], mut fu: [f32], mut fv: [f32], nx: u32, ny: u32) {
+    let w = nx.to_u64()
+    let row = w + 1
+    let k = numbers()
+    let q: [simd<f32, 4>; 8] = [graphics.splat(0.0); 8]
+    for i in 0..8u64 { q[i] = graphics.splat(k[i]) }
+    for i in 0..u.len() {
+        fu[i] = sx[i] * u[i]
+        fv[i] = sy[i] * v[i]
+    }
+    for j in 0..ny.to_u64() {
+        let i: u64 = 0
+        while i < w {
+            if i + 4 <= w {
+                let a = j * row + i
+                let d = a + row
+                let e = graphics.load(stiff, j * w + i)
+                let u0 = graphics.load(u, a)
+                let v0 = graphics.load(v, a)
+                let u1 = graphics.load(u, a + 1)
+                let v1 = graphics.load(v, a + 1)
+                let u2 = graphics.load(u, d + 1)
+                let v2 = graphics.load(v, d + 1)
+                let u3 = graphics.load(u, d)
+                let v3 = graphics.load(v, d)
+                graphics.store(graphics.load(fu, a) + e * (q[0] * u0 + q[1] * v0 + q[2] * u1 + q[3] * v1 + q[4] * u2 + q[5] * v2 + q[6] * u3 + q[7] * v3), mut fu, a)
+                graphics.store(graphics.load(fv, a) + e * (q[1] * u0 + q[0] * v0 + q[7] * u1 + q[6] * v1 + q[5] * u2 + q[4] * v2 + q[3] * u3 + q[2] * v3), mut fv, a)
+                graphics.store(graphics.load(fu, a + 1) + e * (q[2] * u0 + q[7] * v0 + q[0] * u1 + q[5] * v1 + q[6] * u2 + q[3] * v2 + q[4] * u3 + q[1] * v3), mut fu, a + 1)
+                graphics.store(graphics.load(fv, a + 1) + e * (q[3] * u0 + q[6] * v0 + q[5] * u1 + q[0] * v1 + q[7] * u2 + q[2] * v2 + q[1] * u3 + q[4] * v3), mut fv, a + 1)
+                graphics.store(graphics.load(fu, d + 1) + e * (q[4] * u0 + q[5] * v0 + q[6] * u1 + q[7] * v1 + q[0] * u2 + q[1] * v2 + q[2] * u3 + q[3] * v3), mut fu, d + 1)
+                graphics.store(graphics.load(fv, d + 1) + e * (q[5] * u0 + q[4] * v0 + q[3] * u1 + q[2] * v1 + q[1] * u2 + q[0] * v2 + q[7] * u3 + q[6] * v3), mut fv, d + 1)
+                graphics.store(graphics.load(fu, d) + e * (q[6] * u0 + q[3] * v0 + q[4] * u1 + q[1] * v1 + q[2] * u2 + q[7] * v2 + q[0] * u3 + q[5] * v3), mut fu, d)
+                graphics.store(graphics.load(fv, d) + e * (q[7] * u0 + q[2] * v0 + q[1] * u1 + q[4] * v1 + q[3] * u2 + q[6] * v2 + q[5] * u3 + q[0] * v3), mut fv, d)
+                i += 4
+            } else {
+                let who: [u64; 4] = [j * row + i, j * row + i + 1, j * row + i + 1 + row, j * row + i + row]
+                let e = stiff[j * w + i]
+                let near: [u64; 32] = [0, 1, 2, 3, 4, 5, 6, 7, 2, 7, 0, 5, 6, 3, 4, 1, 4, 5, 6, 7, 0, 1, 2, 3, 6, 3, 4, 1, 2, 7, 0, 5]
+                let up: [u64; 32] = [1, 0, 7, 6, 5, 4, 3, 2, 3, 6, 5, 0, 7, 2, 1, 4, 5, 4, 3, 2, 1, 0, 7, 6, 7, 2, 1, 4, 3, 6, 5, 0]
+                for a in 0..4u64 {
+                    let su: f32 = 0.0
+                    let sv: f32 = 0.0
+                    for b in 0..4u64 {
+                        su += k[near[a * 8 + b * 2]] * u[who[b]] + k[near[a * 8 + b * 2 + 1]] * v[who[b]]
+                        sv += k[up[a * 8 + b * 2]] * u[who[b]] + k[up[a * 8 + b * 2 + 1]] * v[who[b]]
+                    }
+                    fu[who[a]] += e * su
+                    fv[who[a]] += e * sv
+                }
+                i += 1
+            }
+        }
+    }
+}
+
+/// One over the diagonal of the matrix, times `ease`.
+@overflow(wrap)
+pub fn diagonal(stiff: [f32], sx: [f32], sy: [f32], mut dx: [f32], mut dy: [f32], nx: u32, ny: u32, ease: f32) {
+    let w = nx.to_u64()
+    let row = w + 1
+    let main = numbers()[0]
+    for i in 0..dx.len() { dx[i] = 0.0 }
+    for j in 0..ny.to_u64() {
+        for i in 0..w {
+            let e = stiff[j * w + i] * main
+            let a = j * row + i
+            dx[a] += e
+            dx[a + 1] += e
+            dx[a + row] += e
+            dx[a + row + 1] += e
+        }
+    }
+    for i in 0..dx.len() {
+        dy[i] = ease / (dx[i] + sy[i])
+        dx[i] = ease / (dx[i] + sx[i])
+    }
+}
+
+/// Moves `x` towards the answer: `x += d * (b - f)`, where `f` are the forces for `x`.
+pub fn step(mut x: [f32], d: [f32], b: [f32], f: [f32]) {
+    let i: u64 = 0
+    while i + 4 <= x.len() {
+        graphics.store(graphics.load(x, i) + graphics.load(d, i) * (graphics.load(b, i) - graphics.load(f, i)), mut x, i)
+        i += 4
+    }
+    while i < x.len() {
+        x[i] += d[i] * (b[i] - f[i])
+        i += 1
+    }
+}
+
+/// `x = x * keep + b * much`
+pub fn blend(mut x: [f32], keep: f32, b: [f32], much: f32) {
+    let hold = graphics.splat(keep)
+    let share = graphics.splat(much)
+    let i: u64 = 0
+    while i + 4 <= x.len() {
+        graphics.store(graphics.load(x, i) * hold + graphics.load(b, i) * share, mut x, i)
+        i += 4
+    }
+    while i < x.len() {
+        x[i] = x[i] * keep + b[i] * much
+        i += 1
+    }
+}
+
+pub fn product(a: [f32], b: [f32]) -> f32 {
+    let sum: f64 = 0.0
+    for i in 0..a.len() { sum += a[i].to_f64() * b[i].to_f64() }
+    sum.to_f32()
+}
+
+/// Gathers what is left over at the fine nodes on a grid with half as many elements each way.
+@overflow(wrap)
+pub fn gather(fine: [f32], mut coarse: [f32], nx: u32, ny: u32) {
+    let w = nx.to_u64()
+    let h = ny.to_u64()
+    let row = w + 1
+    let wide = w / 2 + 1
+    for j in 0..h / 2 + 1 {
+        for i in 0..wide {
+            let sum: f32 = 0.0
+            for b in 0..3u64 {
+                for a in 0..3u64 {
+                    let x = i * 2 + a
+                    let y = j * 2 + b
+                    if x >= 1 && y >= 1 && x <= w + 1 && y <= h + 1 {
+                        let share: f32 = (if a == 1 { 1.0 } else { 0.5 }) * (if b == 1 { 1.0 } else { 0.5 })
+                        sum += fine[(y - 1) * row + x - 1] * share
+                    }
+                }
+            }
+            coarse[j * wide + i] = sum
+        }
+    }
+}
+
+/// Adds the movement of the coarse grid to the fine one.
+@overflow(wrap)
+pub fn spread(coarse: [f32], mut fine: [f32], nx: u32, ny: u32) {
+    let row = nx.to_u64() + 1
+    let wide = nx.to_u64() / 2 + 1
+    for j in 0..ny.to_u64() + 1 {
+        for i in 0..row {
+            let a = j / 2 * wide + i / 2
+            let right = i % 2
+            let up = (j % 2) * wide
+            fine[j * row + i] += 0.25 * (coarse[a] + coarse[a + right] + coarse[a + up] + coarse[a + up + right])
+        }
+    }
+}
+
+/// The stiffness of the elements of the coarse grid.
+@overflow(wrap)
+pub fn thin(fine: [f32], mut coarse: [f32], nx: u32) {
+    let w = nx.to_u64()
+    let wide = w / 2
+    for at in 0..coarse.len() {
+        let a = at / wide * 2 * w + at % wide * 2
+        coarse[at] = 0.25 * (fine[a] + fine[a + 1] + fine[a + w] + fine[a + w + 1])
+    }
+}
+
+/// Smooths a field over a cone, so that no bar is thinner than about its width. `kind` is 0 outside the plate, 1 where
+/// metal can go and 2 where it must stay. `sums` has the sum of the shares. `way` 0 spreads densities and 1 spreads what they are worth.
+@overflow(wrap)
+pub fn smooth(field: [f32], kind: [u32], sums: [f32], mut out: [f32], nx: u32, radius: f32, way: u32) {
+    let w = nx.to_u64()
+    let h = field.len() / w
+    let reach = radius.to_u64()
+    for i in 0..out.len() { out[i] = 0.0 }
+    for b in 0..reach * 2 + 1 {
+        for a in 0..reach * 2 + 1 {
+            let dx = a.to_f32() - reach.to_f32()
+            let dy = b.to_f32() - reach.to_f32()
+            let share = radius - (dx * dx + dy * dy).sqrt()
+            if share > 0.0 {
+                let much = graphics.splat(share)
+                for j in 0..h {
+                    if j + b >= reach && j + b < h + reach {
+                        let from = (j + b - reach) * w
+                        let i: u64 = if a < reach { reach - a } else { 0 }
+                        let end: u64 = if a > reach { w + reach - a } else { w }
+                        while i + 4 <= end {
+                            graphics.store(graphics.load(out, j * w + i) + graphics.load(field, from + i + a - reach) * much, mut out, j * w + i)
+                            i += 4
+                        }
+                        while i < end {
+                            out[j * w + i] += field[from + i + a - reach] * share
+                            i += 1
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for i in 0..out.len() {
+        if kind[i] == 0 { out[i] = 0.0 } else if way == 0 { out[i] = if kind[i] == 2 { 1.0 } else { out[i] / sums[i] } }
+    }
+}
+
+/// Pushes smoothed densities towards full or empty, more for a larger `hard`. `lean` receives the slope. Returns the sum.
+pub fn sharpen(field: [f32], kind: [u32], hard: f32, mut out: [f32], mut lean: [f32]) -> f32 {
+    let edge = (hard * 0.5).exp()
+    let top = (edge - 1.0 / edge) / (edge + 1.0 / edge)
+    let sum: f32 = 0.0
+    for i in 0..out.len() {
+        out[i] = 0.0
+        lean[i] = 0.0
+        if kind[i] == 2 { out[i] = 1.0 }
+        if kind[i] == 1 {
+            let e = (hard * (field[i] - 0.5)).exp()
+            let t = (e - 1.0 / e) / (e + 1.0 / e)
+            out[i] = 0.5 + 0.5 * t / top
+            lean[i] = 0.5 * hard * (1.0 - t * t) / top
+        }
+        sum += out[i]
+    }
+    sum
+}
+
+/// Stiffness from density: thin metal counts far less than its weight.
+pub fn stiffen(density: [f32], mut stiff: [f32]) {
+    for i in 0..stiff.len() {
+        let d = density[i]
+        stiff[i] = 0.000_1 + 0.999_9 * d * d * d
+    }
+}
+
+/// How much each element is worth, divided by its sum of shares. Returns the work of the load.
+@overflow(wrap)
+pub fn worth(density: [f32], lean: [f32], kind: [u32], sums: [f32], u: [f32], v: [f32], mut out: [f32], nx: u32) -> f32 {
+    let w = nx.to_u64()
+    let row = w + 1
+    let k = numbers()
+    let near: [u64; 64] = [0, 1, 2, 3, 4, 5, 6, 7, 1, 0, 7, 6, 5, 4, 3, 2, 2, 7, 0, 5, 6, 3, 4, 1, 3, 6, 5, 0, 7, 2, 1, 4, 4, 5, 6, 7, 0, 1, 2, 3, 5, 4, 3, 2, 1, 0, 7, 6, 6, 3, 4, 1, 2, 7, 0, 5, 7, 2, 1, 4, 3, 6, 5, 0]
+    let total: f64 = 0.0
+    for at in 0..out.len() {
+        out[at] = 0.0
+        if kind[at] != 0 {
+            let a = at / w * row + at % w
+            let q: [f32; 8] = [u[a], v[a], u[a + 1], v[a + 1], u[a + row + 1], v[a + row + 1], u[a + row], v[a + row]]
+            let sum: f32 = 0.0
+            for i in 0..8u64 {
+                let line: f32 = 0.0
+                for j in 0..8u64 { line += k[near[i * 8 + j]] * q[j] }
+                sum += line * q[i]
+            }
+            let d = density[at]
+            total += (sum * d * d * d).to_f64()
+            if kind[at] == 1 { out[at] = 3.0 * d * d * sum * lean[at] / sums[at] }
+        }
+    }
+    total.to_f32()
+}
+
+/// Moves metal to where it is worth more, so that `share` of the plate is left. `weigh` has what one unit of each
+/// element adds to the whole. Returns the largest change.
+pub fn shift(mut field: [f32], worth: [f32], weigh: [f32], kind: [u32], share: f32, most: f32, mut spare: [f32]) -> f32 {
+    let area: f32 = 0.0
+    for i in 0..field.len() { if kind[i] == 1 { area += weigh[i] } }
+    let low: f32 = 0.0
+    let high: f32 = 1.0
+    for i in 0..field.len() { if kind[i] == 1 { high = std.f32.max(high, worth[i] / weigh[i]) } }
+    low = high * 0.000_000_001
+    high *= 10.0
+    for _ in 0..36 {
+        let middle = (low * high).sqrt()
+        let sum: f32 = 0.0
+        for i in 0..field.len() {
+            if kind[i] == 1 {
+                let old = field[i]
+                let wanted = old * (std.f32.max(worth[i], 0.0) / (weigh[i] * middle)).sqrt()
+                let next = std.f32.min(std.f32.min(1.0, old + most), std.f32.max(std.f32.max(0.001, old - most), wanted))
+                spare[i] = next
+                sum += next * weigh[i]
+            }
+        }
+        if sum > share * area { low = middle } else { high = middle }
+    }
+    let change: f32 = 0.0
+    for i in 0..field.len() {
+        if kind[i] == 1 {
+            change = std.f32.max(change, (spare[i] - field[i]).abs())
+            field[i] = spare[i]
+        }
+    }
+    change
+}
+
+/// Four values per node for the picture: density, von Mises stress, movement and nothing. Stresses are for a
+/// stiffness of 1 and elements with a side of 1. Returns the highest stress in the metal.
+@overflow(wrap)
+pub fn show(density: [f32], u: [f32], v: [f32], mut out: [f32], nx: u32) -> f32 {
+    let w = nx.to_u64()
+    let row = w + 1
+    let h = density.len() / w
+    let highest: f32 = 0.0
+    for i in 0..out.len() { out[i] = 0.0 }
+    let scale = 1.0 / (1.0 - POISSON * POISSON)
+    for j in 0..h {
+        for i in 0..w {
+            let a = j * row + i
+            let d = density[j * w + i]
+            let ex = 0.5 * (u[a + 1] - u[a] + u[a + row + 1] - u[a + row])
+            let ey = 0.5 * (v[a + row] - v[a] + v[a + row + 1] - v[a + 1])
+            let g = 0.5 * (u[a + row] - u[a] + u[a + row + 1] - u[a + 1] + v[a + 1] - v[a] + v[a + row + 1] - v[a + row])
+            let sx = scale * (ex + POISSON * ey)
+            let sy = scale * (ey + POISSON * ex)
+            let t = scale * (1.0 - POISSON) * 0.5 * g
+            let stress = (sx * sx - sx * sy + sy * sy + 3.0 * t * t).sqrt() * d.sqrt()
+            if d > 0.5 { highest = std.f32.max(highest, stress) }
+            for k in 0..4u64 {
+                let n = (a + k % 2 + k / 2 * row) * 4
+                out[n] += 0.25 * d
+                out[n + 1] += stress * d
+                out[n + 3] += d
+            }
+        }
+    }
+    for n in 0..u.len() {
+        out[n * 4 + 1] /= std.f32.max(out[n * 4 + 3], 0.000_01)
+        out[n * 4 + 2] = (u[n] * u[n] + v[n] * v[n]).sqrt()
+    }
+    highest
+}
+
+/// The outline of the metal as triangles, six values per corner: place and direction. The first ones are the top at
+/// the height `high`, the rest are the walls down to `-high`. Returns the number of corners, with those of the walls in the upper 16 bits divided by 6.
+@overflow(wrap)
+pub fn skin(field: [f32], nx: u32, high: f32, mut out: [f32], mut walls: [f32]) -> u32 {
+    let row = nx.to_u64() + 1
+    let h = field.len() / row - 1
+    let count: u64 = 0
+    let sides: u64 = 0
+    let ring: [f32; 24] = [0.0; 24]
+    let cx: [f32; 4] = [0.0, 1.0, 1.0, 0.0]
+    let cy: [f32; 4] = [0.0, 0.0, 1.0, 1.0]
+    for j in 0..h {
+        for i in 0..nx.to_u64() {
+            let a = j * row + i
+            let f: [f32; 4] = [field[a] - 0.5, field[a + 1] - 0.5, field[a + row + 1] - 0.5, field[a + row] - 0.5]
+            if f[0] > 0.0 || f[1] > 0.0 || f[2] > 0.0 || f[3] > 0.0 {
+                let corners: u64 = 0
+                for k in 0..4u64 {
+                    let n = (k + 1) % 4
+                    if f[k] > 0.0 {
+                        ring[corners * 3] = cx[k]
+                        ring[corners * 3 + 1] = cy[k]
+                        ring[corners * 3 + 2] = 0.0
+                        corners += 1
+                    }
+                    if (f[k] > 0.0) != (f[n] > 0.0) {
+                        let t = f[k] / (f[k] - f[n])
+                        ring[corners * 3] = cx[k] + (cx[n] - cx[k]) * t
+                        ring[corners * 3 + 1] = cy[k] + (cy[n] - cy[k]) * t
+                        ring[corners * 3 + 2] = if f[k] > 0.0 { 1.0 } else { 2.0 }
+                        corners += 1
+                    }
+                }
+                for k in 1..corners - 1 {
+                    if count + 3 <= out.len() / 3 {
+                        let who: [u64; 3] = [0, k, k + 1]
+                        for p in 0..3u64 {
+                            out[count * 3] = i.to_f32() + ring[who[p] * 3]
+                            out[count * 3 + 1] = j.to_f32() + ring[who[p] * 3 + 1]
+                            out[count * 3 + 2] = high
+                            count += 1
+                        }
+                    }
+                }
+                for k in 0..corners {
+                    let n = (k + 1) % corners
+                    if ring[k * 3 + 2] == 1.0 && ring[n * 3 + 2] == 2.0 && sides + 6 <= walls.len() / 6 {
+                        let who: [u64; 6] = [k, n, n, k, n, k]
+                        let tall: [f32; 6] = [0.0 - high, 0.0 - high, high, 0.0 - high, high, high]
+                        for p in 0..6u64 {
+                            let x = ring[who[p] * 3]
+                            let y = ring[who[p] * 3 + 1]
+                            walls[sides * 6] = i.to_f32() + x
+                            walls[sides * 6 + 1] = j.to_f32() + y
+                            walls[sides * 6 + 2] = tall[p]
+                            let gx: f32 = 0.0
+                            let gy: f32 = 0.0
+                            for c in 0..4u64 {
+                                let px = i + c % 2
+                                let py = j + c / 2
+                                let share = (if c % 2 == 0 { 1.0 - x } else { x }) * (if c / 2 == 0 { 1.0 - y } else { y })
+                                let l = if px > 0 { px - 1 } else { px }
+                                let r = if px + 1 < row { px + 1 } else { px }
+                                let d = if py > 0 { py - 1 } else { py }
+                                let u = if py < h { py + 1 } else { py }
+                                gx += share * (field[py * row + l] - field[py * row + r])
+                                gy += share * (field[d * row + px] - field[u * row + px])
+                            }
+                            let size = std.f32.max((gx * gx + gy * gy).sqrt(), 0.000_01)
+                            walls[sides * 6 + 3] = gx / size
+                            walls[sides * 6 + 4] = gy / size
+                            walls[sides * 6 + 5] = 0.0
+                            sides += 1
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (count / 3 + (sides / 6) * 65536).to_u32()
+}

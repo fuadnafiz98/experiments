@@ -10,21 +10,36 @@ export const HOME = "lab"
 export const EXPLORE = {
   id: "explore",
   name: "Explore",
-  title: "Explore 30 live 3D scenes: metal, fluids, atoms and light",
+  title: "Explore 33 live 3D scenes: metal, fluids, atoms and light",
   description: "Watch short previews of every scene, then open one to pull metal, stir ink, fly a wing or play with light. Everything runs live in your browser.",
-  picture: "A grid of pictures from the scenes, next to the words Explore 30 live scenes.",
+  picture: "A grid of pictures from the scenes, next to the words Explore 33 live scenes.",
 }
 
 export const PAGES: Record<string, Page> = {
   lab: {
     title: "Break metal in 3D: an interactive materials test lab",
-    description: "Pull, crush, bend, twist and hit aluminium, magnesium and glass until they fail. Then stir ink, light flames and melt crystals in 29 more live scenes.",
+    description: "Pull, crush, bend, twist and hit aluminium, magnesium and glass until they fail. Then stir ink, light flames and melt crystals in 32 more live scenes.",
     picture: "A yellow hammer with warning stripes tearing a bent aluminium bar, next to the words Break metal in 3D.",
   },
   solver: {
     title: "Stress solver: see where a metal part breaks first",
     description: "Load and heat a plate with a hole, slot or notch, or bend a beam. Live finite elements show the weakest spot, yielding and Mohr's circle in your browser.",
     picture: "An aluminium plate coloured by stress, brightest beside its round hole.",
+  },
+  shape: {
+    title: "Shape finder: watch a part lose the metal it can spare",
+    description: "Live topology optimization in your browser. A full plate is carved into the lightest shape that carries the load. Turn a force and it grows into a new one.",
+    picture: "A metal bridge part with slender struts between its holes, coloured by stress.",
+  },
+  stop: {
+    title: "Crash stop: a 3D impact, a thousandth of a second long",
+    description: "A parcel hits a steel stop. See the stress run through the rods in slow motion, and compare a steel bumper with urethane in live 3D finite elements.",
+    picture: "A steel stop on two rods, red where they bend, as a parcel hits it.",
+  },
+  tester: {
+    title: "Part tester: bend a wrench, beam or bracket in live 3D",
+    description: "Push on real 3D parts and see how they bend, where they break and how they ring. Quadratic finite elements, solved in your browser with a hand check.",
+    picture: "A bent beam coloured by its movement, over the outline of its first shape.",
   },
   slip: {
     title: "Why aluminium 6061 is strong: dislocations in 3D",

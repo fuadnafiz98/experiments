@@ -2,6 +2,9 @@ import { Atoms } from "../scenes/atoms"
 import { SCENES } from "../scenes/catalog"
 import { Milling } from "../scenes/milling"
 import { Rotor } from "../scenes/rotor"
+import { Shape } from "../scenes/shape"
+import { Stop } from "../scenes/stop"
+import { Tester } from "../scenes/tester"
 import { Wing } from "../scenes/wing"
 import { Bay } from "../scenes/bay"
 import { Chimes } from "../scenes/chimes"
@@ -47,7 +50,7 @@ const CLASSES: Record<string, SceneClass> = {
   chimes: Chimes, lab: Lab, slip: Slip, ink: Ink, galaxy: Galaxy, solver: Solver,
   soap: Soap, flames: Flames, convection: Convection, patterns: Patterns,
   smoke: Smoke, gold: Gold, marbling: Marbling, giant: Giant, tunnel: Tunnel,
-  ribbed: Ribbed, rings: Rings, interference: Interference, lathe: Lathe, bay: Bay, milling: Milling, rotor: Rotor, wing: Wing,
+  ribbed: Ribbed, rings: Rings, interference: Interference, lathe: Lathe, bay: Bay, milling: Milling, rotor: Rotor, wing: Wing, tester: Tester, shape: Shape, stop: Stop,
 }
 
 const MOST_PIXELS = 3840 * 2160

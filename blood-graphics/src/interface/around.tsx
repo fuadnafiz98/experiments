@@ -9,7 +9,7 @@ import { Panel } from "./panel"
 type Of<Kind extends Adjustable["kind"]> = Extract<Adjustable, { kind: Kind }>
 type Props<Kind extends Adjustable["kind"]> = { setting: Of<Kind>; value: number; onChange: (value: number) => void }
 
-const pictures = import.meta.glob<string>("../previews/{lab,solver}/*.webp", { eager: true, query: "?url", import: "default" })
+const pictures = import.meta.glob<string>("../previews/{lab,solver,shape,stop,tester}/*.webp", { eager: true, query: "?url", import: "default" })
 
 /** An upright slider at the side of the picture. It sets a goal and shows what is `measured` now. It looks like a thermometer for heat and a piston for everything else. */
 export function Upright({ setting, value, measured, onChange }: Props<"range"> & { measured?: string }) {

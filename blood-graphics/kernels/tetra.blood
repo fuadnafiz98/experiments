@@ -1,0 +1,444 @@
+/// Finite elements for three-dimensional parts, made of curved tetrahedra with ten nodes and four integration
+/// points. Everything is solved for a stiffness of 1 and a density of 1, and scaled to a metal afterwards.
+///
+/// `slopes` has 31 values for every integration point: the slopes of the ten corner functions in x, y and z, and
+/// the volume that belongs to it. The matrix is stored row by row from its first value that is not zero up to the
+/// diagonal. `rows` has the first column of every node and where its three rows start.
+namespace graphics.tetra
+
+const POINT: u64 = 31
+
+/// Works out the slopes and shares the volume of every element between its nodes as lumped weight.
+@overflow(wrap)
+pub fn shape(places: [f32], parts: [u32], mut slopes: [f64], mut weight: [f32]) {
+    let near: f64 = 0.585_410_196_624_968_5
+    let far: f64 = 0.138_196_601_125_010_5
+    let elements = parts.len() / 10
+    let dr: [f64; 10] = [0.0; 10]
+    let ds: [f64; 10] = [0.0; 10]
+    let dt: [f64; 10] = [0.0; 10]
+    for e in 0..elements {
+        let share: [f64; 10] = [0.0; 10]
+        let whole: f64 = 0.0
+        let sum: f64 = 0.0
+        for g in 0..4u64 {
+            let r = if g == 1 { near } else { far }
+            let s = if g == 2 { near } else { far }
+            let t = if g == 3 { near } else { far }
+            let q = 1.0 - r - s - t
+            dr[0] = 1.0 - 4.0 * q
+            ds[0] = dr[0]
+            dt[0] = dr[0]
+            dr[1] = 4.0 * r - 1.0
+            ds[2] = 4.0 * s - 1.0
+            dt[3] = 4.0 * t - 1.0
+            dr[4] = 4.0 * (q - r)
+            ds[4] = 0.0 - 4.0 * r
+            dt[4] = ds[4]
+            dr[5] = 4.0 * s
+            ds[5] = 4.0 * r
+            dt[5] = 0.0
+            dr[6] = 0.0 - 4.0 * s
+            ds[6] = 4.0 * (q - s)
+            dt[6] = dr[6]
+            dr[7] = 0.0 - 4.0 * t
+            ds[7] = dr[7]
+            dt[7] = 4.0 * (q - t)
+            dr[8] = 0.0
+            ds[8] = 4.0 * t
+            dt[8] = 4.0 * s
+            dr[9] = 4.0 * t
+            ds[9] = 0.0
+            dt[9] = 4.0 * r
+            let m: [f64; 9] = [0.0; 9]
+            for k in 0..10u64 {
+                let at = parts[e * 10 + k].to_u64() * 3
+                for c in 0..3u64 {
+                    let x = places[at + c].to_f64()
+                    m[c] += dr[k] * x
+                    m[3 + c] += ds[k] * x
+                    m[6 + c] += dt[k] * x
+                }
+            }
+            let a = m[4] * m[8] - m[5] * m[7]
+            let b = m[5] * m[6] - m[3] * m[8]
+            let c = m[3] * m[7] - m[4] * m[6]
+            let size = m[0] * a + m[1] * b + m[2] * c
+            let at = (e * 4 + g) * POINT
+            for k in 0..10u64 {
+                slopes[at + k * 3] = (a * dr[k] + (m[2] * m[7] - m[1] * m[8]) * ds[k] + (m[1] * m[5] - m[2] * m[4]) * dt[k]) / size
+                slopes[at + k * 3 + 1] = (b * dr[k] + (m[0] * m[8] - m[2] * m[6]) * ds[k] + (m[2] * m[3] - m[0] * m[5]) * dt[k]) / size
+                slopes[at + k * 3 + 2] = (c * dr[k] + (m[1] * m[6] - m[0] * m[7]) * ds[k] + (m[0] * m[4] - m[1] * m[3]) * dt[k]) / size
+            }
+            let volume = size.abs() / 24.0
+            slopes[at + 30] = volume
+            whole += volume
+            let n: [f64; 10] = [q * (2.0 * q - 1.0), r * (2.0 * r - 1.0), s * (2.0 * s - 1.0), t * (2.0 * t - 1.0), 4.0 * q * r, 4.0 * r * s, 4.0 * q * s, 4.0 * q * t, 4.0 * s * t, 4.0 * r * t]
+            for k in 0..10u64 {
+                share[k] += n[k] * n[k] * volume
+                sum += n[k] * n[k] * volume
+            }
+        }
+        for k in 0..10u64 { weight[parts[e * 10 + k].to_u64()] += (share[k] / sum * whole).to_f32() }
+    }
+}
+
+/// Finds the first column of every node and where its rows start. Returns the size of the matrix.
+@overflow(wrap)
+pub fn envelope(parts: [u32], mut rows: [u32]) -> u32 {
+    let nodes = rows.len() / 2
+    for i in 0..nodes { rows[i * 2] = i.to_u32() }
+    for e in 0..parts.len() / 10 {
+        let first: u32 = 0xffff_ffff
+        for k in 0..10u64 { first = std.num.min(first, parts[e * 10 + k]) }
+        for k in 0..10u64 {
+            let at = parts[e * 10 + k].to_u64() * 2
+            rows[at] = std.num.min(rows[at], first)
+        }
+    }
+    let size: u32 = 0
+    for i in 0..nodes {
+        rows[i * 2 + 1] = size
+        size += (i.to_u32() - rows[i * 2]) * 9 + 9
+    }
+    size
+}
+
+/// Adds the stiffness of all elements. `held` is 1 for the nodes that cannot move.
+@overflow(wrap)
+pub fn assemble(slopes: [f64], parts: [u32], rows: [u32], held: [f32], poisson: f64, mut band: [f32]) {
+    let lame = poisson / ((1.0 + poisson) * (1.0 - 2.0 * poisson))
+    let shear = 0.5 / (1.0 + poisson)
+    for i in 0..band.len() { band[i] = 0.0 }
+    for e in 0..parts.len() / 10 {
+        for a in 0..10u64 {
+            let i = parts[e * 10 + a].to_u64()
+            for b in 0..10u64 {
+                let j = parts[e * 10 + b].to_u64()
+                if j <= i && held[i] == 0.0 && held[j] == 0.0 {
+                    let sum: [f64; 9] = [0.0; 9]
+                    for g in 0..4u64 {
+                        let at = (e * 4 + g) * POINT
+                        let volume = slopes[at + 30]
+                        for r in 0..3u64 {
+                            for c in 0..3u64 { sum[r * 3 + c] += slopes[at + a * 3 + r] * slopes[at + b * 3 + c] * volume }
+                        }
+                    }
+                    let trace = (sum[0] + sum[4] + sum[8]) * shear
+                    let start = rows[i * 2 + 1].to_u64()
+                    let long = (i - rows[i * 2].to_u64()) * 3 + 3
+                    let column = (j - rows[i * 2].to_u64()) * 3
+                    for r in 0..3u64 {
+                        for c in 0..3u64 {
+                            let value = lame * sum[r * 3 + c] + shear * sum[c * 3 + r] + if r == c { trace } else { 0.0 }
+                            band[start + r * long + column + c] += value.to_f32()
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for i in 0..held.len() {
+        if held[i] != 0.0 {
+            let long = (i - rows[i * 2].to_u64()) * 3 + 3
+            for r in 0..3u64 { band[rows[i * 2 + 1].to_u64() + r * long + long - 3 + r] = 1.0 }
+        }
+    }
+}
+
+/// Turns the matrix into its Cholesky factor from the node `from` on, until about `work` products are done. The
+/// diagonal holds one over the root. Returns the next node. Three rows are worked on at once.
+@overflow(wrap)
+pub fn factor(rows: [u32], mut band: [f32], from: u32, work: u32) -> u32 {
+    let nodes = rows.len() / 2
+    let done: u64 = 0
+    let i = from.to_u64()
+    while i < nodes && done < work.to_u64() {
+        let first = rows[i * 2].to_u64()
+        let long = (i - first) * 3 + 3
+        let ra = rows[i * 2 + 1].to_u64()
+        let rb = ra + long
+        let rc = rb + long
+        for j in first..i {
+            let other = rows[j * 2].to_u64()
+            let start = if other > first { other } else { first }
+            let count = (j - start) * 3
+            let row = (j - other) * 3 + 3
+            let skip = (start - first) * 3
+            let at = (j - first) * 3
+            done += count * 9 + 60
+            for d in 0..3u64 {
+                let base = rows[j * 2 + 1].to_u64() + d * row
+                let along = base + (start - other) * 3
+                let sa = graphics.splat(0.0)
+                let sb = graphics.splat(0.0)
+                let sc = graphics.splat(0.0)
+                let ta = graphics.splat(0.0)
+                let tb = graphics.splat(0.0)
+                let tc = graphics.splat(0.0)
+                let k: u64 = 0
+                while k + 8 <= count {
+                    let one = graphics.load(band, along + k)
+                    let two = graphics.load(band, along + k + 4)
+                    sa = sa + graphics.load(band, ra + skip + k) * one
+                    sb = sb + graphics.load(band, rb + skip + k) * one
+                    sc = sc + graphics.load(band, rc + skip + k) * one
+                    ta = ta + graphics.load(band, ra + skip + k + 4) * two
+                    tb = tb + graphics.load(band, rb + skip + k + 4) * two
+                    tc = tc + graphics.load(band, rc + skip + k + 4) * two
+                    k += 8
+                }
+                let xa = std.simd.f32x4.reduce_add(sa + ta)
+                let xb = std.simd.f32x4.reduce_add(sb + tb)
+                let xc = std.simd.f32x4.reduce_add(sc + tc)
+                while k < count + d {
+                    let one = band[along + k]
+                    xa += band[ra + skip + k] * one
+                    xb += band[rb + skip + k] * one
+                    xc += band[rc + skip + k] * one
+                    k += 1
+                }
+                let over = band[base + row - 3 + d]
+                band[ra + at + d] = (band[ra + at + d] - xa) * over
+                band[rb + at + d] = (band[rb + at + d] - xb) * over
+                band[rc + at + d] = (band[rc + at + d] - xc) * over
+            }
+        }
+        for r in 0..3u64 {
+            let row = ra + r * long
+            for d in 0..r + 1 {
+                let other = ra + d * long
+                let sum: f32 = 0.0
+                let wide = graphics.splat(0.0)
+                let count = long - 3 + d
+                let k: u64 = 0
+                while k + 4 <= count {
+                    wide = wide + graphics.load(band, row + k) * graphics.load(band, other + k)
+                    k += 4
+                }
+                sum = std.simd.f32x4.reduce_add(wide)
+                while k < count {
+                    sum += band[row + k] * band[other + k]
+                    k += 1
+                }
+                let left = band[row + long - 3 + d] - sum
+                band[row + long - 3 + d] = if d == r { 1.0 / std.f32.max(left, 0.000_000_1).sqrt() } else { left * band[other + long - 3 + d] }
+            }
+        }
+        i += 1
+    }
+    i.to_u32()
+}
+
+@overflow(wrap)
+priv fn back_and_forth(rows: [u32], band: [f32], mut x: [f32]) {
+    let nodes = rows.len() / 2
+    for i in 0..nodes {
+        let from = rows[i * 2].to_u64() * 3
+        let long = i * 3 + 3 - from
+        for r in 0..3u64 {
+            let row = rows[i * 2 + 1].to_u64() + r * long
+            let count = long - 3 + r
+            let wide = graphics.splat(0.0)
+            let k: u64 = 0
+            while k + 4 <= count {
+                wide = wide + graphics.load(band, row + k) * graphics.load(x, from + k)
+                k += 4
+            }
+            let sum = std.simd.f32x4.reduce_add(wide)
+            while k < count {
+                sum += band[row + k] * x[from + k]
+                k += 1
+            }
+            x[i * 3 + r] = (x[i * 3 + r] - sum) * band[row + count]
+        }
+    }
+    for n in 0..nodes {
+        let i = nodes - 1 - n
+        let from = rows[i * 2].to_u64() * 3
+        let long = i * 3 + 3 - from
+        for q in 0..3u64 {
+            let r = 2 - q
+            let row = rows[i * 2 + 1].to_u64() + r * long
+            let count = long - 3 + r
+            let value = x[i * 3 + r] * band[row + count]
+            x[i * 3 + r] = value
+            let wide = graphics.splat(value)
+            let k: u64 = 0
+            while k + 4 <= count {
+                graphics.store(graphics.load(x, from + k) - wide * graphics.load(band, row + k), mut x, from + k)
+                k += 4
+            }
+            while k < count {
+                x[from + k] -= band[row + k] * value
+                k += 1
+            }
+        }
+    }
+}
+
+/// The strain at an integration point, as `xx`, `yy`, `zz`, `xy`, `yz`, `zx`.
+@inline(always)
+@overflow(wrap)
+priv fn strain(slopes: [f64], at: u64, parts: [u32], e: u64, u: [f64]) -> [f64; 6] {
+    let s: [f64; 6] = [0.0; 6]
+    for k in 0..10u64 {
+        let n = parts[e * 10 + k].to_u64() * 3
+        let x = slopes[at + k * 3]
+        let y = slopes[at + k * 3 + 1]
+        let z = slopes[at + k * 3 + 2]
+        s[0] += x * u[n]
+        s[1] += y * u[n + 1]
+        s[2] += z * u[n + 2]
+        s[3] += y * u[n] + x * u[n + 1]
+        s[4] += z * u[n + 1] + y * u[n + 2]
+        s[5] += x * u[n + 2] + z * u[n]
+    }
+    s
+}
+
+/// The forces that hold a part in the shape `u`.
+@overflow(wrap)
+pub fn forces(slopes: [f64], parts: [u32], held: [f32], poisson: f64, u: [f64], mut out: [f64]) {
+    let lame = poisson / ((1.0 + poisson) * (1.0 - 2.0 * poisson))
+    let shear = 0.5 / (1.0 + poisson)
+    for i in 0..out.len() { out[i] = 0.0 }
+    for e in 0..parts.len() / 10 {
+        for g in 0..4u64 {
+            let at = (e * 4 + g) * POINT
+            let volume = slopes[at + 30]
+            let s = strain(slopes, at, parts, e, u)
+            let even = lame * (s[0] + s[1] + s[2])
+            let xx = (even + 2.0 * shear * s[0]) * volume
+            let yy = (even + 2.0 * shear * s[1]) * volume
+            let zz = (even + 2.0 * shear * s[2]) * volume
+            let xy = shear * s[3] * volume
+            let yz = shear * s[4] * volume
+            let zx = shear * s[5] * volume
+            for k in 0..10u64 {
+                let n = parts[e * 10 + k].to_u64() * 3
+                let x = slopes[at + k * 3]
+                let y = slopes[at + k * 3 + 1]
+                let z = slopes[at + k * 3 + 2]
+                out[n] += x * xx + y * xy + z * zx
+                out[n + 1] += x * xy + y * yy + z * yz
+                out[n + 2] += x * zx + y * yz + z * zz
+            }
+        }
+    }
+    for i in 0..held.len() { if held[i] != 0.0 { for c in 0..3u64 { out[i * 3 + c] = 0.0 } } }
+}
+
+/// Finds the shape `x` under the forces `b`. The factor is only single precision, so what is left over is solved
+/// again `rounds` times. Returns the share of the forces that is out of balance at the end.
+@overflow(wrap)
+pub fn answer(slopes: [f64], parts: [u32], rows: [u32], held: [f32], band: [f32], poisson: f64, b: [f64], mut x: [f64], mut left: [f64], mut spare: [f32], rounds: u32) -> f64 {
+    let whole: f64 = 0.0
+    for i in 0..x.len() {
+        x[i] = 0.0
+        left[i] = if held[i / 3] != 0.0 { 0.0 } else { b[i] }
+        whole += left[i] * left[i]
+    }
+    let miss: f64 = 1.0
+    for _ in 0..rounds {
+        for i in 0..x.len() { spare[i] = left[i].to_f32() }
+        back_and_forth(rows, band, mut spare)
+        for i in 0..x.len() { x[i] += spare[i].to_f64() }
+        forces(slopes, parts, held, poisson, x, mut left)
+        let sum: f64 = 0.0
+        for i in 0..x.len() {
+            left[i] = if held[i / 3] != 0.0 { 0.0 } else { b[i] - left[i] }
+            sum += left[i] * left[i]
+        }
+        miss = (sum / whole).sqrt()
+    }
+    miss
+}
+
+/// Carries the six stresses of a shape from the integration points to the nodes and averages them there.
+@overflow(wrap)
+pub fn stress(slopes: [f64], parts: [u32], poisson: f64, u: [f64], mut out: [f32], mut count: [f32]) {
+    let lame = poisson / ((1.0 + poisson) * (1.0 - 2.0 * poisson))
+    let shear = 0.5 / (1.0 + poisson)
+    let ends: [u64; 12] = [0, 1, 1, 2, 0, 2, 0, 3, 2, 3, 1, 3]
+    for i in 0..out.len() { out[i] = 0.0 }
+    for i in 0..count.len() { count[i] = 0.0 }
+    for e in 0..parts.len() / 10 {
+        let here: [f32; 24] = [0.0; 24]
+        let all: [f32; 6] = [0.0; 6]
+        for g in 0..4u64 {
+            let s = strain(slopes, (e * 4 + g) * POINT, parts, e, u)
+            let even = lame * (s[0] + s[1] + s[2])
+            for c in 0..6u64 {
+                let value = (if c < 3 { even + 2.0 * shear * s[c] } else { shear * s[c] }).to_f32()
+                here[g * 6 + c] = value
+                all[c] += value
+            }
+        }
+        for k in 0..10u64 {
+            let n = parts[e * 10 + k].to_u64()
+            count[n] += 1.0
+            for c in 0..6u64 {
+                let value = if k < 4 { here[k * 6 + c] } else { 0.5 * (here[ends[k * 2 - 8] * 6 + c] + here[ends[k * 2 - 7] * 6 + c]) }
+                out[n * 6 + c] += 2.236_068 * value - 0.309_017 * all[c]
+            }
+        }
+    }
+    for i in 0..out.len() { out[i] /= count[i / 6] }
+}
+
+/// Adds up the modes for the nodes of the skin. `modes` has nine rows of `rows of four` nodes for every mode: the
+/// movement and the six stresses. `out` receives the movement and the von Mises stress. Returns the highest stress.
+@overflow(wrap)
+pub fn mix(modes: [f32], much: [f32], mut out: [f32]) -> f32 {
+    let nodes = out.len() / 4
+    let highest = graphics.splat(0.0)
+    let i: u64 = 0
+    while i < nodes {
+        let v: [simd<f32, 4>; 9] = [graphics.splat(0.0); 9]
+        for m in 0..much.len() {
+            let share = graphics.splat(much[m])
+            let from = m * nodes * 9 + i
+            for c in 0..9u64 { v[c] = v[c] + graphics.load(modes, from + c * nodes) * share }
+        }
+        let a = v[3] - v[4]
+        let b = v[4] - v[5]
+        let c = v[5] - v[3]
+        let square = (a * a + b * b + c * c) * graphics.splat(0.5) + (v[6] * v[6] + v[7] * v[7] + v[8] * v[8]) * graphics.splat(3.0)
+        let mises = square * graphics.inverse_root(square + graphics.splat(0.000_000_000_1))
+        highest = std.simd.f32x4.max(highest, mises)
+        let w: [f32; 16] = [0.0; 16]
+        graphics.store(v[0], mut w, 0)
+        graphics.store(v[1], mut w, 4)
+        graphics.store(v[2], mut w, 8)
+        graphics.store(mises, mut w, 12)
+        for k in 0..4u64 { for n in 0..4u64 { out[(i + k) * 4 + n] = w[n * 4 + k] } }
+        i += 4
+    }
+    std.simd.f32x4.reduce_max(highest)
+}
+
+/// The directions of a bent skin. `faces` has three nodes of the skin and the three corners that share a direction.
+@overflow(wrap)
+pub fn facing(places: [f32], moves: [f32], faces: [u32], grow: f32, mut out: [f32]) {
+    for i in 0..out.len() { out[i] = 0.0 }
+    for f in 0..faces.len() / 6 {
+        let p: [f32; 9] = [0.0; 9]
+        for k in 0..3u64 {
+            let n = faces[f * 6 + k].to_u64() * 4
+            for c in 0..3u64 { p[k * 3 + c] = places[n + c] + moves[n + c] * grow }
+        }
+        let ax = p[3] - p[0]
+        let ay = p[4] - p[1]
+        let az = p[5] - p[2]
+        let bx = p[6] - p[0]
+        let by = p[7] - p[1]
+        let bz = p[8] - p[2]
+        for k in 0..3u64 {
+            let n = faces[f * 6 + 3 + k].to_u64() * 4
+            out[n] += ay * bz - az * by
+            out[n + 1] += az * bx - ax * bz
+            out[n + 2] += ax * by - ay * bx
+        }
+    }
+}

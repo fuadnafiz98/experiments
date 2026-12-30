@@ -43,6 +43,10 @@ export class Kernel {
     return new Uint32Array(this.exports.memory.buffer, block.at, count)
   }
 
+  doubles(block: Block, count = block.count) {
+    return new Float64Array(this.exports.memory.buffer, block.at, count)
+  }
+
   bytes(block: Block, count = block.count) {
     return new Uint8Array(this.exports.memory.buffer, block.at, count)
   }
