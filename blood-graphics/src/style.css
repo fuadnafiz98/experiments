@@ -1,3 +1,43 @@
 @import "@workspace/ui/globals.css";
 @source "./interface";
 @source "../node_modules/@workspace/ui/src/components";
+
+@utility gauge {
+  --fill: var(--sheen-from);
+  --dark: color-mix(in oklch, var(--fill), var(--background) 55%);
+  --line: color-mix(in oklch, var(--foreground), transparent 45%);
+
+  &[data-look="heat"] {
+    --fill: var(--destructive);
+  }
+  & > div::after {
+    content: "";
+    position: absolute;
+    inset: 0.25rem calc(50% - 1.125rem) 0.25rem auto;
+    width: 0.5rem;
+    background:
+      repeating-linear-gradient(to top, var(--line) 0 1px, transparent 1px calc(25% - 0.25px)) right / 100% 100% no-repeat,
+      repeating-linear-gradient(to top, var(--line) 0 1px, transparent 1px calc(5% - 0.05px)) left / 50% 100% no-repeat;
+  }
+  & [data-slot="slider-track"] {
+    width: 0.625rem;
+    overflow: visible;
+    background: linear-gradient(to right, color-mix(in oklch, var(--foreground), transparent 70%), color-mix(in oklch, var(--background), transparent 45%) 35% 75%, color-mix(in oklch, var(--foreground), transparent 80%));
+    outline: 1px solid color-mix(in oklch, var(--foreground), transparent 75%);
+  }
+  & [data-slot="slider-range"] {
+    border-radius: 9999px;
+    background: linear-gradient(to right, var(--dark), var(--fill) 38%, var(--dark));
+  }
+  & [data-slot="slider-thumb"] {
+    width: 1.125rem;
+    height: 0.375rem;
+    border: 0;
+    border-radius: 9999px;
+    background: linear-gradient(to right, var(--sheen-to), var(--sheen-from) 38%, var(--sheen-to));
+    box-shadow: var(--shadow-tactile);
+  }
+  & [data-slot="slider-thumb"]::after {
+    inset: -1.25rem -0.875rem;
+  }
+}

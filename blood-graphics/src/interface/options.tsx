@@ -36,7 +36,7 @@ export function Options({ info, settings, values, onChange }: Props) {
   const [heard, setHeard] = useState(true)
   return (
     <Popover>
-      <PopoverTrigger render={<Button variant="ghost" size="icon-lg" aria-label="About and more settings" />}><Settings2Icon /></PopoverTrigger>
+      <PopoverTrigger render={<Button variant="ghost" size="icon" aria-label="About and more settings" />}><Settings2Icon /></PopoverTrigger>
       <PopoverContent align="end" sideOffset={10} className="max-h-[calc(100dvh-5rem)] gap-4 overflow-y-auto p-4">
         <PopoverHeader>
           <PopoverTitle>{info.name}</PopoverTitle>

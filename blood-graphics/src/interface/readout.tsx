@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Button } from "@workspace/ui/components/button"
 import { ChevronDownIcon, ChevronUpIcon } from "@workspace/ui/components/icons"
+import { Panel } from "./panel"
 import type { Curve } from "../engine/messages"
 
 function scale({ points }: Curve, width: number, height: number) {
@@ -59,13 +60,13 @@ function Chart({ curve, side, base }: { curve: Curve; side: string[]; base: stri
 }
 
 /** The measurement of the scene in one line. It opens into a chart. */
-export function Readout({ curve, className }: { curve: Curve; className: string }) {
-  const [open, setOpen] = useState(() => matchMedia("(min-width: 768px)").matches)
+export function Readout({ curve }: { curve: Curve }) {
+  const [open, setOpen] = useState(() => matchMedia("(min-width: 768px) and (min-height: 600px)").matches)
   const [side, base] = curve.axes.map((axis) => axis.split(", "))
   const { path } = scale(curve, 44, 20)
   return (
-    <section aria-label={`${side[0]} by ${base[0].toLowerCase()}`} className={`w-fit ${className}`}>
-      <Button variant="ghost" size="lg" aria-expanded={open} className="w-full justify-start aria-expanded:bg-transparent" onClick={() => setOpen(!open)}>
+    <Panel label={`${side[0]} by ${base[0].toLowerCase()}`} className="w-fit p-0.5">
+      <Button variant="ghost" aria-expanded={open} className="w-full justify-start aria-expanded:bg-transparent" onClick={() => setOpen(!open)}>
         {open
           ? <span className="text-muted-foreground">{side[0]}</span>
           : <svg width={44} height={20} aria-hidden><path d={path} fill="none" strokeWidth={2} strokeLinejoin="round" className="stroke-muted-foreground" /></svg>}
@@ -73,6 +74,6 @@ export function Readout({ curve, className }: { curve: Curve; className: string 
         <span className="ml-auto">{open ? <ChevronUpIcon /> : <ChevronDownIcon />}</span>
       </Button>
       {open && <Chart curve={curve} side={side} base={base} />}
-    </section>
+    </Panel>
   )
 }

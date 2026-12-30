@@ -13,9 +13,9 @@ export function Gallery({ scene, onChoose }: { scene: string; onChoose: (id: str
   const step = (by: number) => onChoose(SCENES[(at + by + SCENES.length) % SCENES.length].id)
   return (
     <nav aria-label="Scenes" className="flex items-center">
-      <Button variant="ghost" size="icon-lg" aria-label="Previous scene" onClick={() => step(-1)}><ChevronLeftIcon /></Button>
+      <Button variant="ghost" size="icon" aria-label="Previous scene" onClick={() => step(-1)}><ChevronLeftIcon /></Button>
       <Drawer open={open} onOpenChange={setOpen} showSwipeHandle>
-        <DrawerTrigger render={<Button variant="ghost" size="lg" className="min-w-30" />}>
+        <DrawerTrigger render={<Button variant="ghost" className="min-w-26" />}>
           {SCENES[at].name}
           <ChevronDownIcon data-icon="inline-end" />
         </DrawerTrigger>
@@ -38,7 +38,7 @@ export function Gallery({ scene, onChoose }: { scene: string; onChoose: (id: str
           </ul>
         </DrawerContent>
       </Drawer>
-      <Button variant="ghost" size="icon-lg" aria-label="Next scene" onClick={() => step(1)}><ChevronRightIcon /></Button>
+      <Button variant="ghost" size="icon" aria-label="Next scene" onClick={() => step(1)}><ChevronRightIcon /></Button>
     </nav>
   )
 }

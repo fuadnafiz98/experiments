@@ -19,7 +19,7 @@ Twelve real-time 3D scenes for the web. The simulations are written in [Blood](h
 
 Tap or click a scene to act on it: strike a crystal, place a needle, play a bar or drop a black hole. In Ink, dragging stirs the fluid. Elsewhere, drag to turn, scroll or pinch to zoom. The arrow keys, `+` and `-` do the same when the picture has focus. A scene opens directly from its address, such as `#dendrites`.
 
-The name at the top opens a gallery of the scenes. The buttons at the bottom show the main settings and their values: press one to open its choices above, and tap the scene to close them. The button at the top right explains the scene and holds the other settings.
+The name at the top opens a gallery of the scenes. The buttons at the bottom show the main settings and their values: press one to open its choices above, and tap the scene to close them. The Test lab arranges them around the specimen instead: heat on the left, load on the right, the material at the top right, and pictures of the tests and looks at the bottom. Panels are see-through until you touch them. The button at the top right explains the scene and holds the other settings.
 
 ## Light and colour
 

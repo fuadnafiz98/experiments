@@ -1,11 +1,11 @@
 import type { Ref } from "react"
+import { Panel } from "./panel"
 import { Button } from "@workspace/ui/components/button"
 import { ChevronDownIcon, ChevronUpIcon } from "@workspace/ui/components/icons"
 import { Choice, Range, reading, type Adjustable } from "./controls"
 
 type Props = {
   ref: Ref<HTMLElement>
-  className: string
   settings: Adjustable[]
   values: Record<string, number>
   active: string | null
@@ -16,11 +16,11 @@ type Props = {
 const COLUMNS = ["", "grid-cols-1", "grid-cols-2", "grid-cols-3", "grid-cols-2 sm:grid-cols-4", "grid-cols-3 sm:grid-cols-5", "grid-cols-3 sm:grid-cols-6"]
 
 /** A button for each main setting with its value. The open setting shows its choices above the buttons. */
-export function Dock({ ref, className, settings, values, active, onActive, onChange }: Props) {
+export function Dock({ ref, settings, values, active, onActive, onChange }: Props) {
   const setting = settings.find((item) => item.key === active)
   const change = (value: number) => setting && onChange(setting.key, value)
   return (
-    <section ref={ref} aria-label="Settings" className={`mx-auto grid w-full max-w-3xl gap-1.5 p-1.5 ${className}`}>
+    <Panel ref={ref} label="Settings" className="mx-auto grid w-full max-w-3xl gap-1.5 p-1.5">
       {setting && (
         <div id="choices" role="group" aria-label={setting.label} className="flex justify-center">
           {setting.kind === "range"
@@ -55,6 +55,6 @@ export function Dock({ ref, className, settings, values, active, onActive, onCha
           )
         })}
       </div>
-    </section>
+    </Panel>
   )
 }

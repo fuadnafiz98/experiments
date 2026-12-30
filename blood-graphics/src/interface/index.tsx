@@ -6,14 +6,14 @@ import type { Curve } from "../engine/messages"
 import { command, initial, listen } from "../main"
 import { SCENES } from "../scenes/catalog"
 import type { Adjustable } from "./controls"
+import { Menu, Pictures, Upright } from "./around"
 import { Dock } from "./dock"
 import { Gallery } from "./gallery"
 import { Labels } from "./labels"
 import { Options } from "./options"
+import { Panel } from "./panel"
 import { Readout } from "./readout"
 import "../style.css"
-
-const surface = "pointer-events-auto rounded-xl bg-popover text-popover-foreground shadow-float ring-1 ring-foreground/10"
 
 const adjustable = (id: string) =>
   SCENES.find((item) => item.id === id)!.settings.filter((setting): setting is Adjustable => setting.kind !== "action")
@@ -33,6 +33,8 @@ function Interface() {
   const info = SCENES.find((item) => item.id === scene)!
   const settings = adjustable(scene)
   const main = settings.filter((setting) => !setting.extra)
+  const sides = (["left", "right"] as const).flatMap((place) => main.filter((setting) => setting.kind === "range").filter((setting) => setting.place === place))
+  const shown = main.filter((setting) => setting.kind === "choice").filter((setting) => setting.place === "pictures")
   const action = info.settings.find((setting) => setting.kind === "action")
   const active = chosen[scene] ?? null
 
@@ -75,7 +77,7 @@ function Interface() {
       watch.disconnect()
       removeEventListener("resize", place)
     }
-  }, [failure])
+  }, [failure, scene])
 
   function choose(id: string) {
     setScene(id)
@@ -90,7 +92,7 @@ function Interface() {
 
   if (failure)
     return (
-      <div role="alert" className={`fixed inset-x-4 top-4 mx-auto max-w-md p-4 text-sm ${surface}`}>
+      <div role="alert" className={`fixed inset-x-4 top-4 mx-auto max-w-md p-4 text-sm rounded-xl bg-popover text-popover-foreground shadow-float ring-1 ring-foreground/10`}>
         <h1 className="mb-1 font-semibold text-title">The scene stopped</h1>
         <p className="text-muted-foreground">{failure}</p>
       </div>
@@ -99,35 +101,46 @@ function Interface() {
   return (
     <>
       <Labels />
-      <div className="pointer-events-none fixed inset-3 flex flex-col gap-2 text-sm">
+      <div className="pointer-events-none fixed inset-3 flex flex-col gap-1.5 text-sm">
         <header ref={top} className="flex items-start justify-between gap-2">
-          <div className={`p-1 ${surface}`}><Gallery scene={scene} onChoose={choose} /></div>
-          <div className={`flex p-1 ${surface}`}>
-            <Button variant="ghost" size="lg" className="min-w-14" onClick={() => { setPlaying(!playing); command({ type: "play", playing: !playing }) }}>
+          <Panel className="p-0.5"><Gallery scene={scene} onChoose={choose} /></Panel>
+          <Panel className="flex p-0.5">
+            <Button variant="ghost" className="min-w-14" onClick={() => { setPlaying(!playing); command({ type: "play", playing: !playing }) }}>
               {playing ? "Pause" : "Play"}
             </Button>
             <Options info={info} settings={settings.filter((setting) => setting.extra)} values={values[scene]} onChange={change} />
-          </div>
+          </Panel>
         </header>
-        {curve && <Readout curve={curve} className={surface} />}
-        <div className="mx-auto mt-auto flex w-full max-w-3xl items-end justify-between gap-3">
-          <p className={`px-3 py-2 transition-opacity duration-150 ease-out ${surface} ${tried[scene] ? "opacity-0" : ""}`} aria-hidden={tried[scene]}>{info.tap}</p>
+        <div className="flex items-start justify-between gap-2">
+          {curve ? <Readout curve={curve} /> : <span />}
+          {main.map((setting) => setting.kind === "choice" && setting.place === "top" && (
+            <Menu key={setting.key} setting={setting} value={values[scene][setting.key]} onChange={(value) => change(setting.key, value)} />
+          ))}
+        </div>
+        <div className="flex min-h-0 grow items-center justify-between">
+          {sides.map((setting) => <Upright key={setting.key} setting={setting} value={values[scene][setting.key]} onChange={(value) => change(setting.key, value)} />)}
+        </div>
+        <div className="mx-auto flex w-full max-w-3xl items-end justify-between gap-3">
+          <p className={`rounded-xl bg-popover/55 px-2.5 py-1.5 text-xs ring-1 ring-foreground/10 transition-opacity duration-150 ease-out ${tried[scene] ? "opacity-0" : ""}`} aria-hidden={tried[scene]}>{info.tap}</p>
           {action && (
-            <Button variant="secondary" size="lg" className="pointer-events-auto" onClick={() => command({ type: "act", key: action.key })}>
-              <RefreshIcon data-icon="inline-start" />
-              {action.label}
-            </Button>
+            <Panel>
+              <Button variant="ghost" onClick={() => command({ type: "act", key: action.key })}>
+                <RefreshIcon data-icon="inline-start" />
+                {action.label}
+              </Button>
+            </Panel>
           )}
         </div>
-        <Dock
-          ref={dock}
-          className={surface}
-          settings={main}
-          values={values[scene]}
-          active={active}
-          onActive={(key) => setChosen((all) => ({ ...all, [scene]: key }))}
-          onChange={change}
-        />
+        {shown.length > 0
+          ? <Pictures ref={dock} settings={shown} values={values[scene]} onChange={change} />
+          : <Dock
+              ref={dock}
+              settings={main}
+              values={values[scene]}
+              active={active}
+              onActive={(key) => setChosen((all) => ({ ...all, [scene]: key }))}
+              onChange={change}
+            />}
       </div>
     </>
   )

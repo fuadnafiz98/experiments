@@ -12,7 +12,7 @@ import { anvil, ball, bed, hammer, indexed, lowerGrip, lowerPlate, ram, upperGri
 import { pitch } from "./elements"
 import type { Frame, Scene } from "./scene"
 
-const VIEWS = [[94, 0.45], [62, 1.1], [74, 1.3], [94, 0.45], [62, 1.3], [66, 1.3], [94, 0.45]]
+const VIEWS = [[94, 0.45], [62, 1.1], [74, 1.55], [94, 0.45], [62, 1.3], [66, 1.6], [94, 0.45]]
 
 /** Glass splinters that turn as they move. */
 const CHIP_VERTEX = `${HEAD}

@@ -1,9 +1,12 @@
 import { METALS, RECIPES } from "./alloys"
 import { TESTS } from "./rig"
 
+/** Where a setting stands around the picture. Settings without a place share the panel at the bottom. */
+type Place = "left" | "right" | "top" | "pictures"
+
 export type Setting =
-  | { kind: "range"; key: string; label: string; min: number; max: number; step: number; value: number; unit?: string; extra?: boolean }
-  | { kind: "choice"; key: string; label: string; options: string[]; value: number; extra?: boolean }
+  | { kind: "range"; key: string; label: string; min: number; max: number; step: number; value: number; unit?: string; extra?: boolean; place?: Place }
+  | { kind: "choice"; key: string; label: string; options: string[]; value: number; extra?: boolean; place?: Place }
   | { kind: "toggle"; key: string; label: string; value: number; extra?: boolean }
   | { kind: "action"; key: string; label: string }
 
@@ -21,12 +24,12 @@ export const SCENES: SceneInfo[] = [
     about: "Break metal the way a quality lab does. The metal stretches, yields and tears, and the pieces fall and bounce.",
     tap: "Tap the specimen to strike it. Drag Load to pull by hand.",
     settings: [
-      { kind: "choice", key: "test", label: "Test", options: TESTS, value: 0 },
-      { kind: "choice", key: "metal", label: "Material", options: METALS.map((metal) => metal.name), value: 1 },
-      { kind: "range", key: "load", label: "Load", min: 0, max: 100, step: 1, value: 0, unit: "%" },
-      { kind: "range", key: "temperature", label: "Heat", min: 20, max: 600, step: 10, value: 20, unit: " °C" },
-      { kind: "choice", key: "view", label: "Show", options: ["Metal", "Chrome", "Stress", "Damage", "Thermal", "X-ray"], value: 0 },
-      room(false),
+      { kind: "choice", key: "test", label: "Test", options: TESTS, value: 0, place: "pictures" },
+      { kind: "choice", key: "metal", label: "Material", options: METALS.map((metal) => metal.name), value: 1, place: "top" },
+      { kind: "range", key: "load", label: "Load", min: 0, max: 100, step: 1, value: 0, unit: "%", place: "right" },
+      { kind: "range", key: "temperature", label: "Heat", min: 20, max: 600, step: 10, value: 20, unit: " °C", place: "left" },
+      { kind: "choice", key: "view", label: "Show", options: ["Metal", "Chrome", "Stress", "Damage", "Thermal", "X-ray"], value: 0, place: "pictures" },
+      room(true),
       { kind: "action", key: "again", label: "New specimen" },
       { kind: "toggle", key: "repeat", label: "Repeat", value: 1, extra: true },
     ],
