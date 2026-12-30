@@ -54,11 +54,18 @@ def _spread(x, size):
     return x
 
 
-def _changed(new, old, size=9):
-    """Return how surely each pixel differs, so that noise in still parts never flickers."""
-    size = size if min(new.shape[:2]) > size else 1
-    difference = _spread(np.abs(new - old).mean(-1), size) / (_spread(old.mean(-1), size) + 0.02)
-    return _smooth((difference - 0.025) / 0.05).astype(np.float32)
+def _changed(new, old, size=13):
+    """Return how surely each pixel differs, so that noise in still parts never flickers.
+
+    Noise in gravel or grass averages out over a small area, but a shadow or a train does not.
+    """
+    size = size if min(new.shape[:2]) > size * 2 else 1
+    difference = (new - old).mean(-1)
+    level = _spread(old.mean(-1), size) + 0.02
+    shift = _smooth((np.abs(_spread(difference, size)) / level - 0.03) / 0.05)
+    detail = _smooth((_spread(np.abs(difference), size) / level - 0.2) / 0.15)
+    sure = np.maximum(shift, detail)
+    return np.maximum(sure, _smooth(_spread(sure, size) * 2.5 - 0.5)).astype(np.float32)
 
 
 def _enlarge(picture, width, height):
