@@ -35,6 +35,8 @@ export interface Scene {
   bloom: number
   settle?: number
   grab?: boolean
+  /** Whether the scene is made of solid surfaces, whose edges are smoothed with several samples per pixel. */
+  surfaces?: boolean
   programs: Program[]
   enter(): void
   update(frame: Frame): void

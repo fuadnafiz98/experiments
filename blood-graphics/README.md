@@ -19,12 +19,12 @@ Twelve real-time 3D scenes for the web. The simulations are written in [Blood](h
 
 Tap or click a scene to act on it: strike a crystal, place a needle, play a bar or drop a black hole. In Ink, dragging stirs the fluid. Elsewhere, drag to turn, scroll or pinch to zoom. The arrow keys, `+` and `-` do the same when the picture has focus. A scene opens directly from its address, such as `#dendrites`.
 
-The name at the top opens a gallery of the scenes. The panel at the bottom shows the main settings and their values: choose one to change it. The button at the top right explains the scene and holds the other settings.
+The name at the top opens a gallery of the scenes. The buttons at the bottom show the main settings and their values: press one to open its choices above. The button at the top right explains the scene and holds the other settings.
 
 ## Light and colour
 
 - Atoms, Test lab, Al-Mg-Si and Chimes stand in a room with one broad key light, a shadow map whose edges are sharp near the contact and soft further away, a reflecting floor, contact shadows and faint light rays. `src/engine/light.ts` holds all of it. The set-up follows the lighting notes of [Bloodshot](https://github.com/anomalyco/bloodshot). No code was copied from it.
-- The rays, contact shadows and shadow edges use fewer samples when the resolution drops, and the reflection is left out at the lowest one.
+- On a slow device the rays, contact shadows and shadow edges use fewer samples, and the reflection is left out.
 - The rooms are a studio and a workshop with lamps, windows and a concrete floor. Each one has its own floor, background and reflections.
 - The machines of the test lab are modelled in `src/scenes/parts.ts` from rounded outlines that are turned or cut, with screws, knurling and threads. `src/scenes/specimen.ts` draws the specimen.
 - Metal only reflects its room and has no paint-like shading.
@@ -59,8 +59,10 @@ The kernels were built with Blood 0.0.26. Run `blood check .` and `blood lint .`
 - The first frame needs four files, about 78 kB compressed. The controls and fonts load separately.
 - Simulation and drawing run in a worker. A browser without `OffscreenCanvas` draws on the main thread.
 - The simulations stay in vector registers. Lane-by-lane functions of the standard library, such as `f32x4.sqrt` and `f32x4.to_u32`, are replaced in `kernels/vector.blood`.
-- When frames take too long, the resolution drops. When the simulation takes too long, the number of particles, dots and time steps drops. Both rise again when there is room, and each scene keeps its own level.
-- Touch devices start at 75% resolution and 60% detail.
+- The canvas always has every pixel of the screen. The page aims for 60 frames per second. When frames take too long, the light effects are reduced first, and then the resolution inside the canvas, down to 60%. Only a device that stays below about 17 frames per second after that goes lower. When the simulation takes too long, the number of particles, dots and time steps drops. Both rise again when there is room, and each scene keeps its own level.
+- Touch devices start at 60% detail.
+- The Test lab and Chimes take two or four samples per pixel at the edges of surfaces.
+- "Highest" under Picture quality fixes the full resolution and all light effects. It draws more pixels than the screen has, up to 3840 × 2160 on computers and 6 million on touch devices, and it can be slow.
 - With reduced motion set, scenes start paused in a settled state.
 
 ## Sound and vibration

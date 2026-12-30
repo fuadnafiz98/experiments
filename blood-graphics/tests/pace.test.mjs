@@ -78,7 +78,6 @@ test("each scene keeps its own level", () => {
 
 test("a very slow start is corrected within a few frames", () => {
   const pace = new Pace()
-  pace.least = 0.27
   for (let i = 0; i < 8; i++) pace.add(16)
   for (let i = 0; i < 3; i++) pace.add(400)
   assert.ok(pace.level.scale <= 0.4)
@@ -96,4 +95,15 @@ test("a device that cannot keep a higher resolution is asked less and less often
   const gaps = raised.slice(1).map((at, i) => at - raised[i])
   assert.ok(raised.length > 3 && raised.length < 15, `${raised.length} attempts`)
   assert.ok(gaps.at(-1) > gaps[0] * 2, gaps.join(" "))
+})
+
+test("a screen with 120 frames per second keeps full quality at 60", () => {
+  const { pace } = play({ refresh: 8.33, simulation: 2, picture: 14 }, 60)
+  assert.equal(pace.level.scale, 1)
+  assert.equal(pace.level.detail, 1)
+})
+
+test("the resolution stays above the lowest scale unless nothing else helps", () => {
+  assert.ok(play({ refresh: 16.7, simulation: 2, picture: 140 }, 60).pace.level.scale >= 0.35)
+  assert.ok(play({ refresh: 16.7, simulation: 2, picture: 2000 }, 60).pace.level.scale < 0.3)
 })

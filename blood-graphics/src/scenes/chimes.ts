@@ -77,6 +77,7 @@ void main() {
 /** Bars that ring in their three lowest bending modes, 400 times slower than real and enlarged. */
 export class Chimes implements Scene {
   orbit = { yaw: 0.06, pitch: 0.78, distance: 8.6, nearest: 4, farthest: 15, low: 0.15, high: 1.5, drift: 0, fov: 0.62, spread: 1.6 }
+  surfaces = true
   bloom = 0.35
   programs: Program[]
   private bars: Program

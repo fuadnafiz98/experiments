@@ -1,5 +1,6 @@
 import type { Ref } from "react"
-import { ToggleGroup, ToggleGroupItem } from "@workspace/ui/components/toggle-group"
+import { Button } from "@workspace/ui/components/button"
+import { ChevronDownIcon, ChevronUpIcon } from "@workspace/ui/components/icons"
 import { Choice, Range, reading, type Adjustable } from "./controls"
 
 type Props = {
@@ -12,14 +13,17 @@ type Props = {
   onChange: (key: string, value: number) => void
 }
 
-/** All main settings with their values, and the one that is being changed above them. */
+const COLUMNS = ["", "grid-cols-1", "grid-cols-2", "grid-cols-3", "grid-cols-2 sm:grid-cols-4", "grid-cols-3 sm:grid-cols-5", "grid-cols-3 sm:grid-cols-6"]
+
+/** A button for each main setting with its value. The open setting shows its choices above the buttons. */
 export function Dock({ ref, className, settings, values, active, onActive, onChange }: Props) {
   const setting = settings.find((item) => item.key === active)
   const change = (value: number) => setting && onChange(setting.key, value)
   return (
-    <section ref={ref} aria-label="Settings" className={`mx-auto grid w-full max-w-2xl gap-1 p-1.5 ${className}`}>
+    <section ref={ref} aria-label="Settings" className={`mx-auto grid w-full max-w-3xl gap-2 p-2 ${className}`}>
       {setting && (
-        <div className="flex min-h-11 items-center justify-center px-1">
+        <div id="choices" role="group" aria-label={setting.label} className="grid justify-items-center gap-1 px-1 pt-1">
+          <h2 className="text-xs text-muted-foreground">{setting.kind === "range" ? "Change" : "Choose"} {setting.label.toLowerCase()}</h2>
           {setting.kind === "range"
             ? <Range setting={setting} value={values[setting.key]} onChange={change} />
             : <Choice
@@ -31,20 +35,27 @@ export function Dock({ ref, className, settings, values, active, onActive, onCha
               />}
         </div>
       )}
-      <ToggleGroup
-        aria-label="Setting to change"
-        spacing={1}
-        className="w-full max-w-full overflow-x-auto overscroll-x-contain"
-        value={active ? [active] : []}
-        onValueChange={(next) => onActive(next[0] ? String(next[0]) : null)}
-      >
-        {settings.map((item) => (
-          <ToggleGroupItem key={item.key} value={item.key} className="h-12 grow flex-col gap-0 px-2 max-md:px-1">
-            <span className="text-xs text-muted-foreground">{item.label}</span>
-            <span className="tabular-nums">{reading(item, values[item.key])}</span>
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
+      <div className={`grid gap-1.5 ${COLUMNS[Math.min(settings.length, 6)]}`}>
+        {settings.map((item) => {
+          const open = item.key === active
+          return (
+            <Button
+              key={item.key}
+              variant="outline"
+              className={`h-12 min-w-0 justify-between gap-1 px-2 ${open ? "border-foreground dark:border-foreground" : ""}`}
+              aria-expanded={open}
+              aria-controls="choices"
+              onClick={() => onActive(open ? null : item.key)}
+            >
+              <span className="grid min-w-0 text-left">
+                <span className="truncate text-xs text-muted-foreground">{item.label}</span>
+                <span className="truncate tabular-nums">{reading(item, values[item.key])}</span>
+              </span>
+              {open ? <ChevronDownIcon /> : <ChevronUpIcon />}
+            </Button>
+          )
+        })}
+      </div>
     </section>
   )
 }

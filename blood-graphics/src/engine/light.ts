@@ -30,8 +30,8 @@ float sunlight(vec3 p, vec3 n) {
     if (met < 0.5) return 1.0;
     wide = clamp(gap / met * 0.5, 0.0012, 0.022);
   }
-  float taps = floor(mix(3.0, 8.0, uQuality));
-  for (int i = 0; i < 8; i++) {
+  float taps = floor(mix(3.0, 20.0, uQuality * uQuality));
+  for (int i = 0; i < 20; i++) {
     if (float(i) >= taps) break;
     float r = sqrt((float(i) + 0.5) / taps) * wide;
     float a = turn + float(i) * 2.39996323;
@@ -97,7 +97,17 @@ vec3 steel(vec3 base, float rough, vec3 p, vec3 n, vec3 v, vec3 streak) {
   float nv = clamp(dot(n, v), 0.02, 1.0);
   vec3 c = stage(normalize(reflect(-v, n) + near), rough);
   if (uFine > 0.5 && dot(streak, streak) > 0.0001)
-    c = c * 0.4 + 0.3 * (stage(normalize(reflect(-v, normalize(n + streak)) + near), rough) + stage(normalize(reflect(-v, normalize(n - streak)) + near), rough));
+  {
+    float pairs = uQuality > 0.7 ? 3.0 : 1.0;
+    float total = 1.0;
+    for (float i = 1.0; i <= pairs; i++) {
+      vec3 lean = streak * i / pairs * (pairs > 1.0 ? 1.25 : 1.0);
+      float w = pairs > 1.0 ? exp(-i * i * 0.2) : 0.75;
+      c += w * (stage(normalize(reflect(-v, normalize(n + lean)) + near), rough) + stage(normalize(reflect(-v, normalize(n - lean)) + near), rough));
+      total += 2.0 * w;
+    }
+    c /= total;
+  }
   float nh = max(dot(n, normalize(v + uSun)), 0.0);
   float a = max(rough * rough, 0.02);
   float d = nh * nh * (a * a - 1.0) + 1.0;
@@ -190,8 +200,8 @@ void main() {
     float wide = uReach * 0.16;
     float across = min(wide / z * uTall, 0.16);
     float sum = 0.0;
-    float taps = floor(mix(5.0, 9.0, uQuality));
-    for (int i = 0; i < 9; i++) {
+    float taps = floor(mix(5.0, 18.0, uQuality * uQuality));
+    for (int i = 0; i < 18; i++) {
       if (float(i) >= taps) break;
       float s = (float(i) + turn) / taps;
       float a = (float(i) * 2.39996323 + turn * 6.2831853);

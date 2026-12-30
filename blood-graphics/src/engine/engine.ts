@@ -13,7 +13,7 @@ import { Orbitals } from "../scenes/orbitals"
 import type { Frame, Scene, SceneClass } from "../scenes/scene"
 import { Slip } from "../scenes/slip"
 import { Camera } from "./camera"
-import { Device, type Program, type Target } from "./gl"
+import { Device, type Program, type Smooth, type Target } from "./gl"
 import { BACKDROP, SCREEN } from "./glsl"
 import type { Kernel } from "./kernel"
 import type { Command, Mark, Report } from "./messages"
@@ -28,7 +28,13 @@ const CLASSES: Record<string, SceneClass> = {
   chimes: Chimes, lab: Lab, slip: Slip, ink: Ink, galaxy: Galaxy,
 }
 
-const MOST_PIXELS = 3200 * 1800
+const MOST_PIXELS = 3840 * 2160
+const MOST_TOUCH_PIXELS = 3000 * 2000
+const MOST_SMOOTH_PIXELS = 3_600_000
+
+/** A slow device first gives up shadows, rays and reflections, and only then resolution. */
+const sharpness = (effort: number) => Math.min(1, effort + 0.25, effort * 1.7)
+const richness = (effort: number) => Math.max(0, Math.min(1, (effort - 0.4) / 0.4))
 
 export class Engine {
   private device: Device
@@ -44,6 +50,9 @@ export class Engine {
   private fade = 0
   private output!: Target
   private depth!: WebGLTexture
+  private smooth: Smooth | null = null
+  private smoothable = true
+  private best = false
   private tint = tintOf("lab", 0).slice()
   private palette = 0
   private pointer = { x: 0, y: 0, active: false }
@@ -104,6 +113,11 @@ export class Engine {
         break
       case "palette":
         this.palette = command.value
+        break
+      case "picture":
+        this.best = command.best
+        this.stale = true
+        this.pace.skip()
         break
       case "act":
         this.scenes.get(this.current)?.act?.(command.key, this.frame(0))
@@ -171,24 +185,42 @@ export class Engine {
     })
   }
 
+  /** The canvas always has every pixel of the screen. The picture inside it can have fewer, or more on the best setting. */
   private fit() {
-    const { width, height, ratio } = this.size
-    const limit = Math.sqrt(Math.min(1, MOST_PIXELS / (width * height * ratio * ratio)))
-    this.pace.least = Math.min(0.5, (ratio < 2 ? 0.4 : 0.8) / (ratio * limit))
-    const scale = ratio * limit * this.pace.level.scale
-    const w = Math.max(2, Math.round(width * scale))
-    const h = Math.max(2, Math.round(height * scale))
+    const { width, height, ratio, touch } = this.size
+    const most = touch ? MOST_TOUCH_PIXELS : MOST_PIXELS
+    const full = Math.min(this.best ? Math.max(ratio, touch ? 3.5 : 3) : ratio, Math.sqrt(most / (width * height)))
+    const round = (size: number, scale: number) => Math.max(2, Math.round(size * scale))
+    const [across, down] = [round(width, full), round(height, full)]
+    const scale = full * (this.best ? 1 : sharpness(this.pace.level.scale))
+    const [w, h] = [round(width, scale), round(height, scale)]
     this.stale = false
+    if (this.canvas.width !== across || this.canvas.height !== down) {
+      this.canvas.width = across
+      this.canvas.height = down
+    }
     if (this.output?.width === w && this.output.height === h) return
     const { gl } = this.device
-    this.canvas.width = w
-    this.canvas.height = h
     this.output?.dispose()
+    this.smooth?.dispose()
+    this.smooth = null
+    this.smoothable = w * h <= MOST_SMOOTH_PIXELS
     gl.deleteTexture(this.depth ?? null)
     this.depth = this.device.texture(w, h, gl.DEPTH_COMPONENT24, gl.NEAREST)
     this.output = this.device.target(w, h, true, this.depth)
     this.post.resize(w, h)
     this.light.resize(w, h, w / width)
+  }
+
+  /** Where the scene draws: with several samples per pixel if its surfaces and the device allow it. */
+  private surface(scene: Scene) {
+    const effort = this.best ? 1 : this.pace.level.scale
+    if (!scene.surfaces || !this.smoothable || effort < 0.5) return this.output
+    if (!this.smooth) {
+      this.smooth = this.device.smooth(this.output, this.output.width / this.size.width > 2.2 ? 2 : 4)
+      this.smoothable = !!this.smooth
+    }
+    return this.smooth ?? this.output
   }
 
   private frame(dt: number): Frame {
@@ -275,25 +307,31 @@ export class Engine {
     this.kernel.spent = 0
     scene.update(frame)
     const spent = this.kernel.spent
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.output.frame)
-    gl.viewport(0, 0, this.output.width, this.output.height)
+    const surface = this.surface(scene)
+    frame.output = surface
+    gl.bindFramebuffer(gl.FRAMEBUFFER, surface.frame)
+    gl.viewport(0, 0, surface.width, surface.height)
     gl.depthMask(true)
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
     this.labels = []
-    this.light.start(this.camera, this.tint, this.output, Math.max(0, Math.min(1, (this.pace.level.scale - 0.45) / 0.4)), this.values[this.current].room ?? 0)
+    this.light.start(this.camera, this.tint, surface, this.best ? 1 : richness(this.pace.level.scale), this.values[this.current].room ?? 0)
     scene.draw(frame)
+    if (surface === this.smooth) this.smooth.settle()
     this.light.finish(this.depth)
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.output.frame)
     gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT])
     if (this.labels.length || this.labelled) this.send({ type: "labels", labels: this.fade > 0.6 ? this.labels : [] })
     this.labelled = this.labels.length > 0
-    this.post.run(this.output, this.output.width, this.output.height, this.fade * this.fade, this.time, scene.bloom)
+    this.post.run(this.output, this.canvas.width, this.canvas.height, this.fade * this.fade, this.time, scene.bloom)
     this.pace.simulate(spent)
     if (!this.reported) this.send({ type: "ready" })
     if (now - this.reported > 500) {
       this.reported = now
-      this.send({ type: "stats", rate: this.pace.rate, simulation: this.pace.simulation, scale: this.pace.level.scale, detail: this.pace.level.detail })
-      if (this.fade === 1 && this.queue.length) this.make(this.queue.shift()!)
+      this.send({ type: "stats", rate: this.pace.rate, simulation: this.pace.simulation, width: this.output.width, height: this.output.height, detail: this.pace.level.detail })
+      if (this.fade === 1 && this.queue.length) {
+        this.make(this.queue.shift()!)
+        this.pace.skip(3)
+      }
     }
   }
 }

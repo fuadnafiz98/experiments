@@ -19,12 +19,13 @@ export function Choice({ label, options, value, onChange, className = "" }: { la
   return (
     <ToggleGroup
       aria-label={label}
+      variant="outline"
       spacing={1}
       className={`flex-wrap ${className}`}
       value={[String(value)]}
       onValueChange={(next) => next[0] !== undefined && onChange(Number(next[0]))}
     >
-      {options.map((option, i) => <ToggleGroupItem key={option} value={String(i)} className="max-md:h-9">{option}</ToggleGroupItem>)}
+      {options.map((option, i) => <ToggleGroupItem key={option} value={String(i)} className="aria-pressed:bg-primary aria-pressed:text-primary-foreground max-md:h-9">{option}</ToggleGroupItem>)}
     </ToggleGroup>
   )
 }

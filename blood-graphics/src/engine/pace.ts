@@ -2,7 +2,11 @@ type Level = { scale: number; detail: number; scaleCeiling: number; detailCeilin
 
 const WINDOW = 40
 const LEAST_DETAIL = 0.25
+const LEAST = 0.35
+const LAST_RESORT = 0.12
 const BUDGET = 0.32
+/** Screens that refresh faster than 60 times a second still aim for about 60, so that the picture stays sharp. */
+const SHORTEST = 15.5
 
 export class Pace {
   rate = 0
@@ -17,8 +21,8 @@ export class Pace {
   private waited = 0
   private patience = 6
   private tried = false
-  /** The lowest scale. It depends on how many pixels the screen has. */
-  least = 0.4
+  /** The lowest scale. It only drops further when nothing else helps, as on a computer without a graphics card. */
+  least = LEAST
   private last = 0
 
   private start: { scale: number; detail: number }
@@ -38,9 +42,9 @@ export class Pace {
     this.level = this.open()
   }
 
-  skip() {
+  skip(frames = 8) {
     this.gaps = []
-    this.ignore = 8
+    this.ignore = Math.max(this.ignore, frames)
   }
 
   enter(scene: string) {
@@ -51,6 +55,7 @@ export class Pace {
     this.calm = this.stuck = this.last = this.waited = 0
     this.patience = 6
     this.tried = false
+    this.least = LEAST
     this.skip()
   }
 
@@ -72,7 +77,7 @@ export class Pace {
     const usual = sorted[sorted.length >> 1]
     this.gaps = []
     this.rate = 1000 / mean
-    this.refresh = Math.max(4, Math.min(this.refresh, usual))
+    this.refresh = Math.max(SHORTEST, Math.min(this.refresh, usual))
     const { level } = this
     const before = level.scale
     const heavy = this.simulation > this.refresh * BUDGET
@@ -86,7 +91,7 @@ export class Pace {
         this.refresh = usual
         this.stuck = this.last = 0
         Object.assign(level, this.open())
-      } else if (heavy || level.scale <= this.least || (this.stuck >= 2 && !limited)) this.simplify()
+      } else if (heavy || level.scale <= this.least || (this.stuck >= 2 && !limited)) this.simplify(mean)
       else {
         level.scaleCeiling = Math.min(level.scaleCeiling, Math.max(this.least, level.scale * 0.96))
         if (this.tried) this.patience = Math.min(96, this.patience * 2)
@@ -113,8 +118,12 @@ export class Pace {
     return true
   }
 
-  private simplify() {
+  private simplify(mean = 0) {
     const { level } = this
+    if (mean > 60 && level.detail <= LEAST_DETAIL && this.least > LAST_RESORT) {
+      this.least = LAST_RESORT
+      this.stuck = this.last = 0
+    }
     level.detailCeiling = Math.min(level.detailCeiling, level.detail)
     level.detail = Math.max(LEAST_DETAIL, level.detail * 0.75)
   }

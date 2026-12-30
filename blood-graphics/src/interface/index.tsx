@@ -107,7 +107,7 @@ function Interface() {
           </div>
         </header>
         {curve && <Readout curve={curve} className={surface} />}
-        <div className="mx-auto mt-auto flex w-full max-w-2xl items-end justify-between gap-3">
+        <div className="mx-auto mt-auto flex w-full max-w-3xl items-end justify-between gap-3">
           <p className={`px-3 py-2 transition-opacity duration-150 ease-out ${surface} ${tried[scene] ? "opacity-0" : ""}`} aria-hidden={tried[scene]}>{info.tap}</p>
           {action && (
             <Button variant="secondary" size="lg" className="pointer-events-auto" onClick={() => command({ type: "act", key: action.key })}>

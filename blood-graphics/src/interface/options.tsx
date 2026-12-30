@@ -16,13 +16,13 @@ const updated = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeSt
 type Props = { info: SceneInfo; settings: Adjustable[]; values: Record<string, number>; onChange: (key: string, value: number) => void }
 
 function Numbers() {
-  const [stats, setStats] = useState({ rate: 0, simulation: 0, scale: 1, detail: 1 })
+  const [stats, setStats] = useState({ rate: 0, simulation: 0, width: 0, height: 0, detail: 1 })
   useEffect(() => listen((report) => { if (report.type === "stats") setStats(report) }), [])
   return (
     <dl className="grid grid-cols-[1fr_auto] gap-y-1 text-xs text-muted-foreground tabular-nums">
       <dt>Frame rate</dt><dd>{stats.rate ? Math.round(stats.rate) + " fps" : "Measuring"}</dd>
       <dt>Blood simulation</dt><dd>{stats.simulation.toFixed(1)} ms</dd>
-      <dt>Resolution</dt><dd>{Math.round(stats.scale * 100)}%</dd>
+      <dt>Resolution</dt><dd>{stats.width ? `${stats.width} × ${stats.height}` : "Measuring"}</dd>
       <dt>Detail</dt><dd>{Math.round(stats.detail * 100)}%</dd>
       <dt>Last updated</dt><dd><time dateTime={BUILT_AT}>{updated}</time></dd>
     </dl>
@@ -32,6 +32,7 @@ function Numbers() {
 /** What the scene shows, its less used settings, and the settings of the whole page. */
 export function Options({ info, settings, values, onChange }: Props) {
   const [palette, setPalette] = useState(0)
+  const [picture, setPicture] = useState(0)
   const [heard, setHeard] = useState(true)
   return (
     <Popover>
@@ -59,6 +60,10 @@ export function Options({ info, settings, values, onChange }: Props) {
           Sound and vibration
           <Switch checked={heard} onCheckedChange={(on) => { setHeard(on); setFeedback(on) }} />
         </Label>
+        <div className="grid gap-1">
+          <span>Picture quality</span>
+          <Choice label="Picture quality" options={["Automatic", "Highest"]} value={picture} onChange={(value) => { setPicture(value); command({ type: "picture", best: value === 1 }) }} />
+        </div>
         <div className="grid gap-1">
           <span>Colours</span>
           <Choice label="Colours" options={PALETTES} value={palette} onChange={(value) => { setPalette(value); command({ type: "palette", value }) }} />

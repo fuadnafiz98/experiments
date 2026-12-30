@@ -121,7 +121,7 @@ export function put(model: Model, x: number, y: number, z: number, lay = 0, flip
 export function screw(size: number): Model {
   const top = size * 0.8
   return [
-    ...turned([[size * 1.35, 0], [size * 1.35, 0.06], [size * 1.02, 0.06]], BLACK, 28),
+    ...turned([[size * 0.9, 0.06], [size * 1.35, 0.06], [size * 1.35, 0]], BLACK, 28),
     ...turned([[0, top], [size, top, size * 0.16], [size, 0]], BRIGHT, 28),
     ...turned([[0, top + 0.012], [size * 0.55, top + 0.012]], BLACK, 6),
   ]
@@ -134,7 +134,7 @@ export const circle = (count: number, radius: number, y: number, size: number, s
     return put(screw(size), Math.cos(angle) * radius, y, Math.sin(angle) * radius)
   }).flat()
 
-const rod = (radius: number, low: number, high: number, finish: number) => turned([[radius, high], [radius, low]], finish, 48)
+const rod = (radius: number, low: number, high: number, finish: number) => turned([[0, high], [radius, high], [radius, low]], finish, 48)
 
 /** Half a circle as corners, clockwise from `from` in turns. */
 const half = (radius: number, from: number): Corner[] => {
@@ -148,7 +148,7 @@ const half = (radius: number, from: number): Corner[] => {
 }
 
 const chuck = (): Model => [
-  ...turned([[5.45, 3.1], [5.5, 3.5, 0.05], [6.15, 3.5, 0.2], [6.35, 2.2, 0.2], [7.1, 1.5, 0.25], [7.1, 1.1]], BRIGHT),
+  ...turned([[5.2, 3.3], [5.5, 3.5, 0.05], [6.15, 3.5, 0.2], [6.35, 2.2, 0.2], [7.1, 1.5, 0.25], [7.1, 1.1]], BRIGHT),
   ...turned([[7.1, 1.1, 0], [7.35, 1.0, 0.08], [7.35, -1.0, 0.08], [7.1, -1.1]], KNURL),
   ...turned([[7.1, -1.1], [6.7, -1.2, 0.05], [6.7, -1.5, 0.05], [8.6, -1.5, 0.22], [8.6, -2.9, 0.22], [7, -2.9]], DARK),
   ...circle(8, 7.75, -1.5, 0.42),
@@ -164,10 +164,12 @@ export const lowerGrip = (): Model => [
 /** The upper grip with its load cell, around the end of the specimen at 21. */
 export const upperGrip = (): Model => [
   ...put(chuck(), 0, 21.5, 0, 0, true),
-  ...turned([[3, 26.6], [3.4, 26.4, 0.1], [3.4, 24.4]], BRIGHT),
-  ...turned([[3.2, 30.4], [5.9, 30.4, 0.35], [5.9, 29.3]], DARK),
+  ...turned([[3.3, 25.5], [5.2, 25.5, 0.3], [5.2, 24.4]], DARK),
+  ...turned([[5.1, 24.4], [7.1, 24.4]], DARK),
+  ...turned([[3.4, 26.7], [3.4, 25.4]], BRIGHT),
+  ...turned([[2.4, 30.4], [5.9, 30.4, 0.35], [5.9, 29.3]], DARK),
   ...turned([[5.9, 29.3], [6.02, 29.2, 0.05], [6.02, 27.9, 0.05], [5.9, 27.8]], ORANGE),
-  ...turned([[5.9, 27.8], [5.9, 26.6, 0.35], [3, 26.6]], DARK),
+  ...turned([[5.9, 27.8], [5.9, 26.6, 0.35], [3.3, 26.6]], DARK),
   ...circle(6, 4.6, 30.4, 0.36),
   ...rod(2.5, 30.4, 62, THREAD),
 ]
@@ -184,14 +186,14 @@ export const hammer = (): Model => [
   ...put(block(6.75, 0.32, 7.25, 0.12, ORANGE), 0, 7, 0),
   ...[-1, 1].flatMap((side) => [-4.9, 4.9].flatMap((x) => [8.2, 11.2].flatMap((y) => put(screw(0.62), x, y, side * 7.1, side)))),
   ...[-1, 1].flatMap((side) => put(turned([[0, 0.1], [2.1, 0.1, 0.1], [2.1, 0]], BRIGHT, 48), 0, 9.7, side * 7.1, side)),
-  ...put(turned([[1.3, 3], [1.9, 2.2, 0.3], [1.9, 0]], BRIGHT, 48), 0, 12.4, 0),
+  ...put(turned([[1.1, 3], [1.9, 2.2, 0.3], [1.9, 0]], BRIGHT, 48), 0, 12.4, 0),
   ...rod(1.15, 12.4, 60, BRIGHT),
 ]
 
 /** The upper tool of the bend test. */
 export const ram = (): Model => [
   ...nose(3, 3.6, 5.6),
-  ...put(turned([[2.6, 5.2], [5.4, 5.2, 0.4], [5.4, 2], [5.52, 1.9, 0.05], [5.52, 0.9, 0.05], [5.4, 0.8], [5.4, 0, 0.4], [2, 0]], DARK), 0, 5.6, 0),
+  ...put(turned([[2.5, 5.2], [5.4, 5.2, 0.4], [5.4, 2], [5.52, 1.9, 0.05], [5.52, 0.9, 0.05], [5.4, 0.8], [5.4, 0, 0.4], [2, 0]], DARK), 0, 5.6, 0),
   ...circle(6, 4.2, 10.8, 0.4),
   ...rod(2.6, 10.8, 60, BRIGHT),
 ]
@@ -209,7 +211,7 @@ export const anvil = (radius: number, high: number): Model => {
 export const bed = (level: number, long: number): Model => [
   ...put(block(long, 0.6, 8.6, 0.25, DARK), 0, level - 0.6, 0),
   ...[-1, 1].flatMap((side) => put(block(long - 1.2, 0.03, 0.34, 0.02, BLACK), 0, level + 0.005, side * 7.4)),
-  ...put(block(long + 0.04, 0.12, 8.64, 0.04, ORANGE), 0, level - 0.82, 0),
+  ...put(block(long + 0.1, 0.14, 8.7, 0.05, ORANGE), 0, level - 0.82, 0),
 ]
 
 const rings: Corner[] = [10.4, 8.6, 6.8].flatMap((r) => [[r - 0.14, 0], [r - 0.07, -0.1], [r + 0.07, -0.1], [r + 0.14, 0]] as Corner[]).toSorted((a, b) => a[0] - b[0])
@@ -223,7 +225,7 @@ export const lowerPlate = (radius: number): Model => [
 
 export const upperPlate = (): Model => [
   ...turned([[4, 2], [10.7, 2], [11, 1.9, 0.12], [11, 0, 0.18], [0, 0]], BRIGHT, 96),
-  ...turned([[3, 5.2], [5.6, 5.2, 0.4], [6.6, 2.7, 0.3], [8.4, 2.7, 0.3], [8.4, 2]], DARK),
+  ...turned([[2.8, 5.2], [5.6, 5.2, 0.4], [6.6, 2.7, 0.3], [8.4, 2.7, 0.3], [8.4, 2]], DARK),
   ...turned([[5.62, 5], [5.74, 4.9, 0.04], [5.86, 4.5, 0.04], [5.7, 4.5]], ORANGE),
   ...circle(8, 7.5, 2.7, 0.38),
   ...rod(2.9, 5.2, 60, BRIGHT),
@@ -237,7 +239,7 @@ export const ball = (radius: number): Model => {
   })
   return [
     ...turned(sphere, BRIGHT, 96),
-    ...turned([[3, 8.4], [5.1, 8.4, 0.3], [5.1, 7.6]], DARK),
+    ...turned([[2.4, 8.4], [5.1, 8.4, 0.3], [5.1, 7.6]], DARK),
     ...turned([[5.1, 7.6], [5.3, 7.5, 0.05], [5.3, 5.9, 0.05], [5.1, 5.8]], KNURL),
     ...turned([[5.1, 5.8], [5.1, 4.6, 0.2], [4.6, 2.4, 0.15], [4.2, 2.4]], DARK),
     ...circle(6, 4, 8.4, 0.34),

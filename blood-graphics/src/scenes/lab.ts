@@ -115,7 +115,7 @@ void main() {
     float line = uBar > 0.5 ? (vPart > 1.5 ? vRest.x : vRest.x + vRest.y) : end ? length(vRest.xy) : vRest.z;
     vec3 across = normalize(vAcross + 0.0001);
     float thin = fwidth(line);
-    float cut = (grain(vec3(line * 34.0, 3.0, 7.0)) - 0.5) * smoothstep(0.03, 0.008, thin) + (grain(vec3(line * 11.0, 9.0, 2.0)) - 0.5) * 0.35 * smoothstep(0.09, 0.03, thin);
+    float cut = (grain(vec3(line * 80.0, 5.0, 4.0)) - 0.5) * 0.6 * smoothstep(0.012, 0.004, thin) + (grain(vec3(line * 34.0, 3.0, 7.0)) - 0.5) * 0.35 * smoothstep(0.03, 0.008, thin) + (grain(vec3(line * 11.0, 9.0, 2.0)) - 0.5) * 0.07 * smoothstep(0.09, 0.03, thin);
     float peel = smoothstep(0.08, 0.6, wear);
     float near = 1.0 - smoothstep(0.05, 0.25, grid);
     n = normalize(n + (across * cut * 0.05 * (1.0 - peel * 0.6) + (bumps(vRest * 1.7) * 0.035 + bumps(vRest * 5.3) * 0.03 * near) * peel) * (1.0 - uGlass));
@@ -227,6 +227,7 @@ void main() {}`
 
 export class Lab implements Scene {
   orbit: Orbit = { yaw: 0.5, pitch: 0.16, distance: 90, nearest: 24, farthest: 170, low: -0.6, high: 1.3, drift: 0.02, fov: 0.55, spread: 0.45 }
+  surfaces = true
   bloom = 0.1
   settle = 90
   programs: Program[]

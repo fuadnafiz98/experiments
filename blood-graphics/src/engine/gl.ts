@@ -80,6 +80,7 @@ export class Program {
 }
 
 export type Target = { texture: WebGLTexture; frame: WebGLFramebuffer; open: WebGLFramebuffer; width: number; height: number; dispose: () => void }
+export type Smooth = Target & { settle: () => void }
 
 export class Device {
   parallel: KHR_parallel_shader_compile | null
@@ -138,6 +139,41 @@ export class Device {
         gl.deleteTexture(texture)
         gl.deleteFramebuffer(frame)
         gl.deleteFramebuffer(open)
+      },
+    }
+  }
+
+  /** A target that takes several samples per pixel at the edges of shapes. `settle` writes them to `into` and its depth. */
+  smooth(into: Target, samples: number): Smooth | null {
+    const { gl } = this
+    const format = this.hdr ? gl.RGBA16F : gl.RGBA8
+    const most = gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES) as Int32Array | null
+    if (!most?.length || most[0] < 2) return null
+    const { width, height } = into
+    const frame = gl.createFramebuffer()
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame)
+    const buffers = [[format, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]].map(([kind, place]) => {
+      const buffer = gl.createRenderbuffer()
+      gl.bindRenderbuffer(gl.RENDERBUFFER, buffer)
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, Math.min(samples, most[0]), kind, width, height)
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, place, gl.RENDERBUFFER, buffer)
+      return buffer
+    })
+    const dispose = () => {
+      for (const buffer of buffers) gl.deleteRenderbuffer(buffer)
+      gl.deleteFramebuffer(frame)
+    }
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+      dispose()
+      return null
+    }
+    return {
+      ...into, frame, dispose,
+      settle: () => {
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, frame)
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, into.frame)
+        gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST)
+        gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT])
       },
     }
   }
