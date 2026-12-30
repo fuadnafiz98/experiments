@@ -16,6 +16,22 @@ const room = (extra: boolean): Setting => ({ kind: "choice", key: "room", label:
 
 export const SCENES: SceneInfo[] = [
   {
+    id: "lab",
+    name: "Test lab",
+    about: "Break metal the way a quality lab does. The metal stretches, yields and tears, and the pieces fall and bounce.",
+    tap: "Tap the specimen to strike it. Drag Load to pull by hand.",
+    settings: [
+      { kind: "choice", key: "test", label: "Test", options: TESTS, value: 0 },
+      { kind: "choice", key: "metal", label: "Material", options: METALS.map((metal) => metal.name), value: 1 },
+      { kind: "range", key: "load", label: "Load", min: 0, max: 100, step: 1, value: 0, unit: "%" },
+      { kind: "range", key: "temperature", label: "Heat", min: 20, max: 600, step: 10, value: 20, unit: " °C" },
+      { kind: "choice", key: "view", label: "Show", options: ["Metal", "Chrome", "Stress", "Damage", "Thermal", "X-ray"], value: 0 },
+      room(false),
+      { kind: "action", key: "again", label: "New specimen" },
+      { kind: "toggle", key: "repeat", label: "Repeat", value: 1, extra: true },
+    ],
+  },
+  {
     id: "atoms",
     name: "Atoms",
     about: "Aluminium, magnesium and Mg17Al12 atoms that move by the forces between them, about two trillion times slower than in real metal.",
@@ -31,22 +47,6 @@ export const SCENES: SceneInfo[] = [
       { kind: "toggle", key: "cycle", label: "Cycle structures", value: 1, extra: true },
       { kind: "action", key: "again", label: "New crystal" },
       room(true),
-    ],
-  },
-  {
-    id: "lab",
-    name: "Test lab",
-    about: "Break metal the way a quality lab does. The metal stretches, yields and tears, and the pieces fall and bounce.",
-    tap: "Tap the specimen to strike it. Drag Load to pull by hand.",
-    settings: [
-      { kind: "choice", key: "test", label: "Test", options: TESTS, value: 0 },
-      { kind: "choice", key: "metal", label: "Material", options: METALS.map((metal) => metal.name), value: 1 },
-      { kind: "range", key: "load", label: "Load", min: 0, max: 100, step: 1, value: 0, unit: "%" },
-      { kind: "range", key: "temperature", label: "Heat", min: 20, max: 600, step: 10, value: 20, unit: " °C" },
-      { kind: "choice", key: "view", label: "Show", options: ["Metal", "Chrome", "Stress", "Damage", "Thermal", "X-ray"], value: 0 },
-      room(false),
-      { kind: "action", key: "again", label: "New specimen" },
-      { kind: "toggle", key: "repeat", label: "Repeat", value: 1, extra: true },
     ],
   },
   {

@@ -20,7 +20,7 @@ Twelve real-time 3D scenes to tap and break: a metal test lab, Al-Mg-Si alloys, 
 
 ![An aluminium crystal with its measurements and its shadow on a studio floor](docs/screenshots/blood-graphics-atoms.jpg)
 
-![An aluminium bar broken by a falling hammer, with its load curve](docs/screenshots/blood-graphics-lab.jpg)
+![An aluminium bar folding under a falling hammer, with its load curve](docs/screenshots/blood-graphics-lab.jpg)
 
 ## [Dither Garden](dither-orchid/)
 

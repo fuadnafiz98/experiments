@@ -1,21 +1,20 @@
 import type { Block, Kernel } from "../engine/kernel"
 import { METALS, softening } from "./alloys.ts"
+import { Body, CUP, FLAT, GLASS, SLANT, TIRED, TORN, type Form } from "./body.ts"
 
 export type Machine = Pick<Kernel, "reserve" | "call" | "floats" | "words">
 
 const POINTS = 5000
 const BONDS = 38000
 const TOOLS = 4
-const PLACES = 61 ** 3
-const CELLS = 24000
-const FACES = 60000
-const CORNERS = 48000
-const CHIPS = 2000
+/** How far a crack gets through a bar that hangs together. */
+const HINGE = 0.5
+/** How much more a neck narrows than the grid of points can show. */
+const NARROW = 0.5
+const SHARDS = 70
 const PIECES = 48
 /** Gravity in units per second squared on screen, about 160 times weaker than real because time runs slower. */
 const GRAVITY = 60
-/** Values for each corner of the surface. */
-export const CORNER = 16
 const FIRM = 0.12
 /** Yield stretch of a bond for aged 6061, and the stress in MPa that one unit of load per area stands for. */
 const YIELD = 0.022
@@ -27,6 +26,15 @@ const SHAPE = [0, 1, 2, 0, 4, 3, 0]
 const PULL_AREA = Math.PI * 3.25 ** 2
 const CRUSH_AREA = Math.PI * 6.3 ** 2
 const GAUGE = 24
+const FORMS: Form[] = [
+  { long: 21, bar: false, size: [3.3, 3.3] }, { long: 8, bar: false, size: [6.3, 6.3] }, { long: 21, bar: true, size: [2.9, 3.6] },
+  { long: 21, bar: false, size: [3.3, 3.3] }, { long: 4.3, bar: false, size: [10.5, 10.5] }, { long: 18, bar: true, size: [3.6, 3.6] },
+  { long: 21, bar: false, size: [3.3, 3.3] },
+]
+/** Ticks that a crack needs to cross each specimen. Glass always breaks at once. */
+const SPLITTING = [9, 1, 26, 44, 1, 30, 60]
+/** The points keep this distance from a tool, so tools are shown this much closer. */
+const GAP = 0.45
 /** Height of the floor in every test. */
 export const FLOOR = [-25.7, -10.6, -17, -25.7, -6.85, -14, -25.7]
 
@@ -50,26 +58,18 @@ export class Rig {
   private out: Block
   private law: Block
   private home: Block
-  private frame: Block
-  private sums: Block
-  private grid: Block
-  private cubes: Block
-  private faces: Block
-  private alive: Block
-  private skin: Block
-  private crumbs: Block
   private parent: Block
   private local: Block
   private bodies: Block
-  private sides = 0
-  private seen = 0
-  private tear = 1
   private torn = 0
-  private cut = 0
+  private shards = new Float32Array(SHARDS * 7)
+  /** Extra distance that the upper grip moves after a break, so that the gap can be seen. */
+  private apart = 0
+  /** The smooth shape of the specimen. */
+  body: Body
   /** Horizontal value of the curve at the moment the specimen gave way. */
   gave = 0
-  /** Number of corners of the surface, of loose chips and of separate pieces. */
-  corners = 0
+  /** Number of glass splinters and of separate pieces. */
   chips = 0
   pieces = 0
   /** Speed of the hardest knock of a piece in the last step. */
@@ -103,14 +103,7 @@ export class Rig {
     this.bonds = machine.reserve(BONDS * 4)
     this.counts = machine.reserve(8)
     this.home = machine.reserve(POINTS * 8)
-    this.frame = machine.reserve(POINTS * 9)
-    this.sums = machine.reserve(POINTS * 15)
-    this.grid = machine.reserve(PLACES)
-    this.cubes = machine.reserve(PLACES)
-    this.faces = machine.reserve(FACES * 6)
-    this.alive = machine.reserve(CELLS)
-    this.skin = machine.reserve(CORNERS * CORNER)
-    this.crumbs = machine.reserve(CHIPS * 4)
+    this.body = new Body(machine)
     this.parent = machine.reserve(POINTS)
     this.local = machine.reserve(POINTS * 4)
     this.bodies = machine.reserve(PIECES * 24)
@@ -124,13 +117,14 @@ export class Rig {
     machine.floats(this.state).fill(0)
     machine.call("lab_build", SHAPE[test], this.state, this.speed, this.pairs, this.bonds, this.counts)
     ;[this.count, this.made] = machine.words(this.counts)
-    machine.call("skin_build", SHAPE[test], this.whole, this.home, this.frame, this.grid, this.cubes, this.faces, this.alive, this.counts)
-    this.sides = machine.words(this.counts)[2]
-    Object.assign(this, { pieces: 0, knock: 0, seen: 0, tear: 1, torn: 0, gave: 0 })
+    machine.floats(this.home).fill(1)
+    Object.assign(this, { pieces: 0, chips: 0, knock: 0, torn: 0, gave: 0, apart: 0 })
     Object.assign(this, { test, metal, travel: 0, ticks: 0, load: 0, peak: 0, broken: 0, cycles: 0, energy: 0, failed: false, finished: false, way: 1, turned: 0, swing: 0 })
     this.drop = PACE[IMPACT]
     this.place(0)
-    this.wrap()
+    this.struck = null
+    this.body.begin(FORMS[test], machine.floats(this.state, this.count * 8), this.count)
+    if (FORMS[test].bar) this.body.aim(0, this.style, this.links)
   }
 
   private get whole() {
@@ -141,22 +135,73 @@ export class Rig {
     return [{ at: this.pairs.at, count: this.made }, { at: this.bonds.at, count: this.made * 4 }] as const
   }
 
-  /** Works out the surface of the specimen and its loose chips. */
+  private get links() {
+    return this.machine.words(this.pairs, this.made)
+  }
+
+  private get ties() {
+    return this.machine.floats(this.bonds, this.made * 4)
+  }
+
+  private get glass() {
+    return METALS[this.metal].snap === 0
+  }
+
+  /** Soft metals neck into a cup and a cone. Strong 7075 and magnesium shear off at a slant. */
+  private get style() {
+    if (this.glass) return GLASS
+    if (FORMS[this.test].bar) return TORN
+    if (this.test === TWIST) return FLAT
+    if (this.test === FATIGUE) return TIRED
+    return /7075|Mg/.test(METALS[this.metal].name) ? SLANT : CUP
+  }
+
+  /** Works out the smooth shape for the next picture. */
   wrap() {
-    const { machine } = this
-    this.corners = machine.call(
-      "skin_wrap", SHAPE[this.test], this.whole, this.home, this.frame, this.sums, ...this.joints, this.grid, this.cubes,
-      { at: this.faces.at, count: this.sides * 6 }, this.alive, this.skin, this.crumbs, this.counts,
-    )
-    this.chips = machine.words(this.counts)[4]
+    const points = this.machine.floats(this.state, this.count * 8)
+    this.body.follow(points, this.test === PULL && !this.glass ? NARROW : 0)
+    if (this.test === IMPACT) this.body.straighten()
+    this.body.carry(points)
+    this.fold()
   }
 
-  get surface() {
-    return this.machine.floats(this.skin, this.corners * CORNER)
+  /** Bends the bar as far as the nose has come down, because the points of the simulation give way too much under it. */
+  private fold() {
+    if (!FORMS[this.test].bar || this.pieces) return
+    const tools = this.shown
+    this.body.fold(tools[2] - tools[4], tools[4], [tools[17], tools[18] + tools[20]], this.test === IMPACT ? 0.3 : 0.12, this.test === IMPACT ? 3 : 5)
   }
 
+  /** Splinters of glass: place and size. */
   get loose() {
-    return this.machine.floats(this.crumbs, this.chips * 4)
+    const out = new Float32Array(this.chips * 4)
+    for (let i = 0; i < this.chips; i++) out.set([this.shards[i * 7], this.shards[i * 7 + 1], this.shards[i * 7 + 2], this.shards[i * 7 + 6]], i * 4)
+    return out
+  }
+
+  private scatter() {
+    const { body, test } = this
+    const middle = [0, 1, 2].map((k) => (body.halves[0][12 + k] + body.halves[1][12 + k]) / 2)
+    for (let i = 0; i < SHARDS; i++) {
+      const [a, b, c, d, e, f] = Array.from({ length: 6 }, () => Math.random() * 2 - 1)
+      const spot = FORMS[test].bar ? [body.cut + a * 0.5, b * 3, c * 3] : [b * 2.6, body.cut + a * 0.5 + this.travel / 2, c * 2.6]
+      this.shards.set([...spot.map((value, k) => value + (k === 1 ? middle[k] * 0.5 : 0)), d * 13 + spot[0] * 2, e * 9 + 5, f * 13 + spot[2] * 2, 0.07 + 0.2 * Math.random() ** 3], i * 7)
+    }
+    this.chips = SHARDS
+  }
+
+  private fall(dt: number) {
+    const { shards } = this
+    const level = FLOOR[this.test]
+    for (let at = 0; at < this.chips * 7; at += 7) {
+      shards[at + 4] -= GRAVITY * dt
+      for (let k = 0; k < 3; k++) shards[at + k] += shards[at + 3 + k] * dt
+      if (shards[at + 1] > level + shards[at + 6]) continue
+      shards[at + 1] = level + shards[at + 6]
+      shards[at + 4] = shards[at + 4] < -5 ? shards[at + 4] * -0.3 : 0
+      shards[at + 3] *= 0.75
+      shards[at + 5] *= 0.75
+    }
   }
 
   get points() {
@@ -176,7 +221,7 @@ export class Rig {
   }
 
   get grip() {
-    return this.test === PULL ? this.travel : this.test === FATIGUE ? this.swing : 0
+    return this.apart + (this.test === PULL ? this.travel : this.test === FATIGUE ? this.swing : 0)
   }
 
   get angle() {
@@ -191,35 +236,73 @@ export class Rig {
     if (test === BEND) tools.set([1, 0, 6.35 - travel, 0, 3, 0, -speed, 0, 1, -15, -5.3, 0, 2, 0, 0, 0, 1, 15, -5.3, 0, 2, 0, 0, 0])
     if (test === DENT) tools.set([2, 0, 9.8 - travel, 0, 5, 0, -speed, 0, 4, 0, -4.75, 0, 13, 0, 0, 0])
     if (test === IMPACT) tools.set([1, 0, 9 - travel, 0, 2.2, 0, -speed, 0, 1, -13, -5.75, 0, 1.7, 0, 0, 0, 1, 13, -5.75, 0, 1.7, 0, 0, 0])
+    if (this.pieces) tools.set(this.shown)
   }
 
-  /** Whether the metal has given way but its last threads still hold. They tear quickly, because they carry the whole load. */
+  /** The tools where they touch the surface. The simulation keeps the points themselves a little away from them. */
+  get shown() {
+    const tools = this.tools.slice()
+    for (let i = 0; i < TOOLS; i++) {
+      const kind = tools[i * 8]
+      if (kind) tools[i * 8 + 1 + 1] += kind === 4 || (kind === 1 && i > 0) ? GAP : -GAP
+    }
+    return tools
+  }
+
+  /** The nose when the crack began: its place, its radius and a mark for the surface shader. */
+  struck: number[] | null = null
+
+  /** Whether the specimen has given way but still hangs together. */
   private get tearing() {
-    return this.failed && !this.pieces && this.torn < 200 && this.test !== CRUSH && this.test !== DENT
+    return this.failed && !this.pieces && !this.tough && this.test !== CRUSH && this.test !== DENT
   }
 
-  /** Lets a flat crack grow from the surface to the middle at the most damaged height, as in twisted and tired bars. */
-  private crack() {
-    const pairs = this.machine.words(this.pairs, this.made)
-    const bonds = this.machine.floats(this.bonds, this.made * 4)
-    const home = this.machine.floats(this.home)
+  /** Whether the bar stays in one piece: it cracks on the stretched side and hangs together at the other. */
+  private get tough() {
+    return !this.glass && (this.test === BEND || (this.test === IMPACT && METALS[this.metal].stretch > 20))
+  }
+
+  /** The most damaged height of a twisted or tired bar. */
+  private weakest() {
+    const pairs = this.links
+    const bonds = this.ties
     const layer = Math.SQRT1_2
-    if (this.torn === 1) {
-      const damage = new Array<number>(40).fill(0)
-      for (let n = 0; n < this.made; n++) {
-        const low = home[(pairs[n] & 0xffff) * 8 + 1]
-        const high = home[(pairs[n] >>> 16) * 8 + 1]
-        const at = Math.floor((low + high) / 2 / layer) + 20
-        if (Math.abs(at - 20) < 14) damage[at] += bonds[n * 4 + 1] >= 1000 ? 5 : bonds[n * 4 + 1]
-      }
-      this.cut = (damage.indexOf(Math.max(...damage)) - 19.5) * layer
-    }
-    const whole = 3.6 * (1 - this.torn / 40)
+    const damage = new Array<number>(40).fill(0)
     for (let n = 0; n < this.made; n++) {
-      const a = (pairs[n] & 0xffff) * 8
-      const b = (pairs[n] >>> 16) * 8
-      if ((home[a + 1] - this.cut) * (home[b + 1] - this.cut) < 0 && Math.hypot(home[a] + home[b], home[a + 2] + home[b + 2]) / 2 >= whole) bonds[n * 4 + 1] = 1000
+      const at = Math.floor((this.body.rest(pairs[n] & 0xffff)[0] + this.body.rest(pairs[n] >>> 16)[0]) / 2 / layer) + 20
+      if (Math.abs(at - 20) < 12) damage[at] += bonds[n * 4 + 1] >= 1000 ? 5 : bonds[n * 4 + 1]
     }
+    return (damage.indexOf(Math.max(...damage)) - 19.5) * layer
+  }
+
+  /** Starts a crack, lets it grow and splits the specimen once the crack has crossed it. */
+  private rip(rate: number) {
+    const { body, test, machine } = this
+    if (test === CRUSH || test === DENT || this.pieces) return
+    const bar = FORMS[test].bar
+    const points = machine.floats(this.state, this.count * 8)
+    const natural = bar ? body.weakened(this.ties) : 0
+    if (this.glass && natural > 0.05) this.failed = true
+    if (!this.failed && !(test === IMPACT && natural > 0.05)) return
+    if (this.failed && !this.torn) this.gave = this.reach
+    if (!body.cracked) {
+      this.wrap()
+      if (!bar) body.aim(test === PULL && !this.glass ? body.thinnest : this.weakest(), this.style, this.links)
+      body.crack(points)
+      const nose = this.shown
+      this.struck = bar ? [nose[1], nose[2], nose[4], 1] : null
+    }
+    if (this.failed) this.torn++
+    const grown = this.torn / (this.glass ? 2 : SPLITTING[test])
+    const most = this.tough ? HINGE : 1
+    if (body.open < most) body.grow(Math.min(most, Math.max(grown, natural * 1.15)), this.links, this.ties)
+    body.carry(points)
+    this.fold()
+    if (body.open < 1) return
+    body.settle(points, this.ties)
+    this.pieces = machine.call("pieces_split", this.whole, this.speed, ...this.joints, this.parent, this.local, this.bodies, rate)
+    this.failed = true
+    if (this.glass) this.scatter()
   }
 
   /** Crushing gets extra hardening, because a regular crystal of points weakens as it flattens. */
@@ -230,14 +313,9 @@ export class Rig {
     const stiff = (FIRM * metal.stiffness) / 69
     const hold = ((YIELD * metal.yield) / 276) * soft * (69 / metal.stiffness)
     const crushed = this.test === CRUSH || this.test === DENT ? 12 : this.test === BEND ? 1.8 : 1
-    if (this.tearing) {
-      if (!this.torn++) this.gave = this.reach
-      if (this.test === TWIST || this.test === FATIGUE) this.crack()
-      else this.tear = Math.max(0.3, this.tear * 0.93)
-    }
     const long = glass ? 1 : 1 + 0.9 * (1 - soft)
     this.machine.floats(this.law).set([
-      stiff, glass ? hold * 4 : hold, metal.harden + (this.test === CRUSH && !glass ? 1.2 : 0), metal.wear * long * crushed * this.tear, (glass ? hold * 2.2 : metal.snap * long * crushed) * this.tear, 0.06,
+      stiff, glass ? hold * 4 : hold, metal.harden + (this.test === CRUSH && !glass ? 1.2 : 0), metal.wear * long * crushed, glass ? hold * 2.2 : metal.snap * long * crushed, 0.06,
     ])
   }
 
@@ -262,7 +340,10 @@ export class Rig {
     } else if (goal !== null) move = Math.max(-pace * 1.6, Math.min(pace * 1.6, (goal - this.travel) / steps))
     else if (this.travel >= TRAVEL[test] && !this.tearing) move = 0
     if (this.finished && test !== IMPACT && goal === null) move = 0
-    if (this.pieces && test === TWIST) move = 0
+    if (this.pieces && test !== IMPACT && test !== BEND) {
+      move = 0
+      if (this.apart < 4.5) this.apart += pace * steps * 2
+    }
     if (test === FATIGUE) this.swing += move * steps
     else this.travel = Math.max(0, this.travel + move * steps)
     if (test === TWIST) this.turned = this.travel
@@ -275,7 +356,8 @@ export class Rig {
       for (let i = 0; i < TOOLS; i++) for (let k = 5; k < 8; k++) tools[i * 8 + k] *= rate
       const parts = Math.max(1, Math.round((steps / rate) * 120))
       for (let i = 0; i < parts; i++)
-        this.knock = Math.max(this.knock, machine.call("pieces_step", state, this.speed, this.local, this.bodies, this.home, this.toolbox, FLOOR[test], GRAVITY, lift * rate, steps / rate / parts))
+        this.knock = Math.max(this.knock, machine.call("pieces_step", state, this.speed, this.local, this.bodies, this.home, this.toolbox, FLOOR[test], GRAVITY, (this.apart < 4.5 ? pace * 2 : 0) * rate, steps / rate / parts))
+      this.fall(steps / rate)
       this.load *= 0.8
       this.finished = true
       return
@@ -286,11 +368,6 @@ export class Rig {
     )
     const out = machine.floats(this.out)
     this.broken = out[2]
-    if (this.broken > 60 && this.broken !== this.seen && test !== CRUSH && test !== DENT && (this.failed || test === BEND || test === IMPACT)) {
-      this.seen = this.broken
-      this.pieces = machine.call("pieces_split", state, this.speed, ...this.joints, this.parent, this.local, this.bodies, rate)
-      if (this.pieces) this.failed = true
-    }
     const raw = test === PULL || test === FATIGUE ? (out[0] / PULL_AREA) * SCALE
       : test === CRUSH ? (out[4] / CRUSH_AREA) * SCALE
       : test === TWIST ? (out[1] * SCALE) / 1000
@@ -302,12 +379,14 @@ export class Rig {
       this.energy = 1 - (this.drop / PACE[IMPACT]) ** 2
       this.finished = this.travel >= TRAVEL[IMPACT] || this.drop < 0.002
       this.failed ||= this.broken > 400
+      this.rip(rate)
       return
     }
     if (test !== CRUSH && test !== DENT && !this.finished && this.peak > 0 && this.broken > 60 && Math.abs(this.load) < this.peak * 0.22) {
       if (test !== FATIGUE || this.ticks % 20 === 0) this.failed = true
     }
     if ((this.failed && !this.tearing) || (test !== FATIGUE && this.travel >= TRAVEL[test] && !this.tearing) || this.cycles >= 40) this.finished = true
+    this.rip(rate)
   }
 
   /** The horizontal value of the curve. */
@@ -318,6 +397,19 @@ export class Rig {
     if (test === CRUSH) return (Math.max(0, this.travel) / 16.1) * 100
     if (test === TWIST) return (this.travel * 180) / Math.PI
     return this.travel
+  }
+
+  /** The point of the specimen that a ray meets first. */
+  aimed(eye: readonly number[], ray: readonly number[]) {
+    const { points } = this
+    let [found, first] = [-1, Infinity]
+    for (let i = 0; i < this.count; i++) {
+      const away = [0, 1, 2].map((k) => points[i * 8 + k] - eye[k])
+      const along = away[0] * ray[0] + away[1] * ray[1] + away[2] * ray[2]
+      const aside = away[0] ** 2 + away[1] ** 2 + away[2] ** 2 - along * along
+      if (aside < 0.8 && along + aside < first) [found, first] = [i, along + aside]
+    }
+    return found
   }
 
   /** Strikes the specimen along a ray. */

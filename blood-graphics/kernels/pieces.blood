@@ -10,7 +10,7 @@ namespace graphics.pieces
 const SIZE: u64 = 24
 const LEAST: u32 = 12
 /// Bonds that a point needs to hold two pieces together. A whole point has 18.
-const FIRM: f32 = 9.0
+const FIRM: f32 = 4.0
 
 priv fn root(mut parent: [u32], from: u32) -> u32 {
     let n = from

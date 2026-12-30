@@ -4,7 +4,8 @@ import { test } from "node:test"
 import { age, METALS, softening } from "../src/scenes/alloys.ts"
 import { bending } from "../src/scenes/modes.ts"
 import { ELEMENTS, pitch, speed } from "../src/scenes/elements.ts"
-import { BEND, CORNER, CRUSH, DENT, FATIGUE, FLOOR, IMPACT, PULL, Rig, TESTS, TWIST } from "../src/scenes/rig.ts"
+import { STATIONS } from "../src/scenes/body.ts"
+import { BEND, CRUSH, DENT, FATIGUE, FLOOR, IMPACT, PULL, Rig, TESTS, TWIST } from "../src/scenes/rig.ts"
 
 const module = await WebAssembly.compile(await readFile(new URL("../src/engine/kernels.wasm", import.meta.url)))
 
@@ -200,49 +201,92 @@ test("a bar bends in shapes that suit its ends", () => {
   assert.ok(Math.abs(bending(0.2242, 0)) < 0.01)
 })
 
-const volume = (rig) => {
-  const at = rig.surface
-  let sum = 0
-  for (let i = 0; i < rig.corners; i += 3) {
-    const [a, b, c] = [0, 1, 2].map((k) => at.subarray((i + k) * CORNER, (i + k) * CORNER + 3))
-    sum += (a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6
-  }
-  return Math.abs(sum)
-}
+const station = (body, k, row) => Array.from(body.stations.subarray((row * STATIONS + k) * 4, (row * STATIONS + k) * 4 + 3))
+const size = (values) => Math.hypot(...values)
 
-test("the surface of a specimen is closed and encloses its exact shape", () => {
-  const exact = { [CRUSH]: Math.PI * 6.3 ** 2 * 16, [BEND]: 42 * 5.8 * 7.2, [DENT]: Math.PI * 10.5 ** 2 * 8.6 }
-  for (let kind = 0; kind < TESTS.length; kind++) {
+test("the smooth shape of an untouched specimen matches its points", () => {
+  for (const kind of [PULL, BEND, TWIST, IMPACT, FATIGUE]) {
     const rig = new Rig(machine())
     rig.begin(kind, 0)
-    const edges = new Map()
-    const name = (i) => Array.from(rig.surface.subarray(i * CORNER, i * CORNER + 3), (value) => Math.round(value * 1000) + 0).join()
-    for (let i = 0; i < rig.corners; i += 3)
-      for (let k = 0; k < 3; k++) {
-        const [a, b] = [name(i + k), name(i + ((k + 1) % 3))]
-        if (a === b) continue
-        const [key, way] = a < b ? [a + "/" + b, 1] : [b + "/" + a, -1]
-        edges.set(key, (edges.get(key) ?? 0) + way)
-      }
-    assert.ok([...edges.values()].every((sum) => sum === 0), `${TESTS[kind]} has a gap`)
-    if (exact[kind]) assert.ok(Math.abs(volume(rig) / exact[kind] - 1) < 0.03, `${TESTS[kind]} ${volume(rig) / exact[kind]}`)
+    const { long, bar } = rig.body.shape
+    for (let k = 6; k < STATIONS - 6; k++) {
+      const at = ((k / (STATIONS - 1)) * 2 - 1) * long
+      const [centre, u, v] = [0, 1, 2].map((row) => station(rig.body, k, row))
+      const wanted = bar ? [at, 0, 0] : [0, at, 0]
+      assert.ok(size(centre.map((value, i) => value - wanted[i])) < 0.4, `${TESTS[kind]} is off its axis at ${at}`)
+      assert.ok(Math.abs(size(u) - 1) < 0.05 && Math.abs(size(v) - 1) < 0.05, `${TESTS[kind]} has the wrong width at ${at}`)
+    }
   }
 })
 
-test("crushing keeps the volume of the metal", () => {
+test("a pulled bar keeps its volume in the picture", () => {
   const rig = new Rig(machine())
-  rig.begin(CRUSH, 0)
-  const first = volume(rig)
-  while (rig.reach < 18) rig.step(8, 20, null)
+  rig.begin(PULL, 0)
+  const volume = () => {
+    let sum = 0
+    for (let k = 20; k < 107; k++) {
+      const [a, b] = [station(rig.body, k, 0), station(rig.body, k + 1, 0)]
+      sum += size(a.map((value, i) => value - b[i])) * size(station(rig.body, k, 1)) * size(station(rig.body, k, 2))
+    }
+    return sum
+  }
+  const first = volume()
+  while (rig.reach < 8) rig.step(8, 20, null)
   rig.wrap()
-  assert.ok(Math.abs(volume(rig) / first - 1) < 0.08, String(volume(rig) / first))
+  assert.ok(Math.abs(volume() / first - 1) < 0.06, String(volume() / first))
+})
+
+test("a bent metal bar cracks on the stretched side and stays in one piece", () => {
+  const rig = run(BEND, 1, 20, 2600, 5)
+  for (let i = 0; i < 60; i++) rig.step(5, 20, null)
+  assert.ok(rig.failed && rig.body.cracked)
+  assert.equal(rig.pieces, 0)
+  assert.ok(rig.body.open > 0.4 && rig.body.open < 0.6, String(rig.body.open))
+})
+
+test("the hammer rests on the bar and does not sink into it", () => {
+  const rig = new Rig(machine())
+  rig.begin(IMPACT, 1)
+  let met = 0
+  while (!rig.pieces && !rig.finished) {
+    rig.step(1, 20, null)
+    rig.wrap()
+    const tip = rig.shown[2] - rig.shown[4]
+    if (rig.pieces || tip > 3.3) continue
+    const [centre, up] = [0, 1].map((row) => station(rig.body, STATIONS / 2, row))
+    const [x, y] = [0, 1].map((i) => centre[i] + up[i] * 3.6)
+    const m = rig.body.halves[1]
+    const top = m[1] * x + m[5] * y + m[13]
+    assert.ok(top - tip < 0.5 && top - tip > -1.2, `the bar is ${top - tip} above the tip`)
+    met++
+  }
+  assert.ok(met > 20, String(met))
+})
+
+test("a splitting bar does not jump", () => {
+  for (const [kind, metal] of [[PULL, 1], [TWIST, 1], [IMPACT, 1]]) {
+    const rig = new Rig(machine())
+    rig.begin(kind, metal)
+    let [before, first] = [[], []]
+    const ends = () => rig.body.halves.map((m, which) => {
+      const place = station(rig.body, which ? STATIONS - 9 : 8, 0)
+      return [0, 1, 2].map((k) => m[k] * place[0] + m[4 + k] * place[1] + m[8 + k] * place[2] + m[12 + k])
+    })
+    while (!rig.pieces) {
+      before = first
+      rig.step(kind === IMPACT ? 1 : 5, 20, null)
+      rig.wrap()
+      first = ends()
+    }
+    first.forEach((place, i) => assert.ok(size(place.map((value, k) => value - before[i][k])) < 0.6, `${TESTS[kind]} jumps by ${size(place.map((value, k) => value - before[i][k]))}`))
+  }
 })
 
 for (const [kind, metal] of [[PULL, 1], [BEND, 6], [TWIST, 1], [FATIGUE, 1], [IMPACT, 1]])
-  test(`${TESTS[kind]} breaks the ${METALS[metal].name} specimen into pieces that come to rest on the floor`, () => {
+  test(`${TESTS[kind]} breaks the ${METALS[metal].name} specimen into two pieces that come to rest on the floor`, () => {
     const rig = run(kind, metal, 20, 2600, kind === IMPACT ? 1 : 5)
     for (let i = 0; i < 60 && !rig.pieces; i++) rig.step(kind === IMPACT ? 1 : 5, 20, null)
-    assert.ok(rig.pieces >= 2, String(rig.pieces))
+    assert.equal(rig.pieces, 2)
     for (let i = 0; i < 500; i++) rig.step(kind === IMPACT ? 1 : 5, 20, null)
     const before = rig.points.slice(0, rig.count * 8)
     for (let i = 0; i < 30; i++) rig.step(kind === IMPACT ? 1 : 5, 20, null)

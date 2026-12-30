@@ -7,64 +7,20 @@ import { LIGHT, type Look } from "../engine/light"
 import { HEATED } from "../engine/metal"
 import { METALS } from "./alloys"
 import { AXES, BEND, CRUSH, DENT, FATIGUE, FLOOR, IMPACT, PULL, Rig, TWIST } from "./rig"
+import { BREAK, Specimen, SPECIMEN_VERTEX } from "./specimen"
 import { anvil, ball, bed, hammer, lowerGrip, lowerPlate, ram, upperGrip, upperPlate, type Model } from "./parts"
 import { pitch } from "./elements"
 import type { Frame, Scene } from "./scene"
 
 const VIEWS = [[84, 0.45], [62, 1.1], [74, 1.3], [84, 0.45], [62, 1.3], [66, 1.3], [84, 0.45]]
 
-/** Cuts every triangle of the surface into nine and moves the new corners onto the round shape. */
-const SKIN_VERTEX = `${HEAD}
-layout(location = 0) in vec4 aPlace0;
-layout(location = 1) in vec4 aNormal0;
-layout(location = 2) in vec4 aFirst0;
-layout(location = 3) in vec4 aSide0;
-layout(location = 4) in vec4 aPlace1;
-layout(location = 5) in vec4 aNormal1;
-layout(location = 6) in vec4 aFirst1;
-layout(location = 7) in vec4 aSide1;
-layout(location = 8) in vec4 aPlace2;
-layout(location = 9) in vec4 aNormal2;
-layout(location = 10) in vec4 aFirst2;
-layout(location = 11) in vec4 aSide2;
-uniform mat4 uMatrix;
-uniform float uRound, uCuts;
-out vec3 vWorld, vNormal, vFirst, vSide;
-out vec2 vState;
-flat out float vFace;
-void main() {
-  int row = int(sqrt(float(gl_VertexID / 3)) + 0.0001);
-  int spot = gl_VertexID / 3 - row * row;
-  int corner = gl_VertexID % 3;
-  ivec2 at = ivec2(row, spot / 2);
-  if ((spot & 1) == 0) at += corner == 0 ? ivec2(0) : corner == 1 ? ivec2(1, 0) : ivec2(1, 1);
-  else at += corner == 0 ? ivec2(0) : corner == 1 ? ivec2(1, 1) : ivec2(0, 1);
-  vec3 w = vec3(uCuts - float(at.x), float(at.x - at.y), float(at.y)) / uCuts;
-  vec4 place = aPlace0 * w.x + aPlace1 * w.y + aPlace2 * w.z;
-  vec4 normal = aNormal0 * w.x + aNormal1 * w.y + aNormal2 * w.z;
-  vFirst = aFirst0.xyz * w.x + aFirst1.xyz * w.y + aFirst2.xyz * w.z;
-  vSide = aSide0.xyz * w.x + aSide1.xyz * w.y + aSide2.xyz * w.z;
-  if (uRound > 0.5) {
-    float wide = dot(w, vec3(length(aFirst0.xz), length(aFirst1.xz), length(aFirst2.xz)));
-    float now = length(vFirst.xz);
-    float more = min(wide - now, 0.4);
-    place.xyz += vSide * more / max(length(vSide), 0.3);
-    vFirst.xz *= 1.0 + more / max(now, 0.1);
-  }
-  vWorld = place.xyz;
-  vNormal = normal.xyz;
-  vState = vec2(place.w, normal.w);
-  vFace = aFirst0.w;
-  gl_Position = uMatrix * vec4(vWorld, 1.0);
-}`
-
-/** Loose chips as small splinters that turn as they move. */
+/** Glass splinters that turn as they move. */
 const CHIP_VERTEX = `${HEAD}
 layout(location = 0) in vec4 aPlace;
 uniform mat4 uMatrix;
-out vec3 vWorld, vNormal, vFirst, vSide;
+out vec3 vWorld, vNormal, vRest, vAcross, vU, vV;
 out vec2 vState;
-flat out float vFace;
+flat out float vPart, vHalf;
 const vec3 TIPS[4] = vec3[4](vec3(1.0, 1.0, 1.0), vec3(1.0, -1.0, -1.0), vec3(-1.0, 1.0, -1.0), vec3(-1.0, -1.0, 1.0));
 void main() {
   int side = gl_VertexID / 3;
@@ -73,26 +29,26 @@ void main() {
   float a = n * 2.4 + aPlace.y * 0.9, b = n * 1.7 + (aPlace.x + aPlace.z) * 0.7;
   mat3 turn = mat3(cos(a), sin(a), 0.0, -sin(a), cos(a), 0.0, 0.0, 0.0, 1.0) * mat3(1.0, 0.0, 0.0, 0.0, cos(b), sin(b), 0.0, -sin(b), cos(b));
   vNormal = turn * -TIPS[side];
-  vFirst = p + n;
-  vSide = vec3(0.0);
+  vRest = p + n;
+  vAcross = vU = vV = vec3(0.0);
   vWorld = aPlace.xyz + turn * p * aPlace.w;
   vState = vec2(0.0);
-  vFace = 9.0;
+  vPart = 1.0;
+  vHalf = 0.0;
   gl_Position = uMatrix * vec4(vWorld, 1.0);
 }`
 
 /** Adds up how much metal lies behind each pixel, as an X-ray does: far faces add their distance and near faces take it away. */
 const XRAY_FRAGMENT = `${HEAD}
-in vec3 vWorld, vNormal, vFirst;
-in vec2 vState;
-flat in float vFace;
+in vec3 vWorld, vNormal;
+flat in float vPart;
 out vec4 color;
 uniform vec3 uEye;
 uniform float uDense;
 void main() {
   vec3 v = uEye - vWorld;
   float far = length(v);
-  float rim = pow(1.0 - abs(dot(normalize(vNormal), v / far)), 3.0) * (vFace > 8.5 ? 1.6 : 0.5);
+  float rim = pow(1.0 - abs(dot(normalize(vNormal), v / far)), 3.0) * (vPart > 0.5 && vPart < 1.5 ? 1.6 : 0.5);
   color = vec4(vec3(0.3, 0.66, 1.0) * ((gl_FrontFacing ? -far : far) * uDense + rim * 0.05), 0.0);
 }`
 
@@ -103,71 +59,78 @@ vec3 iron(float t) {
   return c * c * 1.5;
 }`
 
-const SKIN_FRAGMENT = `${HEAD}${PALETTE}${LIGHT}${HEATED}${RANDOM}${IRON}
-in vec3 vWorld, vNormal, vFirst, vSide;
+const SKIN_FRAGMENT = `${HEAD}${PALETTE}${LIGHT}${HEATED}${RANDOM}${IRON}${BREAK}
+in vec3 vWorld, vNormal, vRest, vAcross, vU, vV;
 in vec2 vState;
-flat in float vFace;
+flat in float vPart, vHalf;
 out vec4 color;
-uniform vec3 uEye, uHalf;
-uniform float uLimit, uShow, uCelsius, uGlass, uRound;
+uniform vec3 uEye;
+uniform float uLimit, uShow, uCelsius, uGlass, uMarks;
 float grain(vec3 p) {
   vec3 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
     mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }
-/** Bends the direction close to an edge, so that the edge catches the light like a real broken edge. */
-vec3 bevel(vec3 n) {
-  if (vFace > 5.5) return n;
-  const float WIDE = 0.2;
-  if (uRound > 0.5) {
-    if (vFace < 0.5 || vFace > 2.5) return n;
-    float more = smoothstep(uHalf.x - WIDE, uHalf.x, length(vFirst.xz));
-    return normalize(n + normalize(vSide) * more);
-  }
-  vec3 first = vFace < 0.5 ? vec3(1, 0, 0) : vFace < 1.5 ? vec3(0, 1, 0) : vFace < 2.5 ? vec3(0, -1, 0) : vFace < 3.5 ? vec3(-1, 0, 0) : vFace < 4.5 ? vec3(0, 0, 1) : vec3(0, 0, -1);
-  vec3 a = abs(first.x) > 0.5 ? vec3(0, 0, 1) : vec3(1, 0, 0);
-  vec3 b = cross(first, a);
-  vec3 more = smoothstep(uHalf - WIDE, uHalf, abs(vFirst)) * sign(vFirst);
-  vec3 side = normalize(vSide);
-  return normalize(n + side * dot(more, a) + cross(n, side) * dot(more, b));
-}
 vec3 bumps(vec3 p) { return vec3(grain(p), grain(p + 17.3), grain(p + 41.7)) * 2.0 - 1.0; }
+float stripe(float far, float wide) { float soft = fwidth(far) * 0.8; return 1.0 - smoothstep(wide - soft, wide + soft, abs(far)); }
 void main() {
   vec3 v = normalize(uEye - vWorld);
   vec3 n = normalize(vNormal);
-  bool torn = vFace > 8.5;
+  bool torn = vPart > 0.5 && vPart < 1.5;
+  if (torn && order(vRest.xy) > uOpen * 1.03 + 0.03) discard;
   float wear = clamp(vState.y * 1.6, 0.0, 1.0);
   float stress = clamp(vState.x / (18.0 * uLimit), 0.0, 1.6);
-  float fine = 1.0 - smoothstep(0.02, 0.09, length(fwidth(vFirst)));
+  float grid = length(fwidth(vRest));
   bool chrome = uShow > 0.5 && uShow < 1.5;
   vec3 metal = chrome ? vec3(0.93, 0.94, 0.95) : vec3(0.84, 0.85, 0.87);
   float rough = 0.2;
+  float shade = 1.0;
   vec3 streak = vec3(0.0);
-  if (!torn) n = bevel(n);
   if (uShow > 3.5) {
     float hot = 0.12 + (uCelsius - 20.0) / 900.0 + 0.85 * (1.0 - exp(-vState.y * 4.5)) + (torn ? 0.08 : 0.0);
     color = vec4(iron(hot) * (0.72 + 0.28 * max(dot(n, v), 0.0)), 1.0);
     return;
   }
   if (torn) {
-    if (dot(n, v) < 0.0) n = -n;
-    n = normalize(n + (bumps(vFirst * 2.3) * 0.5 + bumps(vFirst * 7.0) * 0.4 * fine + bumps(vFirst * 19.0) * 0.35 * fine) * (1.0 - uGlass * 0.85));
-    rough = 0.42;
-    metal *= 0.45 + 0.4 * grain(vFirst * 5.0);
+    float fine = 1.0 - smoothstep(0.03, 0.12, grid);
+    float e = clamp(grid, 0.012, 0.08);
+    float h = relief(vRest.xy, fine);
+    vec2 slope = vec2(relief(vRest.xy + vec2(e, 0.0), fine), relief(vRest.xy + vec2(0.0, e), fine)) - h;
+    slope *= (vHalf > 0.5 ? 1.0 : -1.0) / e;
+    vec3 along = vU / max(dot(vU, vU), 0.01) * slope.x + vV / max(dot(vV, vV), 0.01) * slope.y;
+    n = normalize(n + along);
+    if (dot(n, v) < 0.02) n = normalize(n + v * (0.04 - dot(n, v)));
+    float smooth_ = uStyle > 1.5 && uStyle < 2.5 ? 0.75 : uStyle > 2.5 && uStyle < 3.5 ? 1.0 - smoothstep(0.1, 0.45, vRest.x / 3.3 + wave(vRest.xy * 0.9) * 0.12) : 0.0;
+    float sparkle = roll(floor(vRest.xy * 11.0));
+    rough = mix(0.46 - 0.16 * sparkle * fine, 0.3, smooth_);
+    float low = smoothstep(0.0, 0.16, vHalf > 0.5 ? 0.17 - h : h);
+    shade = mix(0.6 + 0.4 * low, 0.95, smooth_);
+    metal = mix(vec3(0.66, 0.665, 0.68), vec3(0.74, 0.745, 0.76), smooth_) * (0.85 + 0.3 * sparkle * fine);
   } else if (chrome) {
-    n = normalize(n + (bumps(vFirst * 1.9) * wear * 0.1 + bumps(vFirst * 0.3) * 0.035));
+    n = normalize(n + bumps(vRest * 1.9) * wear * 0.08);
     rough = mix(0.04, 0.2, wear);
   } else {
-    bool end = vFace > 0.5 && vFace < 2.5;
-    vec3 side = normalize(vSide);
-    float line = uRound > 0.5 ? (end ? length(vFirst.xz) : vFirst.y) : vFace > 3.5 || vFace > 0.5 && vFace < 2.5 ? dot(vFirst.yz, vec2(1.0)) : vFirst.y;
-    vec3 across = uRound > 0.5 ? (end ? side : normalize(cross(n, cross(vec3(0.0, 1.0, 0.0), n)))) : normalize(cross(n, side));
+    bool end = vPart > 1.5;
+    float line = uBar > 0.5 ? (vPart > 1.5 ? vRest.x : vRest.x + vRest.y) : end ? length(vRest.xy) : vRest.z;
+    vec3 across = normalize(vAcross + 0.0001);
     float thin = fwidth(line);
     float cut = (grain(vec3(line * 34.0, 3.0, 7.0)) - 0.5) * smoothstep(0.03, 0.008, thin) + (grain(vec3(line * 11.0, 9.0, 2.0)) - 0.5) * 0.35 * smoothstep(0.09, 0.03, thin);
-    n = normalize(n + (across * cut * 0.055 + bumps(vFirst * 1.9) * wear * 0.09 + bumps(vFirst * 5.0) * wear * 0.09) * (1.0 - uGlass));
+    float peel = smoothstep(0.08, 0.6, wear);
+    float near = 1.0 - smoothstep(0.05, 0.25, grid);
+    n = normalize(n + (across * cut * 0.05 * (1.0 - peel * 0.6) + (bumps(vRest * 1.7) * 0.035 + bumps(vRest * 5.3) * 0.03 * near) * peel) * (1.0 - uGlass));
     streak = across * 0.13;
-    rough = mix(0.17, 0.34, wear);
+    rough = mix(0.17, 0.33, peel);
+    if (uGlass < 0.5) {
+      float ink = 0.0;
+      if (uMarks > 0.5 && uMarks < 1.5) ink = max(stripe(vRest.z - 10.0, 0.09), stripe(vRest.z + 10.0, 0.09));
+      if (uMarks > 1.5) for (int i = 0; i < 4; i++) {
+        float a = float(i) * 1.5707963 + 0.6;
+        float far = dot(vRest.xy, vec2(-sin(a), cos(a)));
+        if (dot(vRest.xy, vec2(cos(a), sin(a))) > 0.0) ink = max(ink, stripe(far, 0.07));
+      }
+      metal *= 1.0 - 0.88 * ink;
+    }
   }
   vec3 c;
   float solid = 1.0;
@@ -177,10 +140,11 @@ void main() {
     c = through * 0.3 + vec3(0.004, 0.02, 0.018) + studio(reflect(-v, n), 0.02) * edge * 1.6;
     solid = 0.22 + 0.7 * edge;
     if (torn) {
-      c += vec3(0.1, 0.17, 0.16) * (0.3 + 0.7 * sunlight(vWorld, n)) * (0.5 + grain(vFirst * 4.0));
+      c += vec3(0.1, 0.17, 0.16) * (0.3 + 0.7 * sunlight(vWorld, n)) * (0.5 + grain(vRest * 4.0));
       solid = 0.6;
     }
-  } else c = steel(metal, rough, vWorld, n, v, streak);
+  } else if (torn) c = (steel(metal, rough, vWorld, n, v, streak) * 0.75 + surface(metal, 0.6, vWorld, n, v) * 0.55 + metal * 0.11) * shade;
+  else c = steel(metal, rough, vWorld, n, v, streak);
   if (uShow > 1.5) {
     float level = uShow < 2.5 ? stress : clamp(vState.y * 2.2, 0.0, 1.0);
     vec3 paint = uShow < 2.5 ? tint(0.62 + level * 0.75) : tint(0.05 + level * 0.8);
@@ -272,7 +236,8 @@ export class Lab implements Scene {
   private tool: Program
   private shadows: Program[]
   private rig?: Rig
-  private surface: ReturnType<Device["stream"]>
+  private specimen: Specimen
+  private dents: number[][] = []
   private crumbs: ReturnType<Device["stream"]>
   private models = new Map<string, { stream: ReturnType<Device["stream"]>; count: number }>()
   private shake = 0
@@ -289,13 +254,13 @@ export class Lab implements Scene {
   private struck = false
 
   constructor(private device: Device, private kernel: Kernel) {
-    this.skin = device.program(SKIN_VERTEX, SKIN_FRAGMENT)
+    this.skin = device.program(SPECIMEN_VERTEX, SKIN_FRAGMENT)
     this.chip = device.program(CHIP_VERTEX, SKIN_FRAGMENT)
     this.tool = device.program(TOOL_VERTEX, TOOL_FRAGMENT)
-    this.xray = device.program(SKIN_VERTEX, XRAY_FRAGMENT)
-    this.shadows = [SKIN_VERTEX, CHIP_VERTEX, TOOL_VERTEX].map((vertex) => device.program(vertex, TOOL_SHADOW))
+    this.xray = device.program(SPECIMEN_VERTEX, XRAY_FRAGMENT)
+    this.shadows = [SPECIMEN_VERTEX, CHIP_VERTEX, TOOL_VERTEX].map((vertex) => device.program(vertex, TOOL_SHADOW))
     this.programs = [this.skin, this.chip, this.tool, this.xray, ...this.shadows]
-    this.surface = device.stream(Array(12).fill(4), 1)
+    this.specimen = new Specimen(device)
     this.crumbs = device.stream([4], 1)
   }
 
@@ -308,6 +273,7 @@ export class Lab implements Scene {
     this.rig ??= new Rig(this.kernel)
     this.rig.begin(settings.test, settings.metal)
     this.curve = []
+    this.dents = []
     this.rest = this.yielded = this.broke = 0
     this.hand = this.leaving = this.struck = false
     this.sent = 0
@@ -329,10 +295,31 @@ export class Lab implements Scene {
   }
 
   click(frame: Frame) {
-    if (this.rig?.hit(frame.camera.eye, frame.camera.ray(frame.pointer.x, frame.pointer.y))) {
+    const { eye } = frame.camera
+    const ray = frame.camera.ray(frame.pointer.x, frame.pointer.y)
+    const met = this.rig?.aimed(eye, ray) ?? -1
+    if (this.rig?.hit(eye, ray)) {
+      if (met >= 0 && METALS[this.rig.metal].snap) this.dent(met)
       this.struck = true
       this.ring(frame, 0.8)
     }
+  }
+
+  /** Leaves a small hollow on the surface next to a point. */
+  private dent(point: number) {
+    const { body, test } = this.rig!
+    const { bar, size, long } = body.shape
+    let [s, u, v] = body.rest(point)
+    if (bar) {
+      if (Math.abs(u) / size[0] > Math.abs(v) / size[1]) u = Math.sign(u) * size[0]
+      else v = Math.sign(v) * size[1]
+    } else if (test === DENT && s > 3.4) s = long
+    else {
+      const wide = (test === CRUSH || test === DENT ? size[0] : 3.25 + Math.max(0, Math.abs(s) - 12) * 0.45) / Math.max(0.1, Math.hypot(u, v))
+      u *= wide
+      v *= wide
+    }
+    this.dents = [...this.dents.slice(-4), [u, v, s, 0.3]]
   }
 
   private ring(frame: Frame, strength: number) {
@@ -397,7 +384,7 @@ export class Lab implements Scene {
     const sway = this.shake * 0.35
     this.orbit.target = [Math.sin(frame.time * 61) * sway, Math.sin(frame.time * 47) * sway, 0]
     if (dt > 0) rig.wrap()
-    this.surface.write(rig.surface)
+    this.specimen.update(rig.body)
     if (rig.chips) this.crumbs.write(rig.loose)
     if (frame.time - this.told > 0.12 || !this.told || dt === 0 && this.told !== frame.time) {
       this.told = frame.time
@@ -444,16 +431,22 @@ export class Lab implements Scene {
     const rig = this.rig!
     const tall = rig.test === PULL || rig.test === TWIST || rig.test === FATIGUE
     const level = FLOOR[rig.test] - (rig.test === BEND || rig.test === IMPACT ? 1.2 : 0)
-    let cuts = light.fine ? 2 : 1
+    let fine = false
+    const drum = rig.test === DENT ? 2 : rig.test === CRUSH ? 1 : 0
+    const tools = rig.shown
+    const touch = Array.from({ length: 4 }, (_, i) => (tools[i * 8] === 1 && !drum ? [tools[i * 8 + 1], tools[i * 8 + 2], tools[i * 8 + 4], 0] : [0, 0, 0, 0]))
+    if (rig.struck) touch[3] = rig.struck
     const state = {
-      uTint: tint, uLimit: rig.limit, uShow: settings.view, uCelsius: settings.temperature, uGlass: METALS[rig.metal].snap === 0, uRound: rig.test !== BEND && rig.test !== IMPACT,
-      uHalf: rig.test === BEND ? [21, 2.9, 3.6] : rig.test === IMPACT ? [18, 3.6, 3.6] : [rig.test === CRUSH ? 6.3 : rig.test === DENT ? 10.5 : 5.4, 0, 0],
+      ...this.specimen.values(rig.body, drum, tall || rig.test === IMPACT),
+      uTint: tint, uLimit: rig.limit, uShow: settings.view, uCelsius: settings.temperature, uGlass: METALS[rig.metal].snap === 0,
+      uMarks: rig.test === PULL ? 1 : rig.test === TWIST ? 2 : 0, uFree: rig.pieces > 0, uPlain: 0,
+      uPress: drum === 2 ? [tools[2], tools[4], 0, 18 * rig.limit] : [Math.min(16, tools[2] + 8), 0, 0, 18 * rig.limit * Math.min(1, Math.abs(rig.load) / Math.max(rig.peak, 1))],
+      "uTools[0]": touch.flat(), "uDents[0]": Array.from({ length: 5 }, (_, i) => this.dents[i] ?? [0, 0, 0, 0]).flat(),
     }
     const parts = (skin: Program, chip: Program, tool: Program, clear: boolean, use: (program: Program) => Program) => {
       this.tools(use(tool), tall)
-      use(skin).use({ uCuts: cuts })
-      const draw = () => gl.drawArraysInstanced(gl.TRIANGLES, 0, cuts * cuts * 3, rig.corners / 3)
-      this.surface.bind()
+      use(skin)
+      const draw = () => this.specimen.draw(skin, rig.body, fine, drum)
       if (clear) {
         gl.enable(gl.BLEND)
         gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE)
@@ -483,12 +476,11 @@ export class Lab implements Scene {
       const values = { ...state, ...light.look().world, uMatrix: look.matrix, uEye: look.eye }
       if (settings.view === 4) parts(this.skin, this.chip, this.tool, false, (program) => light.bind(program.use(values)))
       else {
-        this.xray.use({ uCuts: 3, uRound: state.uRound, uMatrix: look.matrix, uEye: look.eye, uDense: 0.55 / (rig.test === DENT ? 16 : rig.test === CRUSH ? 12 : 7) })
+        this.xray.use({ ...state, uMatrix: look.matrix, uEye: look.eye, uDense: 0.55 / (rig.test === DENT ? 16 : rig.test === CRUSH ? 12 : 7) })
         gl.enable(gl.BLEND)
         gl.blendFunc(gl.ONE, gl.ONE)
         gl.disable(gl.DEPTH_TEST)
-        this.surface.bind()
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, 27, rig.corners / 3)
+        this.specimen.draw(this.xray, rig.body, true, drum)
         this.device.bare()
         this.tools(light.bind(this.tool.use(values)), tall)
         gl.disable(gl.BLEND)
@@ -499,12 +491,12 @@ export class Lab implements Scene {
     frame.backdrop(0.55, true)
     light.shine(tall ? 32 : 20, level, 0.14, (view, projection) => {
       const matrix = multiply(projection, view)
-      parts(skin, chip, tool, false, (program) => program.use({ uMatrix: matrix, uRound: state.uRound }))
+      parts(skin, chip, tool, false, (program) => program.use({ ...state, uPlain: 1, uMatrix: matrix }))
     })
     const show = (look: Look) => parts(this.skin, this.chip, this.tool, !!state.uGlass, (program) => light.bind(program.use({ ...state, ...look.world, uMatrix: look.matrix, uEye: look.eye })))
     light.floor(show)
     this.device.bare()
-    cuts = light.fine ? 3 : 2
+    fine = light.quality > 0.3
     show(light.look())
   }
 
@@ -535,8 +527,9 @@ export class Lab implements Scene {
       return
     }
     if (rig.test === BEND || rig.test === IMPACT) put(`bed ${rig.test}`, () => bed(floor, rig.test === BEND ? 23 : 21))
+    const tools = rig.shown
     for (let i = 0; i < 4; i++) {
-      const [kind, x, y, z, radius] = rig.tools.subarray(i * 8, i * 8 + 5)
+      const [kind, x, y, z, radius] = tools.subarray(i * 8, i * 8 + 5)
       const place: Vec3 = [x, y, z]
       if (kind === 1 && i > 0) put(`anvil ${rig.test}`, () => anvil(radius, y - floor), place)
       if (kind === 1 && i === 0) rig.test === IMPACT ? put("hammer", hammer, place) : put("ram", ram, place)

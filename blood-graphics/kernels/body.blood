@@ -1,0 +1,36 @@
+/// Smooth cross-sections of a specimen, worked out from its points. The graphics card bends a finely
+/// divided surface with them, so the picture never shows the grid of points.
+///
+/// Station `k` uses the entries `starts[k]..starts[k + 1]`. Every entry names a point in `who` and
+/// holds seven values in `parts`: the shares of the point in the centre, in the change along the axis and
+/// in both side directions, and its weight in three layers of the section. `out` receives 18 values
+/// per station: centre, change along the axis, both side directions, stress in the three layers and wear in them.
+namespace graphics.body
+
+const PARTS: u64 = 7
+const OUT: u64 = 18
+
+@overflow(wrap)
+pub fn fit(state: [f32], starts: [u32], who: [u32], parts: [f32], mut out: [f32]) {
+    for i in 0..out.len() { out[i] = 0.0 }
+    for k in 0..starts.len() - 1 {
+        let to = k * OUT
+        for n in starts[k].to_u64()..starts[k + 1].to_u64() {
+            let from = who[n].to_u64() * 8
+            let x = state[from]
+            let y = state[from + 1]
+            let z = state[from + 2]
+            for j in 0..4u64 {
+                let part = parts[n * PARTS + j]
+                out[to + j * 3] += x * part
+                out[to + j * 3 + 1] += y * part
+                out[to + j * 3 + 2] += z * part
+            }
+            for j in 0..3u64 {
+                let part = parts[n * PARTS + 4 + j]
+                out[to + 12 + j] += state[from + 3] * part
+                out[to + 15 + j] += state[from + 5] * part
+            }
+        }
+    }
+}

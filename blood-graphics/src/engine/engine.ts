@@ -44,7 +44,7 @@ export class Engine {
   private fade = 0
   private output!: Target
   private depth!: WebGLTexture
-  private tint = tintOf("atoms", 0).slice()
+  private tint = tintOf("lab", 0).slice()
   private palette = 0
   private pointer = { x: 0, y: 0, active: false }
   private size = { width: 1, height: 1, ratio: 1, touch: false }

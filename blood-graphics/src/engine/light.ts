@@ -244,7 +244,7 @@ export type Look = { view: Float32Array; matrix: Float32Array; eye: Vec3; space:
 /** The light of a scene: its shadow map, the floor that receives the shadow, contact shadows and visible rays. */
 export class Light {
   used = false
-  private quality = 1
+  quality = 1
   /** 0 for the studio, 1 for the workshop. */
   room = 0
   private floorProgram: Program
