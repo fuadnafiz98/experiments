@@ -108,6 +108,7 @@ class Renderer:
         scene = self.stage.scene
         scene.render.resolution_percentage = 50 if half else 100
         scene.cycles.samples = samples
+        scene.cycles.adaptive_threshold = 0.02 if samples >= self.settings["still"] else 0.05
         scene.render.use_border = scene.render.use_crop_to_border = region is not None
         if region:
             x0, y0, x1, y1 = region
@@ -160,6 +161,7 @@ class Renderer:
         y1, x1 = y0 + part.shape[0], x0 + part.shape[1]
         before = self.rough[y0:y1, x0:x1]
         change = (part - before) * _changed(part, before)[..., None]
+        change *= _border((x0, y0), (x1, y1), (self.width // 2, self.height // 2), max(4, self.height // 160))
         wide = np.zeros_like(self.rough)
         wide[y0:y1, x0:x1] = change
         out = np.maximum(out + _enlarge(wide, self.width, self.height), 0)
