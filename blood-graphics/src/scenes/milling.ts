@@ -36,7 +36,8 @@ void main() {
   ivec2 q = clamp(p, ivec2(0), ivec2(${CELLS - 1}));
   float h = high(q);
   vHigh = h;
-  vec2 lean = vec2(high(q + ivec2(1, 0)) - high(q - ivec2(1, 0)), high(q + ivec2(0, 1)) - high(q - ivec2(0, 1)));
+  float a = high(q + ivec2(-1, -1)), b = high(q + ivec2(1, -1)), c = high(q + ivec2(-1, 1)), d = high(q + ivec2(1, 1));
+  vec2 lean = vec2(2.0 * (high(q + ivec2(1, 0)) - high(q - ivec2(1, 0))) + b + d - a - c, 2.0 * (high(q + ivec2(0, 1)) - high(q - ivec2(0, 1))) + c + d - a - b) * 0.25;
   vNormal = vec3(-lean.x, 1.0, -lean.y);
   vec2 xz = (vec2(q) - ${(CELLS - 1) / 2}) * ${(BLOCK / 2 / (CELLS - 1)).toFixed(6)};
   vWorld = vec3(xz.x, p == q ? h * 0.5 : -${(STOCK / 2).toFixed(1)}, xz.y);
@@ -53,13 +54,15 @@ void main() {
   vec3 v = normalize(uEye - vWorld);
   vec3 face = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
   face *= sign(dot(face, v));
-  vec3 n = normalize(mix(normalize(vNormal), face, smoothstep(0.8, 0.45, face.y)));
   float wall = smoothstep(0.55, 0.3, face.y);
-  float raw = max(step(-0.01, vHigh) * step(0.5, face.y), step(29.9, max(abs(vWorld.x), abs(vWorld.z))) * wall);
-  float grain = texture(uNoise, vec2(vWorld.x * 0.02, vWorld.z * 0.9)).r - 0.5;
+  float side = step(29.99, max(abs(vWorld.x), abs(vWorld.z))) * wall;
+  vec3 n = normalize(mix(normalize(vNormal), face, side));
+  float raw = max(step(-0.01, vHigh) * step(0.5, face.y), side);
+  float along = dot(vWorld.xz, normalize(vec2(-vNormal.z, vNormal.x) + 0.0001));
+  float grain = texture(uNoise, mix(vec2(vWorld.x * 0.02, vWorld.z * 0.9), vec2(along * 0.02, vWorld.y * 0.9), step(0.5, wall))).r - 0.5;
   float saw = texture(uNoise, vec2((vWorld.x + vWorld.z) * 0.012, vWorld.y * 0.35 + vWorld.z * 0.2 * step(0.5, face.y))).g - 0.5;
   vec3 base = uBase * mix(1.0, 0.56, raw);
-  n = normalize(n + vec3(0.0, saw * 0.14, saw * 0.12) * raw + vec3(0.0, 0.0, grain * 0.1) * (1.0 - raw));
+  n = normalize(n + vec3(0.0, saw * 0.14, saw * 0.12) * raw + mix(vec3(0.0, 0.0, grain * 0.07), vec3(0.0, grain * 0.05, 0.0), wall) * (1.0 - raw));
   vec3 streak = mix(vec3(0.0, 0.0, 0.07), vec3(0.0, 0.05, 0.0), wall);
   vec3 c = steel(base, mix(0.17 + grain * 0.06, 0.42, raw), vWorld, n, v, streak);
   c = mix(c, surface(base, 0.5, vWorld, n, v) * 0.8, 0.25 + 0.4 * raw);
@@ -390,8 +393,6 @@ export class Milling implements Scene {
     const { gl } = this.device
     const { settings, light, tint } = frame
     const state = { uTint: tint, uBase: frame.natural ? STOCKS[settings.metal].color : [0.86, 0.87, 0.89], uTurn: 0, uShow: 0, uCelsius: 20 }
-    const cell = (frame.height * BLOCK) / 2 / CELLS / (2 * frame.camera.tangent * frame.camera.distance)
-    const near = this.grids[frame.detail > 0.45 && cell > 2 ? 0 : 1]
     const body = (program: Program, grid = this.grids[1]) => {
       this.device.bare()
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, grid.buffer)
@@ -422,7 +423,7 @@ export class Milling implements Scene {
     gl.enable(gl.DEPTH_TEST)
     const show = (look: Look) => {
       const values = { ...state, ...look.world, uMatrix: look.matrix, uEye: look.eye }
-      body(light.bind(this.body.use(values)).texture("uNoise", 0, frame.noise), look.eye[1] > FLOOR ? near : undefined)
+      body(light.bind(this.body.use(values)).texture("uNoise", 0, frame.noise), look.eye[1] > FLOOR ? this.grids[0] : undefined)
       machine(light.bind(this.tools.use(values)))
       if (this.chips.length) {
         light.bind(this.chip.use(values))

@@ -9,10 +9,24 @@ fn cell(place: f32) -> u64 {
     std.f32.min(std.f32.max(place / CELL, 0.0), SIDE.to_f32()).to_u64()
 }
 
+/// Slope of the side of every tool and wall. A wall that leans by five degrees crosses more than one cell,
+/// so its edge can lie between two cells and stays smooth.
+const LEAN: f32 = 12.0
+/// How far a round end reaches, as a share of its radius, before it is as steep as the side, and how high it is there.
+const TURNS: f32 = 0.996_546
+const HIGH: f32 = 0.916_955
+
+fn over(value: f32) -> f32 { std.f32.max(value, 0.0) }
+
 /// How much higher the tool is at a distance from its axis than at its tip.
 fn rise(radius: f32, square: f32, ball: f32) -> f32 {
-    if ball < 0.5 { return 0.0 }
-    radius - std.f32.max(radius * radius - square, 0.0).sqrt()
+    if ball < 0.5 {
+        if square < radius * radius { return 0.0 }
+        return (square.sqrt() - radius) * LEAN
+    }
+    let edge = radius * TURNS
+    if square < edge * edge { return radius - (radius * radius - square).sqrt() }
+    radius * HIGH + (square.sqrt() - edge) * LEAN
 }
 
 fn smooth(from: f32, to: f32, at: f32) -> f32 {
@@ -35,17 +49,13 @@ pub fn shape(kind: u32, mut out: [f32]) {
             let r = (x * x + y * y).sqrt()
             let high: f32 = 0.0
             if kind == 0 {
-                high = -17.0
-                if r < 55.0 {
-                    let turn = std.f32.atan2(y, x)
-                    let wave = (turn * 9.0 + r * 0.075).sin()
-                    let blade = smooth(0.2, 0.75, wave)
-                    let slope = 15.0 - 12.5 * smooth(16.0, 55.0, r)
-                    high = -16.0 + blade * slope
-                }
-                if r < 19.0 { high = std.f32.max(high, -15.0 + (19.0 * 19.0 - r * r).sqrt() * 0.78) }
-                if r < 6.0 { high = -8.0 }
-                if r > 55.0 && r < 58.5 { high = -9.0 }
+                let turn = std.f32.atan2(y, x)
+                let blade = smooth(0.05, 0.85, (turn * 9.0 + r * 0.075).sin())
+                let slope = 15.0 - 12.5 * smooth(16.0, 55.0, r)
+                high = std.f32.max(-17.0, std.f32.max(-16.0, -17.5 + blade * (slope + 1.5)) - over(r - 55.0) * LEAN)
+                high = std.f32.max(high, -15.0 + over(19.0 * 19.0 - r * r).sqrt() * 0.78 - over(r - 19.0) * LEAN)
+                high = std.f32.min(high, -8.0 + over(r - 6.0) * LEAN)
+                high = std.f32.max(high, -9.0 - over(55.0 - r) * LEAN - over(r - 58.5) * LEAN)
             } else if kind == 1 {
                 let a = ((x + 26.0) * (x + 26.0) + (y - 18.0) * (y - 18.0)).sqrt()
                 let b = ((x - 30.0) * (x - 30.0) + (y + 22.0) * (y + 22.0)).sqrt()
@@ -53,16 +63,13 @@ pub fn shape(kind: u32, mut out: [f32]) {
             } else {
                 let ax = x.abs()
                 let ay = y.abs()
-                high = -16.0
-                let corner = far(ax - 38.0, ay - 26.0)
-                if corner < 17.0 { high = -1.0 }
-                let pocket = far(ax - 24.0, ay - 16.0)
-                if pocket < 10.0 { high = -12.0 }
-                if r < 15.0 { high = -3.0 }
-                if r < 8.5 { high = -16.0 }
                 let hx = ax - 43.0
                 let hy = ay - 31.0
-                if hx * hx + hy * hy < 30.0 { high = -16.0 }
+                high = std.f32.max(-16.0, -1.0 - over(far(ax - 38.0, ay - 26.0) - 17.0) * LEAN)
+                high = std.f32.min(high, -12.0 + over(far(ax - 24.0, ay - 16.0) - 10.0) * LEAN)
+                high = std.f32.max(high, -3.0 - over(r - 15.0) * LEAN)
+                high = std.f32.min(high, -16.0 + over(r - 8.5) * LEAN)
+                high = std.f32.min(high, -16.0 + over((hx * hx + hy * hy).sqrt() - 5.5) * LEAN)
             }
             out[j * SIDE + i] = std.f32.min(high, 0.0)
         }
@@ -72,12 +79,13 @@ pub fn shape(kind: u32, mut out: [f32]) {
 /// The lowest height at which a tool at `(x, y)` does not cut into the shape.
 pub fn drop(shape: [f32], x: f32, y: f32, radius: f32, ball: f32) -> f32 {
     let best: f32 = -1000.0
-    for j in cell(y - radius)..cell(y + radius + CELL) {
-        for i in cell(x - radius)..cell(x + radius + CELL) {
+    let wide = radius + 1.5
+    for j in cell(y - wide)..cell(y + wide + CELL) {
+        for i in cell(x - wide)..cell(x + wide + CELL) {
             let dx = (i.to_f32() + 0.5) * CELL - x
             let dy = (j.to_f32() + 0.5) * CELL - y
             let square = dx * dx + dy * dy
-            if square < radius * radius { best = std.f32.max(best, shape[j * SIDE + i] - rise(radius, square, ball)) }
+            if square < wide * wide { best = std.f32.max(best, shape[j * SIDE + i] - rise(radius, square, ball)) }
         }
     }
     best
@@ -89,15 +97,16 @@ pub fn sweep(mut block: [f32], ax: f32, ay: f32, az: f32, bx: f32, by: f32, bz: 
     let sy = by - ay
     let long = std.f32.max(sx * sx + sy * sy, 0.000_001)
     let volume: f32 = 0.0
-    for j in cell(std.f32.min(ay, by) - radius)..cell(std.f32.max(ay, by) + radius + CELL) {
-        for i in cell(std.f32.min(ax, bx) - radius)..cell(std.f32.max(ax, bx) + radius + CELL) {
+    let wide = radius + over(0.0 - std.f32.min(az, bz)) / LEAN
+    for j in cell(std.f32.min(ay, by) - wide)..cell(std.f32.max(ay, by) + wide + CELL) {
+        for i in cell(std.f32.min(ax, bx) - wide)..cell(std.f32.max(ax, bx) + wide + CELL) {
             let px = (i.to_f32() + 0.5) * CELL - ax
             let py = (j.to_f32() + 0.5) * CELL - ay
             let t = std.f32.min(std.f32.max((px * sx + py * sy) / long, 0.0), 1.0)
             let dx = px - sx * t
             let dy = py - sy * t
             let square = dx * dx + dy * dy
-            if square < radius * radius {
+            if square < wide * wide {
                 let low = az + (bz - az) * t + rise(radius, square, ball)
                 let at = j * SIDE + i
                 if low < block[at] {

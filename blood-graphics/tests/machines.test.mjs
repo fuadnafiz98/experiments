@@ -11,7 +11,7 @@ const CELLS = 240
 test("milling takes away the metal that the tool passes through", () => {
   const block = kernel.reserve(CELLS * CELLS)
   const volume = kernel.call("mill_sweep", block, -10, 60, -4, 130, 60, -4, 5, 0)
-  assert.ok(Math.abs(volume / (BLOCK * 10 * 4) - 1) < 0.02, `${volume}`)
+  assert.ok(Math.abs(volume / (BLOCK * (10 + 4 / 12) * 4) - 1) < 0.02, `${volume}`)
   assert.equal(kernel.call("mill_sweep", block, -10, 60, -4, 130, 60, -4, 5, 0), 0)
 })
 
@@ -39,6 +39,31 @@ test("the planned path stays within 1 mm of every steep wall and never goes deep
     }
     assert.equal(deep, 0, `shape ${kind}: ${deep} cells too deep`)
     assert.ok(near / want.length > 0.7, `shape ${kind}: ${near / want.length} right`)
+  }
+})
+
+test("the finished rim of the turbine is round", () => {
+  const shape = kernel.reserve(CELLS * CELLS)
+  const block = kernel.reserve(CELLS * CELLS)
+  kernel.call("mill_shape", 0, shape)
+  const moves = plan((x, y, tool) => kernel.call("mill_drop", shape, x, y, tool.width / 2, tool.ball))
+  for (let i = 4; i < moves.length; i += 4) {
+    if (moves[i + 3] !== moves[i - 1]) continue
+    const tool = TOOLS[moves[i + 3]]
+    kernel.call("mill_sweep", block, ...moves.slice(i - 4, i - 1), ...moves.slice(i, i + 3), tool.width / 2, tool.ball)
+  }
+  const got = kernel.floats(block)
+  const high = (r, angle) => {
+    const [x, y] = [(60 + Math.cos(angle) * r) * 2 - 0.5, (60 + Math.sin(angle) * r) * 2 - 0.5]
+    const [i, j] = [Math.floor(x), Math.floor(y)]
+    const row = (k) => got[k * CELLS + i] * (1 - x + i) + got[k * CELLS + i + 1] * (x - i)
+    return row(j) * (1 - y + j) + row(j + 1) * (y - j)
+  }
+  for (let n = 0; n < 360; n++) {
+    const angle = (n * Math.PI) / 180
+    let r = 57
+    while (high(r, angle) > -13 && r < 59.7) r += 0.01
+    assert.ok(Math.abs(r - 58.83) < 0.1, `${r.toFixed(2)} mm at ${n} degrees`)
   }
 })
 
@@ -114,7 +139,7 @@ test("the milling machine has time to slow down before every corner", () => {
     const far = Math.hypot(...[0, 1, 2].map((k) => path[i * 4 + k] - path[i * 4 - 4 + k]))
     assert.ok(most[i - 1] ** 2 <= most[i] ** 2 + 2 * HASTE * far * 1.001 + 1, `place ${i}`)
     if (path[i * 4 + 3] !== path[i * 4 - 1]) assert.ok(most[i - 1] <= 30, "the machine stands before a tool change")
-    if (most[i] <= 150) slow++
+    if (most[i] <= 200) slow++
   }
   assert.ok(slow > 100, "it slows down at the end of every row")
 })

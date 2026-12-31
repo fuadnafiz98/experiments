@@ -136,7 +136,7 @@ export const SCENES: SceneInfo[] = [
     settings: [
       { kind: "choice", key: "part", label: "Part", options: ["Turbine", "Ripples", "Bracket", "By hand"], value: 0 },
       { kind: "choice", key: "metal", label: "Metal", options: STOCKS.map((stock) => stock.name), value: 0 },
-      { kind: "range", key: "speed", label: "Time", min: 1, max: 60, step: 1, value: 20, unit: "× faster" },
+      { kind: "range", key: "speed", label: "Time", min: 1, max: 60, step: 1, value: 40, unit: "× faster" },
       { kind: "range", key: "depth", label: "Depth by hand", min: 1, max: 16, step: 1, value: 6, unit: " mm" },
       { kind: "choice", key: "tool", label: "Tool by hand", options: ["Flat", "Round"], value: 1, extra: true },
       room(true),
