@@ -162,7 +162,7 @@ const FLOOR_FRAGMENT = `${HEAD}${PALETTE}${LIGHT}${RANDOM}
 in vec3 vWorld;
 out vec4 color;
 uniform vec3 uEye;
-uniform vec2 uLane;
+uniform vec4 uLane;
 float cloud(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
@@ -191,7 +191,7 @@ void main() {
   }
   float cover = 0.0;
   if (uLane.x > 0.0) {
-    vec2 out_ = abs(vWorld.xz) - uLane;
+    vec2 out_ = abs(vWorld.xz - uLane.zw) - uLane.xy;
     float away = max(out_.x, out_.y) / 2.6;
     float thin = fwidth(away);
     cover = smoothstep(0.0, thin, away) * smoothstep(1.0, 1.0 - thin, away);
@@ -431,8 +431,9 @@ export class Light {
     return program.texture("uShadow", 3, this.map!).texture("uBlockers", 4, this.map!)
   }
 
-  /** Draws the mirror image first, then the floor over it. `lane` is the half size of a striped safety line around the object. */
+  /** Draws the mirror image first, then the floor over it. `lane` is the half size of a striped safety line around the object, and its middle if that is not the origin. */
   floor(mirror: (look: Look) => void, lane = [0, 0]) {
+    const uLane = [...lane, 0, 0].slice(0, 4)
     const { gl } = this.device
     const { camera } = this
     if (camera.eye[1] < this.level + this.reach * 0.02) return
@@ -440,7 +441,7 @@ export class Light {
     gl.enable(gl.BLEND)
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE)
     this.device.bare()
-    this.bind(this.floorProgram.use({ ...this.look().world, uMatrix: camera.matrix, uLevel: this.level, uEye: camera.eye, uTint: this.tint, uLane: lane }))
+    this.bind(this.floorProgram.use({ ...this.look().world, uMatrix: camera.matrix, uLevel: this.level, uEye: camera.eye, uTint: this.tint, uLane }))
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
     gl.disable(gl.BLEND)
   }

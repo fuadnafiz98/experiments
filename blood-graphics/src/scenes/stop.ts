@@ -8,14 +8,14 @@ import { multiply, type Vec3 } from "../engine/math"
 import { Cover, css, FREE_VERTEX, RAINBOW, STOPS, VIRIDIS, Wire } from "./cover"
 import { BUMPERS, crash, STEEL, TICK, type Crash } from "./crash"
 import { TOOL_FRAGMENT, TOOL_SHADOW, TOOL_VERTEX } from "./lab"
-import { block, BLACK, BRIGHT, DARK, put, screw, STRIPES, YELLOW, type Model } from "./parts"
+import { conveyor, GROUND, pad, plate, ROLL } from "./frames"
+import { block, BLACK, type Model } from "./parts"
 import type { Frame, Scene } from "./scene"
 import { Shop } from "./shop"
 import { meshes, outlines, Tetra } from "./tetra"
 
 const UNIT = 0.45
 const SHIFT: Vec3 = [0, -8, 0]
-const FLOOR = -40
 const BUDGET = 9
 /** The front of the stop and the thickness of the urethane, in mm. */
 const [FRONT, SOFT] = [-18, 6]
@@ -32,22 +32,11 @@ void main() {
   color = vec4(vec3(0.16, 0.22, 0.3) * (0.1 + 0.5 * rim * rim), 0.12 + 0.2 * rim);
 }`
 
-const base = (): Model => [
-  ...put(block(27, 2, 17, 0.5, DARK), 0, FLOOR + 2, 0),
-  ...put(block(27.06, 0.8, 17.06, 0.06, STRIPES), 0, FLOOR + 2, 0),
-  ...[-23, 23].flatMap((x) => [-13, 13].flatMap((z) => put(screw(1.1), x, FLOOR + 4, z))),
-]
-const rail = (): Model => [
-  ...put(block(1.3, 1.5, 58, 0.3, DARK), 0, 0, 0),
-  ...put(block(0.45, 0.35, 58, 0.15, BRIGHT), 0, 1.6, 0),
-  ...[-50, 0].flatMap((z) => put(block(1.4, 16, 1.4, 0.4, DARK), 0, -16, z)),
-]
 const crate = (): Model => block(BOX[0] * UNIT, BOX[1] * UNIT, BOX[2] * UNIT, 0.4, BLACK)
-const pad = (): Model => block(20 * UNIT, 8 * UNIT, 0.5, 0.12, YELLOW)
 
-/** A parcel on a belt runs into a stop. The blow is solved with finite elements in three dimensions. */
+/** A parcel on rollers runs into a stop. The blow is solved with finite elements in three dimensions. */
 export class Stop implements Scene {
-  orbit: Orbit = { yaw: 2.05, pitch: 0.26, distance: 138, nearest: 45, farthest: 330, low: -0.1, high: 1.4, drift: 0.015, fov: 0.55, spread: 0.85, target: [0, 0, 0] }
+  orbit: Orbit = { yaw: 1, pitch: 0.12, distance: 158, nearest: 45, farthest: 330, low: -0.1, high: 1.4, drift: 0, fov: 0.55, spread: 0.85, target: [0, 3, -14] }
   surfaces = true
   bloom = 0.1
   settle = 60
@@ -103,13 +92,17 @@ export class Stop implements Scene {
     this.told = ""
   }
 
-  act() {
+  private begin() {
     this.clock = 0
     this.struck = false
   }
 
-  click() {
-    this.act()
+  act(_: string, frame: Frame) {
+    frame.fadeThen(() => this.begin())
+  }
+
+  click(frame: Frame) {
+    this.act("again", frame)
   }
 
   private solved() {
@@ -162,14 +155,17 @@ export class Stop implements Scene {
       this.made = made
       this.crashes = BUMPERS.map((_, i) => crash(this.tetra, settings.speed, settings.weight, i))
       this.next = [0, 0]
-      this.act()
+      this.begin()
     }
     const start = performance.now()
     while (performance.now() - start < 4 && this.look());
     const one = this.crashes[settings.bumper]
     const long = (one.shares.length - 1) * TICK * 1e3
     this.clock += dt * settings.slow
-    if (this.clock > COMING + long / PACE + RESTING) this.act()
+    if (this.clock > COMING + long / PACE + RESTING) {
+      this.act("again", frame)
+      this.clock -= 1
+    }
     const now = Math.min(long, Math.max(0, this.clock - COMING) * PACE)
     if (this.clock > COMING && !this.struck) {
       this.struck = true
@@ -232,23 +228,24 @@ export class Stop implements Scene {
     const at = Math.min(one ? one.parcel.length - 1 : 0, Math.floor(this.moment / 1e3 / TICK))
     const moved = one ? one.parcel[at] * settings.grow : 0
     const squeeze = one && soft ? Math.min(SOFT * 0.7, (one.force[at] / BUMPERS[1].stiff) * settings.grow) : 0
-    const away = Math.max(0, COMING - this.clock) * 62
+    const left = Math.max(0, COMING - this.clock)
+    const away = left * left * 44 + left * 5
     const front = FRONT - (soft ? SOFT : 0) + moved - away
-    const parcel: Vec3 = [0, 82 * UNIT + SHIFT[1], (front - BOX[2]) * UNIT + SHIFT[2]]
+    const parcel: Vec3 = [0, ROLL + BOX[1] * UNIT, (front - BOX[2]) * UNIT + SHIFT[2]]
     const tools = (program: Program) => {
-      this.shop.put(program, "base", base, [0, 0, 0])
-      for (const x of [-52, 52]) this.shop.put(program, `rail ${x}`, rail, [x * UNIT, (82 - BOX[1]) * UNIT + SHIFT[1] - 2, -40])
-      if (soft) this.shop.put(program, "pad", pad, [0, 80 * UNIT + SHIFT[1], (FRONT + (one?.force[at] ? moved - squeeze : 0) - (SOFT - squeeze) * 0.5) * UNIT])
+      this.shop.put(program, "plate", plate, [0, 0, 0])
+      this.shop.put(program, "conveyor", conveyor, [0, 0, 0])
+      if (soft) this.shop.put(program, "pad", () => pad(UNIT), [0, 80 * UNIT + SHIFT[1], (FRONT + (one?.force[at] ? moved - squeeze : 0) - (SOFT - squeeze) * 0.5) * UNIT])
     }
     const crates = (program: Program) => this.shop.put(program, "crate", crate, parcel)
     gl.enable(gl.DEPTH_TEST)
-    light.shine(58, FLOOR, 0.1, (view, projection) => {
+    light.shine(84, GROUND, 0.1, (view, projection) => {
       const uMatrix = multiply(projection, view)
       if (this.ready) this.cover.draw({ ...state, uMatrix })
       const program = this.toolShadow.use({ ...state, uMatrix, uTurn: 0 })
       tools(program)
       crates(program)
-    })
+    }, { at: [0, -8, -24], half: 74 })
     frame.backdrop(0.55, true)
     gl.enable(gl.DEPTH_TEST)
     const show = (look: Look) => {
@@ -264,7 +261,7 @@ export class Stop implements Scene {
       const line = { uMatrix: look.matrix, uSize: [frame.width, frame.height], uUnit: UNIT }
       this.edges.draw({ ...line, uShift: parcel, uWidth: 1.1 * frame.ratio, uPaint: [0.55, 0.66, 0.8, 0.8] })
     }
-    light.floor(show, [52, 52])
+    light.floor(show, [48, 84, 0, -30])
     show(light.look())
     if (one && this.moment > 0 && settings.view === 0) {
       let [best, top] = [this.rods[0], 0]

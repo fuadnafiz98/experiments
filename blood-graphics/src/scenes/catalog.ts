@@ -78,7 +78,7 @@ export const SCENES: SceneInfo[] = [
   {
     id: "stop",
     name: "Crash stop",
-    about: "A parcel on a belt runs into a steel stop. The blow lasts a few thousandths of a second and is shown about 1,300 times slower, with the bending enlarged. The stop is solved with finite elements in three dimensions, and swings as a sum of 24 shapes.",
+    about: "A parcel on rollers runs into a steel stop. The blow lasts a few thousandths of a second and is shown about 1,300 times slower, with the bending enlarged. The stop is solved with finite elements in three dimensions, and swings as a sum of 24 shapes.",
     tap: "Tap to send the next parcel. Compare Steel with Urethane.",
     settings: [
       { kind: "choice", key: "bumper", label: "Bumper", options: ["Steel", "Urethane"], value: 0, place: "pictures" },

@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import { test } from "node:test"
 import { Kernel } from "../src/engine/kernel.ts"
-import { BLOCK, pace, plan, STOCKS, TOOLS } from "../src/scenes/toolpath.ts"
+import { BLOCK, corners, HASTE, pace, plan, STOCKS, TOOLS } from "../src/scenes/toolpath.ts"
 import { BEND, DISC_MASS, HEAVY, LONG, Rotating } from "../src/scenes/rotating.ts"
 
 const kernel = await Kernel.load(await WebAssembly.compile(await readFile(new URL("../src/engine/kernels.wasm", import.meta.url))))
@@ -104,4 +104,17 @@ test("water sounds are clean and their loops have no seam", () => {
     assert.ok(samples.every((value) => Math.abs(value) <= 0.901))
     assert.ok(Math.abs(samples[0] - samples[samples.length - 1]) <= largest, name)
   }
+})
+
+test("the milling machine has time to slow down before every corner", () => {
+  const path = plan(() => -5)
+  const most = corners(path)
+  let slow = 0
+  for (let i = 1; i < most.length; i++) {
+    const far = Math.hypot(...[0, 1, 2].map((k) => path[i * 4 + k] - path[i * 4 - 4 + k]))
+    assert.ok(most[i - 1] ** 2 <= most[i] ** 2 + 2 * HASTE * far * 1.001 + 1, `place ${i}`)
+    if (path[i * 4 + 3] !== path[i * 4 - 1]) assert.ok(most[i - 1] <= 30, "the machine stands before a tool change")
+    if (most[i] <= 150) slow++
+  }
+  assert.ok(slow > 100, "it slows down at the end of every row")
 })

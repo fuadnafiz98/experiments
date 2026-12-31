@@ -52,3 +52,23 @@ export function plan(drop: (x: number, y: number, tool: Tool) => number, deepest
   for (let row = 0; row <= 80; row++) line(row * 1.5, row % 2 === 1, 1, (x) => Math.max(-deepest, drop(x, row * 1.5, TOOLS[1])))
   return new Float32Array(moves)
 }
+
+/** How fast the picture of the machine may gain or lose speed, in mm/s². */
+export const HASTE = 30000
+
+/** The highest speed at each place of a path, so that the machine slows down before a corner. */
+export function corners(path: Float32Array) {
+  const count = path.length / 4
+  const most = new Float32Array(count).fill(1e6)
+  const step = (i: number) => [0, 1, 2].map((k) => path[i * 4 + k] - path[i * 4 - 4 + k])
+  const size = (v: number[]) => Math.hypot(...v)
+  most[0] = most[count - 1] = 30
+  for (let i = 1; i < count - 1; i++) {
+    const [a, b] = [step(i), step(i + 1)]
+    const along = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (size(a) * size(b) || 1)
+    if (along < 0.9) most[i] = along < 0.3 ? 150 : 500
+    if (path[i * 4 + 3] !== path[i * 4 + 7]) most[i] = 30
+  }
+  for (let i = count - 1; i > 0; i--) most[i - 1] = Math.min(most[i - 1], Math.sqrt(most[i] ** 2 + 2 * HASTE * size(step(i))))
+  return most
+}

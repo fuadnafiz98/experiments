@@ -4,17 +4,25 @@ import type { Block, Kernel } from "../engine/kernel"
 import { LIGHT, type Look } from "../engine/light"
 import { clamp, multiply, type Vec3 } from "../engine/math"
 import { TOOL_FRAGMENT, TOOL_SHADOW, TOOL_VERTEX } from "./lab"
-import { block, BRIGHT, cutter, DARK, put, screw, STRIPES, turned, YELLOW, type Model } from "./parts"
+import { arm, beam, carriage, FLOOR, holder, LIFT, REACH, stand, TABLE, vise } from "./frames"
+import { cutter } from "./parts"
 import type { Frame, Scene } from "./scene"
 import { Shop } from "./shop"
-import { BLOCK, pace, plan, STOCK, STOCKS, TOOLS } from "./toolpath"
+import { BLOCK, corners, HASTE, pace, plan, STOCK, STOCKS, TOOLS } from "./toolpath"
 
 const CELLS = 240
 /** Values next to each other in a row of the drawn grid, with one more on each side for the walls. */
 const WIDE = CELLS + 2
 const HAND = 3
 const CHIPS = 150
-const FLOOR = -34
+/** Seconds of a tool change, and the height of the tool meanwhile in mm. */
+const CHANGE = 1.7
+const HIGH = 40
+
+const smooth = (t: number) => {
+  const s = clamp(t, 0, 1)
+  return s * s * s * (s * (s * 6 - 15) + 10)
+}
 
 /** One unit of the picture is 2 mm. The outer ring of the grid drops to the bottom and makes the walls. */
 const BLOCK_VERTEX = `${HEAD}
@@ -51,7 +59,7 @@ void main() {
   float grain = texture(uNoise, vec2(vWorld.x * 0.02, vWorld.z * 0.9)).r - 0.5;
   float saw = texture(uNoise, vec2((vWorld.x + vWorld.z) * 0.012, vWorld.y * 0.35 + vWorld.z * 0.2 * step(0.5, face.y))).g - 0.5;
   vec3 base = uBase * mix(1.0, 0.56, raw);
-  n = normalize(n + vec3(0.0, saw * 0.35, saw * 0.3) * raw + vec3(0.0, 0.0, grain * 0.1) * (1.0 - raw));
+  n = normalize(n + vec3(0.0, saw * 0.14, saw * 0.12) * raw + vec3(0.0, 0.0, grain * 0.1) * (1.0 - raw));
   vec3 streak = mix(vec3(0.0, 0.0, 0.07), vec3(0.0, 0.05, 0.0), wall);
   vec3 c = steel(base, mix(0.17 + grain * 0.06, 0.42, raw), vWorld, n, v, streak);
   c = mix(c, surface(base, 0.5, vWorld, n, v) * 0.8, 0.25 + 0.4 * raw);
@@ -88,32 +96,11 @@ void main() {
   color = vec4(steel(uBase, 0.2, vWorld, n, v, vec3(0.0)), 1.0);
 }`
 
-const holder = (): Model => [
-  ...turned([[0, 9], [4.6, 9, 0.4], [5.6, 2.5, 0.4], [4.4, 0, 0.5], [0, 0]], BRIGHT),
-  ...turned([[0, 13], [8, 13, 0.5], [8, 9, 0.5], [0, 9]], DARK),
-  ...turned([[0, 36], [10, 36, 0.6], [10, 13.4, 0.6], [0, 13.4]], YELLOW),
-  ...turned([[0, 60], [13, 60, 0.6], [13, 36.2, 0.6], [0, 36.2]], DARK),
-]
-
-const vise = (): Model => {
-  const jaw = (way: number) => [
-    ...put(block(3.4, 7.5, 27, 0.4, BRIGHT), way * 33.6, -16.5, 0),
-    ...put(block(4, 9, 30, 0.7, DARK), way * 41.2, -18, 0),
-    ...[-20, 0, 20].flatMap((z) => put(screw(1.5), way * 41.2, -9, z)),
-  ]
-  return [
-    ...jaw(1), ...jaw(-1),
-    ...put(block(52, 3.4, 27, 0.6, DARK), 0, -23.6, 0),
-    ...put(block(52.3, 1.1, 27.3, 0.3, STRIPES), 0, -26.4, 0),
-    ...put(block(60, 2.8, 36, 0.6, BRIGHT), 0, FLOOR + 3, 0),
-  ]
-}
-
 type Chip = { p: number[]; v: number[]; turn: number[]; spin: number[]; size: number; age: number; curl: number }
 
 /** A milling machine that cuts a planned path, or follows the pointer. */
 export class Milling implements Scene {
-  orbit = { yaw: 0.6, pitch: 0.62, distance: 142, nearest: 60, farthest: 230, low: 0.12, high: 1.5, drift: 0.02, fov: 0.62, spread: 1.4, target: [0, -4, 0] as Vec3 }
+  orbit = { yaw: 0.5, pitch: 0.46, distance: 205, nearest: 60, farthest: 340, low: 0.12, high: 1.5, drift: 0, fov: 0.62, spread: 1.4, target: [0, 12, -8] as Vec3 }
   surfaces = true
   bloom = 0.3
   settle = 700
@@ -133,7 +120,13 @@ export class Milling implements Scene {
   private grids: { buffer: WebGLBuffer; count: number }[] = []
   private strips: ReturnType<Device["stream"]>
   private chips: Chip[] = []
-  private paths = new Map<number, Float32Array>()
+  private paths = new Map<number, { path: Float32Array; most: Float32Array }>()
+  /** Speed along the path in mm/s, and of the spindle in turns of the angle per second. */
+  private flow = 0
+  private whirl = 0
+  /** Seconds since a tool change began, and the place where it began. */
+  private swap: { age: number; from: number[] } | null = null
+  private rise: { age: number; from: number } | null = null
   private made = ""
   private step = 1
   private at = [-6, 0, 12]
@@ -187,13 +180,14 @@ export class Milling implements Scene {
   }
 
   private path(part: number) {
-    let path = this.paths.get(part)
-    if (!path) {
+    let known = this.paths.get(part)
+    if (!known) {
       this.kernel.call("mill_shape", part, this.shape)
-      path = plan((x, y, tool) => this.kernel.call("mill_drop", this.shape, x, y, tool.width / 2, tool.ball) as number)
-      this.paths.set(part, path)
+      const path = plan((x, y, tool) => this.kernel.call("mill_drop", this.shape, x, y, tool.width / 2, tool.ball) as number)
+      known = { path, most: corners(path) }
+      this.paths.set(part, known)
     }
-    return path
+    return known
   }
 
   private fresh() {
@@ -201,7 +195,8 @@ export class Milling implements Scene {
     this.stale = true
     this.step = 1
     this.at = [-6, 0, 12]
-    this.volume = this.real = this.power = 0
+    this.volume = this.real = this.power = this.flow = 0
+    this.swap = this.rise = null
     this.history = []
     this.chips = []
   }
@@ -238,10 +233,10 @@ export class Milling implements Scene {
   private throw(at: number[], count: number) {
     for (let i = 0; i < count; i++) {
       const angle = this.turn + Math.random() * 1.6
-      const fast = 25 + Math.random() * 60
+      const fast = 45 + Math.random() * 110
       const chip = {
         p: [(at[0] - BLOCK / 2) / 2 + Math.cos(angle) * 2, at[2] / 2 + 0.6, (at[1] - BLOCK / 2) / 2 + Math.sin(angle) * 2],
-        v: [Math.cos(angle) * fast, 20 + Math.random() * 50, Math.sin(angle) * fast],
+        v: [Math.cos(angle) * fast, 40 + Math.random() * 90, Math.sin(angle) * fast],
         turn: [Math.random() * 6, Math.random() * 6, Math.random() * 6], spin: [0, 0, 0].map(() => (Math.random() - 0.5) * 24),
         size: 0.35 + Math.random() * 0.45, age: 0, curl: Math.random(),
       }
@@ -253,14 +248,14 @@ export class Milling implements Scene {
   private fly(dt: number) {
     for (const chip of this.chips) {
       chip.age += dt
-      chip.v[1] -= 190 * dt
+      chip.v[1] -= 700 * dt
       for (const k of [0, 1, 2]) {
         chip.p[k] += chip.v[k] * dt
         chip.turn[k] += chip.spin[k] * dt
       }
       const [x, , z] = chip.p
       const over = Math.max(Math.abs(x), Math.abs(z)) < 30
-      const ground = (over ? 0 : Math.abs(x) < 60 && Math.abs(z) < 36 ? FLOOR + 5.8 : FLOOR) + 0.25
+      const ground = (over ? 0 : Math.abs(x) < 60 && z > -38 && z < 36 ? TABLE : Math.abs(x) < 72 && z > -94 && z < 42 ? FLOOR + 3.4 : FLOOR) + 0.25
       if (chip.p[1] < ground && (!over || chip.p[1] > -3)) {
         chip.p[1] = ground
         chip.v = [chip.v[0] * 0.45, Math.abs(chip.v[1]) * 0.28, chip.v[2] * 0.45]
@@ -279,7 +274,6 @@ export class Milling implements Scene {
     }
     const hand = settings.part === HAND
     this.grab = hand
-    if (dt > 0) this.turn += dt * 21
     const stock = STOCKS[settings.metal]
     let tool = hand ? settings.tool : 0
     let gone = 0
@@ -302,7 +296,7 @@ export class Milling implements Scene {
       status = this.at[2] < 0 ? "Cutting" : "Press on the block to cut"
     } else if (!hand && dt > 0) {
       this.last = null
-      const path = this.path(settings.part)
+      const { path, most } = this.path(settings.part)
       let left = dt * settings.speed
       for (let count = 0; count < 260 && left > 0 && this.step * 4 < path.length; count++) {
         const i = this.step * 4
@@ -310,12 +304,30 @@ export class Milling implements Scene {
         const to = [path[i], path[i + 1], path[i + 2]]
         const far = Math.hypot(...to.map((value, k) => value - this.at[k]))
         const { feed } = pace(stock, TOOLS[tool])
-        const change = path[i - 1] !== tool
-        const fast = this.power > 1 ? feed : feed * 3
-        const most = Math.min(left * fast, 5)
-        const share = change || far < 0.0001 ? 1 : Math.min(1, most / far)
+        if (path[i - 1] !== tool) {
+          this.swap ??= { age: 0, from: this.at }
+          this.swap.age += dt
+          const t = this.swap.age / CHANGE
+          const { from } = this.swap
+          const across = smooth(t * 1.6 - 0.3)
+          const up = smooth(t * 2.6) - smooth(t * 2.6 - 1.6)
+          this.at = [from[0] + (to[0] - from[0]) * across, from[1] + (to[1] - from[1]) * across, from[2] + (to[2] - from[2]) * across + (HIGH - from[2]) * up]
+          this.flow = 0
+          if (t < 0.5) tool = path[i - 1]
+          if (t < 1) break
+          this.swap = null
+          this.at = to
+          this.step++
+          break
+        }
+        const wanted = (this.power > 1 ? feed : feed * 3) * settings.speed
+        const limit = Math.sqrt(most[this.step] ** 2 + 2 * HASTE * far)
+        this.flow = Math.min(this.flow, wanted, limit)
+        const fast = Math.max(this.flow, 8) / settings.speed
+        const share = far < 0.0001 ? 1 : Math.min(1, Math.min(left * fast, 5) / far)
         const next = this.at.map((value, k) => value + (to[k] - value) * share)
-        if (!change) this.cut(this.at, next, tool)
+        this.cut(this.at, next, tool)
+        this.flow += (HASTE * far * share) / fast / settings.speed
         left -= (far * share) / fast
         spent += (far * share) / fast
         gone += far * share
@@ -323,16 +335,19 @@ export class Milling implements Scene {
         if (share === 1) this.step++
       }
       const done = this.step * 4 >= path.length
-      if (!done) tool = path[this.step * 4 + 3]
-      else {
-        this.at = [this.at[0], this.at[1], Math.min(60, this.at[2] + dt * 60)]
+      if (done) {
+        this.rise ??= { age: 0, from: this.at[2] }
+        this.rise.age += dt
+        this.at = [this.at[0], this.at[1], this.rise.from + (HIGH - this.rise.from) * smooth(this.rise.age / 1.6)]
         tool = 1
-      }
+      } else if (!this.swap) tool = path[this.step * 4 + 3]
       const share = Math.round((this.step * 400) / path.length)
-      status = done ? "Finished" : `${tool ? "Finishing" : "Roughing"}, ${share}%`
+      status = done ? "Finished" : this.swap ? "Changing the tool" : `${tool ? "Finishing" : "Roughing"}, ${share}%`
     }
     if (dt <= 0) return
     this.busy = tool
+    this.whirl += ((this.swap || this.rise ? 0 : 21) - this.whirl) * (1 - Math.exp(-dt * 5))
+    this.turn += dt * this.whirl
     const chips = this.volume - start
     const now = spent > 0 ? (chips / spent) * stock.energy : 0
     this.power += (now - this.power) * (1 - Math.exp(-dt * 7))
@@ -375,19 +390,25 @@ export class Milling implements Scene {
     }
     const { width, teeth, ball } = TOOLS[this.busy]
     const tip: Vec3 = [(this.at[0] - BLOCK / 2) / 2, this.at[2] / 2, (this.at[1] - BLOCK / 2) / 2]
+    const t = this.swap ? this.swap.age / CHANGE : 0
+    const hidden = smooth(t * 8 - 2.6) - smooth(t * 8 - 4.4)
     const machine = (program: Program) => {
       this.shop.put(program, "vise", vise, [0, 0, 0])
-      this.shop.put(program, `cutter ${this.busy}`, () => cutter(width / 4, 17, teeth, !!ball), tip, this.turn)
-      this.shop.put(program, "holder", holder, [tip[0], tip[1] + 16, tip[2]], this.turn)
+      this.shop.put(program, `cutter ${this.busy}`, () => cutter(width / 4, 17, teeth, !!ball), [tip[0], tip[1] + hidden * REACH, tip[2]], this.turn)
+      this.shop.put(program, "holder", holder, [tip[0], tip[1] + REACH, tip[2]], this.turn)
+      this.shop.put(program, "stand", stand, [0, 0, 0])
+      this.shop.put(program, "beam", beam, [0, tip[1] + LIFT, 0])
+      this.shop.put(program, "carriage", carriage, [tip[0], tip[1] + LIFT, 0])
+      this.shop.put(program, "arm", arm, [tip[0], tip[1] + LIFT, tip[2]])
     }
     const flying = new Float32Array(this.chips.flatMap(({ p, turn, size, age, curl }) => [...p, size * Math.min(1, (2.6 - age) * 2), ...turn, curl]))
     if (this.chips.length) this.strips.write(flying)
     gl.enable(gl.DEPTH_TEST)
-    light.shine(58, FLOOR, 0.1, (view, projection) => {
+    light.shine(82, FLOOR, 0.1, (view, projection) => {
       const uMatrix = multiply(projection, view)
       body(this.bodyShadow.use({ ...state, uMatrix }))
       machine(this.toolShadow.use({ ...state, uMatrix }))
-    })
+    }, { at: [0, 0, -14], half: 74 })
     frame.backdrop(0.55, true)
     gl.enable(gl.DEPTH_TEST)
     const show = (look: Look) => {
@@ -401,7 +422,7 @@ export class Milling implements Scene {
       }
       this.device.bare()
     }
-    light.floor(show, [66, 42])
+    light.floor(show, [84, 80, 0, -26])
     this.device.bare()
     show(light.look())
   }

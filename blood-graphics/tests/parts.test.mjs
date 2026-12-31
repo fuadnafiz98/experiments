@@ -3,6 +3,7 @@ import { test } from "node:test"
 import { anvil, ball, bed, BRIGHT, hammer, lowerGrip, lowerPlate, ram, turned, plateFoot, plateTop, pusher, upperGrip, upperPlate, wall } from "../src/scenes/parts.ts"
 
 import * as maker from "../src/scenes/turnparts.ts"
+import * as frames from "../src/scenes/frames.ts"
 import { TOOLS } from "../src/scenes/turnplan.ts"
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
@@ -55,6 +56,14 @@ const machines = {
   "lower plate clamp": [plateFoot(), 0.05],
   "beam wall": [wall(), 0.05],
   "beam pusher": [pusher(), -0.9],
+  "milling stand": [frames.stand(), 0.05],
+  "milling beam": [frames.beam(), -0.9],
+  "milling carriage": [frames.carriage(), -0.9],
+  "milling arm": [frames.arm(), -0.9],
+  "milling holder": [frames.holder(), -0.9],
+  "milling vise": [frames.vise(), 0.05],
+  "crash stop plate": [frames.plate(), 0.05],
+  "crash stop rollers": [frames.conveyor(), 0.05],
   "part maker, base": [maker.base(), 0.05],
   "part maker, column": [maker.column(), 0.05],
   "part maker, saddle": [maker.saddle(), -0.9],
