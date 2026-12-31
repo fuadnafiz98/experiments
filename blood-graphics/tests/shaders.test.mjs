@@ -17,3 +17,9 @@ test("no scene that uses the shared light declares one of its uniforms again", a
     }
   }
 })
+
+test("no shader uses flat values, because browsers on Apple devices rebuild the triangles of every such draw", async () => {
+  for (const folder of ["../src/scenes/", "../src/engine/"])
+    for (const name of await readdir(new URL(folder, import.meta.url)))
+      if (name.endsWith(".ts")) assert.doesNotMatch(await read(folder + name), /\bflat (in|out) /, name)
+})

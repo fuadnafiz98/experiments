@@ -20,7 +20,7 @@ layout(location = 0) in vec4 aPlace;
 uniform mat4 uMatrix;
 out vec3 vWorld, vNormal, vRest, vAcross, vU, vV;
 out vec2 vState;
-flat out float vPart, vHalf;
+out float vPart, vHalf;
 const vec3 TIPS[4] = vec3[4](vec3(1.0, 1.0, 1.0), vec3(1.0, -1.0, -1.0), vec3(-1.0, 1.0, -1.0), vec3(-1.0, -1.0, 1.0));
 void main() {
   int side = gl_VertexID / 3;
@@ -41,7 +41,7 @@ void main() {
 /** Adds up how much metal lies behind each pixel, as an X-ray does: far faces add their distance and near faces take it away. */
 const XRAY_FRAGMENT = `${HEAD}
 in vec3 vWorld, vNormal;
-flat in float vPart;
+in float vPart;
 out vec4 color;
 uniform vec3 uEye;
 uniform float uDense;
@@ -73,7 +73,7 @@ const IRON_STOPS = Array.from({ length: 7 }, (_, i) => {
 const SKIN_FRAGMENT = `${HEAD}${PALETTE}${LIGHT}${HEATED}${RANDOM}${IRON}${BREAK}
 in vec3 vWorld, vNormal, vRest, vAcross, vU, vV;
 in vec2 vState;
-flat in float vPart, vHalf;
+in float vPart, vHalf;
 out vec4 color;
 uniform vec3 uEye;
 uniform float uLimit, uShow, uCelsius, uGlass, uMarks, uWarm, uSpan;
@@ -173,9 +173,9 @@ uniform mat4 uMatrix;
 uniform vec3 uPlace;
 uniform float uTurn;
 out vec3 vNormal, vWorld, vModel;
-flat out vec3 vAxis;
+out vec3 vAxis;
 out vec2 vSpot;
-flat out float vFinish;
+out float vFinish;
 void main() {
   float c = cos(uTurn), s = sin(uTurn);
   mat2 turn = mat2(c, -s, s, c);
@@ -195,9 +195,9 @@ export const TOOL_FRAGMENT = `${HEAD}${PALETTE}${LIGHT}${IRON}
 #define PAIR ${PAIR.toFixed(1)}
 in vec3 vNormal, vWorld, vModel;
 /** The y axis of the model, which knurls, threads and brushing follow. */
-flat in vec3 vAxis;
+in vec3 vAxis;
 in vec2 vSpot;
-flat in float vFinish;
+in float vFinish;
 out vec4 color;
 uniform vec3 uEye;
 uniform float uShow, uCelsius, uTurn;
@@ -246,9 +246,9 @@ layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec3 aLook;
 uniform mat4 uMatrix, uFrame;
 out vec3 vNormal, vWorld, vModel;
-flat out vec3 vAxis;
+out vec3 vAxis;
 out vec2 vSpot;
-flat out float vFinish;
+out float vFinish;
 void main() {
   vWorld = (uFrame * vec4(aPlace, 1.0)).xyz;
   vNormal = mat3(uFrame) * aNormal;
@@ -287,7 +287,9 @@ export class Lab implements Scene {
   private dents: number[][] = []
   private crumbs: ReturnType<Device["stream"]>
   private models = new Map<string, { stream: ReturnType<Device["stream"]>; count: number }>()
-  private shake = 0
+  /** Steps of the simulation in a sixtieth of a second. They stay the same for a whole test, so that it never changes its speed. */
+  private steps = 5
+  private owed = 0
   private hush = 0
   private curve: number[] = []
   private sent = 0
@@ -329,6 +331,8 @@ export class Lab implements Scene {
     }
     this.rig ??= new Rig(this.kernel)
     this.rig.begin(settings.test, settings.metal)
+    this.steps = frame.detail < 0.55 ? 3 : 5
+    this.owed = 0
     this.curve = []
     this.dents = []
     this.celsius = 20
@@ -392,20 +396,15 @@ export class Lab implements Scene {
     const fresh = rig.broken - before.broken
     this.quiet = Math.max(0, this.quiet - frame.dt)
     this.hush = Math.max(0, this.hush - frame.dt)
-    if (rig.failed && !before.failed) this.shake = 1
     if (rig.knock > 7 && this.hush === 0) {
       this.ring(frame, Math.min(0.7, rig.knock / 45))
-      this.shake = Math.max(this.shake, Math.min(0.5, rig.knock / 60))
       this.hush = 0.12
     }
     if (rig.failed && !before.failed) {
       frame.sounds.crack(glass ? 6500 : 2400, glass ? 0.7 : 0.35, 1, "break")
       this.ring(frame, 0.5)
       this.quiet = 0.3
-    } else if (rig.test === IMPACT && Math.abs(rig.load) > 1 && Math.abs(before.load) <= 1 && !rig.failed) {
-      this.ring(frame, 0.9)
-      this.shake = 0.8
-    }
+    } else if (rig.test === IMPACT && Math.abs(rig.load) > 1 && Math.abs(before.load) <= 1 && !rig.failed) this.ring(frame, 0.9)
     else if (this.quiet === 0 && fresh > 0) {
       frame.sounds.crack(glass ? 7000 : 3400, 0.08, Math.min(0.6, 0.1 + fresh * 0.02), "tick")
       this.quiet = 0.07
@@ -425,12 +424,19 @@ export class Lab implements Scene {
       this.sent = settings.load
     }
     if (dt > 0) {
-      const steps = rig.test === IMPACT ? 1 : frame.detail < 0.55 ? 3 : 5
+      this.owed = Math.min(2, this.owed + dt * 60)
+      const turns = Math.floor(this.owed + 0.01)
+      this.owed = Math.max(0, this.owed - turns)
       const pull = rig.load
       const before = { broken: rig.broken, failed: rig.failed, load: rig.load }
       this.celsius = soak(this.celsius, settings.temperature, dt)
       const soaking = !this.hand && rig.ticks === 0 && Math.abs(this.celsius - settings.temperature) > 4
-      if (!soaking) rig.step(steps, this.celsius, this.hand ? (settings.load / 100) * rig.furthest : null)
+      let knock = 0
+      for (let i = 0; i < turns && !soaking; i++) {
+        rig.step(rig.test === IMPACT ? 1 : this.steps, this.celsius, this.hand ? (settings.load / 100) * rig.furthest : null)
+        knock = Math.max(knock, rig.knock)
+      }
+      rig.knock = knock
       if (!this.hand && rig.test !== FATIGUE) {
         const share = Math.min(100, Math.round((rig.travel / rig.furthest) * 100))
         if (share >= this.sent + 2) frame.report("load", (this.sent = share))
@@ -440,9 +446,6 @@ export class Lab implements Scene {
       if (rig.finished) this.rest += dt
       if (this.rest > 4.5 && settings.repeat && !this.hand) this.leave(frame)
     }
-    this.shake *= Math.exp(-dt * 7)
-    const sway = this.shake * 0.35
-    this.orbit.target = [Math.sin(frame.time * 61) * sway, Math.sin(frame.time * 47) * sway, 0]
     if (dt > 0) rig.wrap()
     this.specimen.update(rig.body)
     if (rig.chips) this.crumbs.write(rig.loose)

@@ -189,6 +189,15 @@ export class Maker implements Scene {
     Object.assign(this, { cuts: [], open: null, thread: [99, 0, 0], parted: false, stale: true, gone: 0 })
   }
 
+  ahead() {
+    const models: [string, () => number[]][] = [
+      ["base", base], ["right", right], ["column", column], ["saddle", saddle], ["ram", ram], ["head", head], ["nose", nose], ["disc", disc],
+      ["chuck", chuck], ["small", smallChuck], ["jaw chuck", jaw(38)], ["jaw small", jaw(34)],
+      ...TOOLS.map((_, kind): [string, () => number[]] => [`tool ${kind}`, () => tool(kind)]),
+    ]
+    return models.some(([name, make]) => this.shop.store(name, make))
+  }
+
   enter() {
     if (!this.grids.length) this.build()
   }
@@ -864,6 +873,7 @@ export class Maker implements Scene {
     gl.enable(gl.DEPTH_TEST)
     light.shine(REACH, FLOOR, 0, (look, projection) => {
       const uMatrix = multiply(projection, look)
+      this.shop.sight = uMatrix
       machine(this.frameShadow.use({ ...state, uMatrix }))
       this.wallShadow.use({ ...solid, uMatrix })
       work(this.bodyShadow.use({ ...solid, uMatrix }), this.wallShadow, this.grids[1])
@@ -872,6 +882,7 @@ export class Maker implements Scene {
     gl.enable(gl.DEPTH_TEST)
     const show = (look: Look) => {
       const mirrored = look.eye[1] < FLOOR
+      this.shop.sight = look.matrix
       const values = { ...state, ...look.world, uMatrix: look.matrix, uEye: look.eye }
       machine(light.bind(this.frames.use(values)))
       const near = { ...values, ...solid, uTip: world(...tip), uShank: world(...reach(GAUGE)), uHead: world(...reach(-60)) }

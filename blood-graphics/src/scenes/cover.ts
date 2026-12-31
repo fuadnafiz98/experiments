@@ -141,7 +141,7 @@ uniform vec2 uSize;
 uniform vec3 uShift;
 uniform float uWidth, uUnit;
 out float vSide;
-flat out float vFaint;
+out float vFaint;
 void main() {
   float wide = max(uWidth, 1.5);
   vFaint = uWidth / wide;
@@ -156,7 +156,7 @@ void main() {
 }`
 const WIRE_FRAGMENT = `${HEAD}
 in float vSide;
-flat in float vFaint;
+in float vFaint;
 out vec4 color;
 uniform vec4 uPaint;
 void main() { color = vec4(uPaint.rgb, 1.0) * uPaint.a * vFaint * smoothstep(1.0, 0.5, abs(vSide)); }`
@@ -201,9 +201,9 @@ uniform mat4 uMatrix;
 uniform vec3 uPlace, uAlong;
 uniform float uSize;
 out vec3 vNormal, vWorld, vModel;
-flat out vec3 vAxis;
+out vec3 vAxis;
 out vec2 vSpot;
-flat out float vFinish;
+out float vFinish;
 void main() {
   vec3 y = uAlong, x = normalize(cross(y, abs(y.z) < 0.8 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0))), z = cross(x, y);
   mat3 turn = mat3(x, y, z);

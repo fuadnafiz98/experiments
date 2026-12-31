@@ -365,10 +365,12 @@ export class Engine {
     const step = Math.min(this.pace.step(gap * 1000), 1000 / 30) / 1000
     if (!this.calm && this.pace.add(gap * 1000)) this.stale = true
     if (this.stale) this.fit()
-    if ((this.wanted !== this.current && this.awaited) || this.pending) {
+    const preparing = this.wanted !== this.current && this.current !== "" && !!this.make(this.wanted).ahead?.()
+    if (preparing) this.pace.pause()
+    if ((this.wanted !== this.current && !preparing && this.awaited) || this.pending) {
       this.fade = this.current ? Math.max(0, this.fade - step * 5) : 0
       if (this.fade === 0) {
-        if (this.wanted !== this.current && this.awaited) {
+        if (this.wanted !== this.current && !preparing && this.awaited) {
           this.pending = null
           this.swap()
         } else {

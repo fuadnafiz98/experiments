@@ -157,7 +157,7 @@ uniform mat4 uMatrix;
 uniform float uFree, uPlain;
 out vec3 vWorld, vNormal, vRest, vAcross, vU, vV;
 out vec2 vState;
-flat out float vPart, vHalf;
+out float vPart, vHalf;
 void main() {
   float half_ = aRow.w;
   float way = half_ * 2.0 - 1.0;

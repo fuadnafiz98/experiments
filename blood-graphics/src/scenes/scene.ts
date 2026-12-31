@@ -49,6 +49,8 @@ export interface Scene {
   enter(frame: Frame): void
   /** Frees what is large and only needed while the scene is open. */
   release?(): void
+  /** Prepares one more piece of the scene while another one is still on screen, and says whether it did. */
+  ahead?(): boolean
   update(frame: Frame): void
   draw(frame: Frame): void
   act?(key: string, frame: Frame): void

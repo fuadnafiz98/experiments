@@ -19,7 +19,7 @@ uniform vec4 uWaves[${COUNT}];
 uniform float uLong, uThick;
 out vec3 vNormal, vWorld;
 out float vAlong;
-flat out int vBar;
+out float vBar;
 float shape(float x, float b, float s) {
   return 0.25 * ((1.0 - s) * exp(b * x) + (1.0 + s) * exp(-b * x)) + 0.5 * (cos(b * x) - s * sin(b * x));
 }
@@ -41,7 +41,7 @@ void main() {
   vNormal = normalize(n + (face % 2 == 0 ? vec3(0.0, 0.0, -slope * n.y) : vec3(0.0)));
   vWorld = p;
   vAlong = along;
-  vBar = bar;
+  vBar = float(bar);
   gl_Position = uMatrix * vec4(p, 1.0);
 }`
 
@@ -51,7 +51,7 @@ void main() {}`
 const FRAGMENT = `${HEAD}${PALETTE}${LIGHT}
 in vec3 vNormal, vWorld;
 in float vAlong;
-flat in int vBar;
+in float vBar;
 out vec4 color;
 uniform vec4 uBars[${COUNT}];
 uniform vec4 uColors[${COUNT}];
@@ -60,16 +60,16 @@ uniform vec3 uEye;
 uniform float uTime;
 void main() {
   vec3 n = normalize(vNormal);
-  float grain = texture(uNoise, vec2(vWorld.x * 6.0, vWorld.z * 0.25 + float(vBar) * 0.31)).r - 0.5;
+  float grain = texture(uNoise, vec2(vWorld.x * 6.0, vWorld.z * 0.25 + vBar * 0.31)).r - 0.5;
   n = normalize(n + vec3(grain * 0.12, 0.0, 0.0));
   vec3 v = normalize(uEye - vWorld);
-  vec3 metal = uColors[vBar].rgb;
+  vec3 metal = uColors[int(vBar + 0.5)].rgb;
   vec3 c = surface(metal, 0.3 + grain * 0.16, vWorld, n, v) * 0.45 + steel(metal, 0.16 + grain * 0.08, vWorld, n, v, vec3(0.0, 0.0, 0.05)) * 0.8;
-  float energy = uBars[vBar].y;
+  float energy = uBars[int(vBar + 0.5)].y;
   float nodes = abs(vAlong - 0.5) - 0.276;
-  c += tint(0.1 + float(vBar) * 0.09) * energy * (0.35 + 0.9 * smoothstep(0.0, 0.25, abs(nodes)));
-  float away = vAlong - uBars[vBar].z;
-  c += vec3(1.5) * exp(-away * away * 300.0) * uBars[vBar].w;
+  c += tint(0.1 + vBar * 0.09) * energy * (0.35 + 0.9 * smoothstep(0.0, 0.25, abs(nodes)));
+  float away = vAlong - uBars[int(vBar + 0.5)].z;
+  c += vec3(1.5) * exp(-away * away * 300.0) * uBars[int(vBar + 0.5)].w;
   c *= 1.0 - 0.75 * smoothstep(0.012, 0.004, abs(nodes)) * step(0.5, n.y);
   color = vec4(c, 1.0);
 }`

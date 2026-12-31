@@ -30,9 +30,9 @@ uniform vec4 uBends[${NODES}];
 uniform vec3 uPlace;
 uniform float uTurn, uGrow, uRigid, uStill;
 out vec3 vNormal, vWorld, vModel;
-flat out vec3 vAxis;
+out vec3 vAxis;
 out vec2 vSpot;
-flat out float vFinish;
+out float vFinish;
 void bend(float x, out vec2 move, out vec2 lean) {
   float at = clamp((x + ${HALF.toFixed(1)}) / ${((HALF * 2) / (NODES - 1)).toFixed(3)}, 0.0, ${NODES - 1}.0);
   int i = min(int(at), ${NODES - 2});

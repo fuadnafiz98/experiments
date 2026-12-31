@@ -44,7 +44,7 @@ uniform sampler2D uPress;
 out vec3 vNormal, vWorld, vPart;
 out vec2 vSpot;
 out float vPress;
-flat out float vFinish;
+out float vFinish;
 float front(float s) { float e = max(0.0, (s - 0.62) / 0.38); return 0.84 * s + 0.24 * e * e; }
 float chord(float s) { float e = max(0.0, (s - 0.62) / 0.38); return 1.0 - 0.7 * s - 0.1 * e * e; }
 vec3 place(vec3 q) {
@@ -87,7 +87,7 @@ const FRAGMENT = `${HEAD}${PALETTE}${LIGHT}
 in vec3 vNormal, vWorld, vPart;
 in vec2 vSpot;
 in float vPress;
-flat in float vFinish;
+in float vFinish;
 out vec4 color;
 uniform vec3 uEye, uAir;
 uniform float uShow, uGlowing;

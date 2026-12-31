@@ -66,7 +66,7 @@ void main() {
 export const WALL_VERTEX = `${HEAD}${SOLID}
 uniform mat4 uMatrix, uPart;
 out vec3 vWorld, vLocal, vNormal;
-flat out int vCut;
+out float vCut;
 void main() {
   int i = gl_VertexID % 50, row = gl_VertexID / 50;
   vec4 o = uCuts[gl_InstanceID * 3], a = uCuts[gl_InstanceID * 3 + 1];
@@ -81,7 +81,7 @@ void main() {
   else p -= a.xyz * a.w * o.w;
   vNormal = row < 2 ? -way : normalize(a.xyz - way * a.w);
   vLocal = p;
-  vCut = gl_InstanceID;
+  vCut = float(gl_InstanceID);
   vWorld = (uPart * vec4(p, 1.0)).xyz;
   gl_Position = uMatrix * vec4(vWorld, 1.0);
 }`
@@ -103,7 +103,7 @@ const TRIM_WALL = `
   for (int i = 0; i < ${CUTS}; i++) {
     if (float(i) >= uCount) break;
     vec3 way;
-    if (i != vCut && inside(i, vLocal, way) > 0.01) discard;
+    if (i != int(vCut + 0.5) && inside(i, vLocal, way) > 0.01) discard;
   }`
 
 export const BAR_SHADOW = `${HEAD}${SOLID}
@@ -113,7 +113,7 @@ void main() {${TRIM_BAR}
 
 export const WALL_SHADOW = `${HEAD}${SOLID}
 in vec3 vWorld, vLocal, vNormal;
-flat in int vCut;
+in float vCut;
 uniform float uSplit, uSide;
 void main() {${TRIM_WALL}
 }`
@@ -194,15 +194,16 @@ void main() {${TRIM_BAR}
 
 export const WALL_FRAGMENT = `${HEAD}${PALETTE}${LIGHT}${SOLID}
 in vec3 vWorld, vLocal, vNormal;
-flat in int vCut;
+in float vCut;
 out vec4 color;
 uniform mat4 uPart;
 uniform sampler2D uNoise;
 uniform float uSplit, uSide;${MIRROR}
 void main() {${TRIM_WALL}
   vec3 v = normalize(uEye - vWorld);
-  vec4 o = uCuts[vCut * 3], a = uCuts[vCut * 3 + 1];
-  vec3 t = uCuts[vCut * 3 + 2].xyz;
+  int cut = int(vCut + 0.5);
+  vec4 o = uCuts[cut * 3], a = uCuts[cut * 3 + 1];
+  vec3 t = uCuts[cut * 3 + 2].xyz;
   vec3 n = normalize(vNormal);
   float floor_ = smoothstep(0.6, 0.9, dot(n, a.xyz));
   vec3 q = vLocal - o.xyz;
@@ -225,7 +226,7 @@ layout(location = 2) in vec4 aShape;
 uniform mat4 uMatrix;
 out vec3 vWorld, vNormal;
 out vec2 vAcross;
-flat out float vHeat;
+out float vHeat;
 void main() {
   float t = float(gl_VertexID / 2) / 119.0, side = float(gl_VertexID % 2) - 0.5;
   float r = aTurn.w * (1.0 + 0.25 * t);
@@ -246,7 +247,7 @@ void main() {
 export const CURL_FRAGMENT = `${HEAD}${PALETTE}${LIGHT}
 in vec3 vWorld, vNormal;
 in vec2 vAcross;
-flat in float vHeat;
+in float vHeat;
 out vec4 color;
 uniform vec3 uEye, uBase;
 uniform float uSpark;
