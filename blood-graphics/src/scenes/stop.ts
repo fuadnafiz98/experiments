@@ -85,6 +85,11 @@ export class Stop implements Scene {
     })))
   }
 
+  ahead() {
+    const models: [string, () => number[]][] = [["plate", plate], ["conveyor", conveyor], ["crate", crate], ["pad", () => pad(UNIT)]]
+    return models.some(([name, make]) => this.shop.store(name, make))
+  }
+
   enter() {
     this.ready = false
     this.work = null

@@ -96,6 +96,8 @@ void main() {
   color = vec4(steel(uBase, 0.2, vWorld, n, v, vec3(0.0)), 1.0);
 }`
 
+const mill = (kind: number) => cutter(TOOLS[kind].width / 4, 17, TOOLS[kind].teeth, !!TOOLS[kind].ball)
+
 type Chip = { p: number[]; v: number[]; turn: number[]; spin: number[]; size: number; age: number; curl: number }
 
 /** A milling machine that cuts a planned path, or follows the pointer. */
@@ -128,6 +130,8 @@ export class Milling implements Scene {
   private swap: { age: number; from: number[] } | null = null
   private rise: { age: number; from: number } | null = null
   private made = ""
+  /** Whether all models are ready. */
+  private stored = false
   private step = 1
   private at = [-6, 0, 12]
   private last: number[] | null = null
@@ -172,6 +176,11 @@ export class Milling implements Scene {
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(order), gl.STATIC_DRAW)
       return { buffer, count: order.length }
     })
+  }
+
+  ahead() {
+    const models: [string, () => number[]][] = [["vise", vise], ["holder", holder], ["stand", stand], ["beam", beam], ["carriage", carriage], ["arm", arm], ["cutter 0", () => mill(0)], ["cutter 1", () => mill(1)]]
+    return models.some(([name, make]) => this.shop.store(name, make))
   }
 
   enter() {
@@ -267,6 +276,7 @@ export class Milling implements Scene {
 
   update(frame: Frame) {
     const { settings, dt, pointer } = frame
+    this.stored ||= !this.ahead()
     const made = [settings.part].join()
     if (made !== this.made) {
       this.made = made
@@ -388,13 +398,12 @@ export class Milling implements Scene {
       program.texture("uHeights", 1, this.texture)
       gl.drawElements(gl.TRIANGLES, grid.count, gl.UNSIGNED_INT, 0)
     }
-    const { width, teeth, ball } = TOOLS[this.busy]
     const tip: Vec3 = [(this.at[0] - BLOCK / 2) / 2, this.at[2] / 2, (this.at[1] - BLOCK / 2) / 2]
     const t = this.swap ? this.swap.age / CHANGE : 0
     const hidden = smooth(t * 8 - 2.6) - smooth(t * 8 - 4.4)
     const machine = (program: Program) => {
       this.shop.put(program, "vise", vise, [0, 0, 0])
-      this.shop.put(program, `cutter ${this.busy}`, () => cutter(width / 4, 17, teeth, !!ball), [tip[0], tip[1] + hidden * REACH, tip[2]], this.turn)
+      this.shop.put(program, `cutter ${this.busy}`, () => mill(this.busy), [tip[0], tip[1] + hidden * REACH, tip[2]], this.turn)
       this.shop.put(program, "holder", holder, [tip[0], tip[1] + REACH, tip[2]], this.turn)
       this.shop.put(program, "stand", stand, [0, 0, 0])
       this.shop.put(program, "beam", beam, [0, tip[1] + LIFT, 0])
