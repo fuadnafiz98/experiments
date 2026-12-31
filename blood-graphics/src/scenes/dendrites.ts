@@ -1,5 +1,5 @@
-import type { Device, Program } from "../engine/gl"
-import { HEAD, PALETTE } from "../engine/glsl"
+import type { Device, Program, Target } from "../engine/gl"
+import { HEAD, PALETTE, SCREEN } from "../engine/glsl"
 import type { Block, Kernel } from "../engine/kernel"
 import type { Frame, Scene } from "./scene"
 
@@ -30,11 +30,35 @@ void main() {
   gl_Position = uMatrix * vec4(vWorld, 1.0);
 }`
 
+const SUN = "normalize(vec3(-0.6, 0.42, -0.5))"
+/** Slopes and shadows change no faster than the crystals, so they need twice their grid and not every pixel of the screen. */
+const FINER = 2
+const SHADE = `${HEAD}${RELIEF}
+in vec2 vUv;
+out vec4 color;
+uniform float uMode;
+void main() {
+  vec2 texel = 1.0 / vec2(${WIDTH}.0, ${HEIGHT}.0);
+  float cell = 2.0 * ${SPAN} / ${WIDTH}.0;
+  float hx = relief(textureLod(uField, vUv + vec2(texel.x, 0.0), 0.0)) - relief(textureLod(uField, vUv - vec2(texel.x, 0.0), 0.0));
+  float hz = relief(textureLod(uField, vUv + vec2(0.0, texel.y), 0.0)) - relief(textureLod(uField, vUv - vec2(0.0, texel.y), 0.0));
+  float high = relief(textureLod(uField, vUv, 0.0));
+  vec3 sun = ${SUN};
+  float lit = 1.0;
+  if (uMode < 0.5) for (int i = 1; i <= 9; i++) {
+    float reach = 0.012 * float(i);
+    vec2 at = vUv + sun.xz * reach / vec2(2.0 * ${SPAN}, 2.0 * ${SPAN} * ${HEIGHT}.0 / ${WIDTH}.0);
+    lit = min(lit, 1.0 - clamp((relief(textureLod(uField, at, 0.0)) - high - sun.y * reach) * 90.0 / float(i), 0.0, 1.0));
+    if (lit <= 0.0) break;
+  }
+  color = vec4(vec2(hx, hz) / (2.0 * cell), lit, 1.0);
+}`
+
 const FRAGMENT = `${HEAD}${PALETTE}${RELIEF}
 in vec2 vPlace;
 in vec3 vWorld;
 out vec4 color;
-uniform sampler2D uNoise;
+uniform sampler2D uNoise, uShade;
 uniform vec3 uEye;
 uniform float uMode;
 vec3 heat(float t) {
@@ -53,10 +77,7 @@ vec3 room(vec3 d) {
 }
 void main() {
   vec4 f = texture(uField, vPlace);
-  vec2 texel = 1.0 / vec2(${WIDTH}.0, ${HEIGHT}.0);
-  float cell = 2.0 * ${SPAN} / ${WIDTH}.0;
-  float hx = relief(texture(uField, vPlace + vec2(texel.x, 0.0))) - relief(texture(uField, vPlace - vec2(texel.x, 0.0)));
-  float hz = relief(texture(uField, vPlace + vec2(0.0, texel.y))) - relief(texture(uField, vPlace - vec2(0.0, texel.y)));
+  vec3 shade = texture(uShade, vPlace).rgb;
   vec2 drift = vec2(0.0);
   float n1 = texture(uNoise, vPlace * vec2(1.7, 1.0) * 1.3 + drift).r;
   float n2 = texture(uNoise, vPlace * vec2(1.7, 1.0) * 1.3 - drift * 1.7 + vec2(n1 * 0.12, 0.3)).g;
@@ -66,17 +87,11 @@ void main() {
   float sx = texture(uNoise, at + vec2(0.02, 0.0)).r - texture(uNoise, at - vec2(0.02, 0.0)).r;
   float sy = texture(uNoise, at + vec2(0.0, 0.02)).r - texture(uNoise, at - vec2(0.0, 0.02)).r;
   vec2 wave = vec2(sx, sy) * 0.9 * (1.0 - solid);
-  vec3 n = normalize(vec3(-hx / (2.0 * cell) - wave.x, 1.0, -hz / (2.0 * cell) - wave.y));
+  vec3 n = normalize(vec3(-shade.r - wave.x, 1.0, -shade.g - wave.y));
   vec3 v = normalize(uEye - vWorld);
   vec3 r = reflect(-v, n);
-  vec3 sun = normalize(vec3(-0.6, 0.42, -0.5));
-  float lit = 1.0;
-  if (uMode < 0.5) for (int i = 1; i <= 9; i++) {
-    float reach = 0.012 * float(i);
-    vec2 at = vPlace + sun.xz * reach / vec2(2.0 * ${SPAN}, 2.0 * ${SPAN} * ${HEIGHT}.0 / ${WIDTH}.0);
-    lit = min(lit, 1.0 - clamp((relief(textureLod(uField, at, 0.0)) - vWorld.y - sun.y * reach) * 90.0 / float(i), 0.0, 1.0));
-    if (lit <= 0.0) break;
-  }
+  vec3 sun = ${SUN};
+  float lit = shade.b;
   float facing = max(dot(n, v), 0.0);
   float fresnel = 0.35 + 0.65 * pow(1.0 - facing, 4.0);
   vec3 c;
@@ -111,6 +126,8 @@ export class Dendrites implements Scene {
   settle = 300
   programs: Program[]
   private surface: Program
+  private light: Program
+  private shade!: Target
   private phase!: Block
   private heat!: Block
   private cosine!: Block
@@ -128,7 +145,8 @@ export class Dendrites implements Scene {
 
   constructor(private device: Device, private kernel: Kernel) {
     this.surface = device.program(VERTEX, FRAGMENT)
-    this.programs = [this.surface]
+    this.light = device.program(SCREEN, SHADE)
+    this.programs = [this.surface, this.light]
   }
 
   enter() {
@@ -137,6 +155,7 @@ export class Dendrites implements Scene {
     ;[this.phase, this.heat, this.cosine, this.sine, this.born, this.grain] = Array.from({ length: 6 }, () => kernel.reserve(WIDTH * HEIGHT))
     this.image = kernel.reserve(WIDTH * HEIGHT * 2)
     this.texture = device.texture(WIDTH, HEIGHT, device.gl.RGBA16F, device.gl.LINEAR)
+    this.shade = device.target(WIDTH * FINER, HEIGHT * FINER, true)
   }
 
   private get planes() {
@@ -200,6 +219,14 @@ export class Dendrites implements Scene {
     }
     this.solid = kernel.call("dendrites_image", this.phase, this.heat, this.born, this.grain, this.image)
     device.upload(this.texture, WIDTH, HEIGHT, device.gl.RGBA, device.gl.HALF_FLOAT, kernel.halves(this.image))
+    const { gl } = device
+    gl.disable(gl.DEPTH_TEST)
+    gl.disable(gl.BLEND)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shade.frame)
+    gl.viewport(0, 0, this.shade.width, this.shade.height)
+    gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0])
+    this.light.use({ uClock: this.tick * 0.001, uMode: settings.view }).texture("uField", 0, this.texture)
+    device.fill()
   }
 
   draw(frame: Frame) {
@@ -214,7 +241,7 @@ export class Dendrites implements Scene {
       uMatrix: camera.matrix, uEye: camera.eye, uTint: frame.tint, uTime: frame.time,
       uClock: this.tick * 0.001, uMode: frame.settings.view,
     })
-    this.surface.texture("uField", 0, this.texture).texture("uNoise", 1, frame.noise)
+    this.surface.texture("uField", 0, this.texture).texture("uNoise", 1, frame.noise).texture("uShade", 2, this.shade.texture)
     device.bare()
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (WIDTH / stride) * 2, HEIGHT / stride - 1)
   }

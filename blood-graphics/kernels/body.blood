@@ -5,6 +5,10 @@
 /// holds seven values in `parts`: the shares of the point in the centre, in the change along the axis and
 /// in both side directions, and its weight in three layers of the section. `out` receives 18 values
 /// per station: centre, change along the axis, both side directions, stress in the three layers and wear in them.
+///
+/// The break. `rest` holds four values per point: its place along the axis and to both sides before the
+/// test, and the half it belongs to. `held` holds its place when the crack began. `crossing` lists the
+/// bonds that run from one half to the other.
 namespace graphics.body
 
 const PARTS: u64 = 7
@@ -33,4 +37,138 @@ pub fn fit(state: [f32], starts: [u32], who: [u32], parts: [f32], mut out: [f32]
             }
         }
     }
+}
+
+/// The most damaged height of a twisted or tired bar, for layers that are `layer` apart.
+@overflow(wrap)
+pub fn weakest(rest: [f32], pairs: [u32], bonds: [f32], layer: f32) -> f32 {
+    let damage: [f32; 24] = [0.0; 24]
+    for n in 0..pairs.len() {
+        let i = (pairs[n] & 0xffff).to_u64()
+        let j = (pairs[n] >> 16).to_u64()
+        let at = (rest[i * 4] + rest[j * 4]) * 0.5 / layer + 12.0
+        if at >= 1.0 && at < 24.0 {
+            let wear = bonds[n * 4 + 1]
+            damage[at.to_u64()] += if wear >= graphics.lab.BROKEN { 5.0 } else { wear }
+        }
+    }
+    let best: u64 = 1
+    for k in 2..24u64 { if damage[k] > damage[best] { best = k } }
+    (best.to_f32() - 11.5) * layer
+}
+
+/// Splits the points at `cut`, which leans by `slant`, and lists the bonds between both halves. Returns their number.
+@overflow(wrap)
+pub fn aim(mut rest: [f32], pairs: [u32], mut crossing: [u32], cut: f32, slant: f32) -> u32 {
+    for i in 0..rest.len() / 4 {
+        rest[i * 4 + 3] = if rest[i * 4] > cut + rest[i * 4 + 1] * slant { 1.0 } else { 0.0 }
+    }
+    let made: u64 = 0
+    for n in 0..pairs.len() {
+        let i = (pairs[n] & 0xffff).to_u64()
+        let j = (pairs[n] >> 16).to_u64()
+        if rest[i * 4 + 3] != rest[j * 4 + 3] && made < crossing.len() {
+            crossing[made] = n.to_u32()
+            made += 1
+        }
+    }
+    made.to_u32()
+}
+
+/// Share of the bonds across the crack that have broken.
+pub fn weakened(bonds: [f32], crossing: [u32]) -> f32 {
+    let gone: f32 = 0.0
+    for n in crossing { if bonds[n.to_u64() * 4 + 1] >= graphics.lab.BROKEN { gone += 1.0 } }
+    gone / std.f32.max(crossing.len().to_f32(), 1.0)
+}
+
+/// Cuts the bonds that the crack has passed. `kind` is 0 when it grows from the middle, 1 from the edge
+/// to the middle, 2 from one side, and 3 through a bar of half height `high`.
+@overflow(wrap)
+pub fn grow(rest: [f32], pairs: [u32], crossing: [u32], mut bonds: [f32], open: f32, kind: u32, high: f32) {
+    for n in crossing {
+        let i = (pairs[n.to_u64()] & 0xffff).to_u64()
+        let j = (pairs[n.to_u64()] >> 16).to_u64()
+        let u = (rest[i * 4 + 1] + rest[j * 4 + 1]) * 0.5
+        let v = (rest[i * 4 + 2] + rest[j * 4 + 2]) * 0.5
+        let round = std.f32.min((u * u + v * v).sqrt() / 3.3, 1.0)
+        let late = if kind == 0 { round } else { if kind == 1 { 1.0 - round } else { if kind == 2 { (u / 3.3 + 1.0) * 0.5 } else { (u + high) / (2.0 * high) } } }
+        if std.f32.min(std.f32.max(late, 0.0), 1.0) <= open { bonds[n.to_u64() * 4 + 1] = graphics.lab.BROKEN }
+    }
+}
+
+/// Keeps the places of all points.
+pub fn hold(state: [f32], mut held: [f32]) {
+    for i in 0..held.len() / 4 { for k in 0..3u64 { held[i * 4 + k] = state[i * 8 + k] } }
+}
+
+/// Sums up how one half has moved, from its points that are at least 2.5 away from the crack. `out`
+/// receives the middle before and now, then nine products of the places before, and nine of before and now.
+@overflow(wrap)
+pub fn carry(state: [f32], rest: [f32], held: [f32], mut out: [f32], cut: f32, side: f32) {
+    let from: [f64; 3] = [0.0; 3]
+    let to: [f64; 3] = [0.0; 3]
+    let spread: [f64; 9] = [0.0; 9]
+    let moved: [f64; 9] = [0.0; 9]
+    let count: f64 = 0.0
+    for i in 0..rest.len() / 4 {
+        if (rest[i * 4] - cut) * side >= 2.5 {
+            count += 1.0
+            for k in 0..3u64 {
+                from[k] += held[i * 4 + k].to_f64()
+                to[k] += state[i * 8 + k].to_f64()
+            }
+        }
+    }
+    if count == 0.0 { count = 1.0 }
+    for k in 0..3u64 {
+        from[k] = from[k] / count
+        to[k] = to[k] / count
+    }
+    for i in 0..rest.len() / 4 {
+        if (rest[i * 4] - cut) * side >= 2.5 {
+            for a in 0..3u64 {
+                let place = held[i * 4 + a].to_f64() - from[a]
+                for b in 0..3u64 {
+                    spread[a * 3 + b] += place * (held[i * 4 + b].to_f64() - from[b])
+                    moved[a * 3 + b] += place * (state[i * 8 + b].to_f64() - to[b])
+                }
+            }
+        }
+    }
+    for k in 0..3u64 {
+        out[k] = from[k].to_f32()
+        out[3 + k] = to[k].to_f32()
+    }
+    for k in 0..9u64 {
+        out[6 + k] = spread[k].to_f32()
+        out[15 + k] = moved[k].to_f32()
+    }
+}
+
+/// Puts every point where the smooth surface shows it, and repairs all bonds away from the crack. `shape`
+/// holds the stations, one row each for the centre and both sides, and then the movements of both halves.
+@overflow(wrap)
+pub fn settle(mut state: [f32], mut held: [f32], rest: [f32], shape: [f32], mut bonds: [f32], crossing: [u32], long: f32, rows: u32) {
+    let wide = rows.to_u64()
+    let last = (rows - 1).to_f32()
+    for i in 0..rest.len() / 4 {
+        let at = std.f32.min(std.f32.max((rest[i * 4] / long + 1.0) * 0.5 * last, 0.0), last - 0.001)
+        let k = at.to_u64()
+        let part = at - k.to_f32()
+        let u = rest[i * 4 + 1]
+        let v = rest[i * 4 + 2]
+        for axis in 0..3u64 {
+            let a = k * 4 + axis
+            let one = shape[a] + shape[wide * 4 + a] * u + shape[wide * 8 + a] * v
+            let two = shape[a + 4] + shape[wide * 4 + a + 4] * u + shape[wide * 8 + a + 4] * v
+            held[i * 4 + axis] = one * (1.0 - part) + two * part
+        }
+        let half = wide * 12 + rest[i * 4 + 3].to_u64() * 16
+        for axis in 0..3u64 {
+            state[i * 8 + axis] = shape[half + axis] * held[i * 4] + shape[half + 4 + axis] * held[i * 4 + 1] + shape[half + 8 + axis] * held[i * 4 + 2] + shape[half + 12 + axis]
+        }
+    }
+    for n in 0..bonds.len() / 4 { bonds[n * 4 + 1] = 0.0 }
+    for n in crossing { bonds[n.to_u64() * 4 + 1] = graphics.lab.BROKEN }
 }

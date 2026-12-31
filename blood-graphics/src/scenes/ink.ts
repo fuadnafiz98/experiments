@@ -87,6 +87,7 @@ export class Ink implements Scene {
     this.hue += dt * 0.06
     const shade = pointer.active ? 0 : (Math.floor(time / 2) % 3) * 0.3
     const burst = this.drop[2]
+    fluid.focus(frame)
     fluid.step(dt, { swirl: settings.swirl, fade: 0.25, burst: [this.drop[0], this.drop[1], burst > 0.02 ? burst * 26 : 0] })
     fluid.paint(this.move, {
       uTint: frame.tint, uStep: dt, uKeep: Math.exp(-dt * (0.05 + 1.1 * (1 - settings.last / 100) ** 2)), uHue: this.hue + shade, uClear: this.wipe ? 0 : 1,

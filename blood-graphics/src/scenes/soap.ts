@@ -122,6 +122,7 @@ export class Soap implements Scene {
       }
     }
     const burst = this.puff[2]
+    fluid.focus(frame)
     fluid.step(dt, {
       swirl: settings.swirl, fade: 0.35, burst: [this.puff[0], this.puff[1], burst > 0.02 ? burst * 30 : 0],
       warm: { fade: 0.25, grade: 0.011 * drain, lift: -130 * drain },

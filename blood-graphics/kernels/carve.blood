@@ -271,35 +271,62 @@ pub fn worth(density: [f32], lean: [f32], kind: [u32], sums: [f32], u: [f32], v:
     total.to_f32()
 }
 
+/// How much metal there is when every element goes to `part` of what it wants, but no further than `most`.
+@overflow(wrap)
+priv fn moved(field: [f32], wants: [f32], weigh: [f32], kind: [u32], part: f32, most: f32) -> f32 {
+    let one = graphics.splat(1.0)
+    let least = graphics.splat(0.001)
+    let far = graphics.splat(most)
+    let much = graphics.splat(part)
+    let sum = graphics.splat(0.0)
+    let rest: f32 = 0.0
+    let i: u64 = 0
+    while i < field.len() {
+        if i + 4 <= field.len() && kind[i] == 1 && kind[i + 1] == 1 && kind[i + 2] == 1 && kind[i + 3] == 1 {
+            let old = graphics.load(field, i)
+            let next = std.simd.f32x4.min(std.simd.f32x4.min(one, old + far), std.simd.f32x4.max(std.simd.f32x4.max(least, old - far), graphics.load(wants, i) * much))
+            sum = sum + next * graphics.load(weigh, i)
+            i += 4
+        } else {
+            if kind[i] == 1 {
+                let old = field[i]
+                rest += std.f32.min(std.f32.min(1.0, old + most), std.f32.max(std.f32.max(0.001, old - most), wants[i] * part)) * weigh[i]
+            }
+            i += 1
+        }
+    }
+    rest + std.simd.f32x4.reduce_add(sum)
+}
+
 /// Moves metal to where it is worth more, so that `share` of the plate is left. `weigh` has what one unit of each
 /// element adds to the whole. Returns the largest change.
 pub fn shift(mut field: [f32], worth: [f32], weigh: [f32], kind: [u32], share: f32, most: f32, mut spare: [f32]) -> f32 {
     let area: f32 = 0.0
-    for i in 0..field.len() { if kind[i] == 1 { area += weigh[i] } }
-    let low: f32 = 0.0
     let high: f32 = 1.0
-    for i in 0..field.len() { if kind[i] == 1 { high = std.f32.max(high, worth[i] / weigh[i]) } }
-    low = high * 0.000_000_001
+    for i in 0..field.len() {
+        spare[i] = 0.0
+        if kind[i] == 1 {
+            area += weigh[i]
+            let much = std.f32.max(worth[i], 0.0) / weigh[i]
+            high = std.f32.max(high, much)
+            spare[i] = field[i] * much.sqrt()
+        }
+    }
+    let low = high * 0.000_000_001
     high *= 10.0
     for _ in 0..36 {
         let middle = (low * high).sqrt()
-        let sum: f32 = 0.0
-        for i in 0..field.len() {
-            if kind[i] == 1 {
-                let old = field[i]
-                let wanted = old * (std.f32.max(worth[i], 0.0) / (weigh[i] * middle)).sqrt()
-                let next = std.f32.min(std.f32.min(1.0, old + most), std.f32.max(std.f32.max(0.001, old - most), wanted))
-                spare[i] = next
-                sum += next * weigh[i]
-            }
+        if high > low * 1.000_001 {
+            if moved(field, spare, weigh, kind, 1.0 / middle.sqrt(), most) > share * area { low = middle } else { high = middle }
         }
-        if sum > share * area { low = middle } else { high = middle }
     }
+    let part = 1.0 / (low * high).sqrt().sqrt()
     let change: f32 = 0.0
     for i in 0..field.len() {
         if kind[i] == 1 {
-            change = std.f32.max(change, (spare[i] - field[i]).abs())
-            field[i] = spare[i]
+            let old = field[i]
+            field[i] = std.f32.min(std.f32.min(1.0, old + most), std.f32.max(std.f32.max(0.001, old - most), spare[i] * part))
+            change = std.f32.max(change, (field[i] - old).abs())
         }
     }
     change

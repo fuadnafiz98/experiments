@@ -126,7 +126,7 @@ export class Rig {
     this.place(0)
     this.struck = null
     this.body.begin(FORMS[test], machine.floats(this.state, this.count * 8), this.count)
-    if (FORMS[test].bar) this.body.aim(0, this.style, this.links)
+    if (FORMS[test].bar) this.body.aim(0, this.style, this.joints[0])
   }
 
   private get whole() {
@@ -135,14 +135,6 @@ export class Rig {
 
   private get joints() {
     return [{ at: this.pairs.at, count: this.made }, { at: this.bonds.at, count: this.made * 4 }] as const
-  }
-
-  private get links() {
-    return this.machine.words(this.pairs, this.made)
-  }
-
-  private get ties() {
-    return this.machine.floats(this.bonds, this.made * 4)
   }
 
   private get glass() {
@@ -160,10 +152,9 @@ export class Rig {
 
   /** Works out the smooth shape for the next picture. */
   wrap() {
-    const points = this.machine.floats(this.state, this.count * 8)
-    this.body.follow(points, this.test === PULL && !this.glass ? NARROW : 0)
+    this.body.follow(this.machine.floats(this.state, this.count * 8), this.test === PULL && !this.glass ? NARROW : 0)
     if (this.test === IMPACT) this.body.straighten()
-    this.body.carry(points)
+    this.body.carry(this.whole)
     this.fold()
   }
 
@@ -264,44 +255,31 @@ export class Rig {
     return !this.glass && (this.test === BEND || (this.test === IMPACT && METALS[this.metal].stretch > 20))
   }
 
-  /** The most damaged height of a twisted or tired bar. */
-  private weakest() {
-    const pairs = this.links
-    const bonds = this.ties
-    const layer = Math.SQRT1_2
-    const damage = new Array<number>(40).fill(0)
-    for (let n = 0; n < this.made; n++) {
-      const at = Math.floor((this.body.rest(pairs[n] & 0xffff)[0] + this.body.rest(pairs[n] >>> 16)[0]) / 2 / layer) + 20
-      if (Math.abs(at - 20) < 12) damage[at] += bonds[n * 4 + 1] >= 1000 ? 5 : bonds[n * 4 + 1]
-    }
-    return (damage.indexOf(Math.max(...damage)) - 19.5) * layer
-  }
-
   /** Starts a crack, lets it grow and splits the specimen once the crack has crossed it. */
   private rip(rate: number) {
     const { body, test, machine } = this
     if (test === CRUSH || test === DENT || this.pieces) return
     const bar = FORMS[test].bar
-    const points = machine.floats(this.state, this.count * 8)
-    const natural = bar ? body.weakened(this.ties) : 0
+    const [pairs, bonds] = this.joints
+    const natural = bar ? body.weakened(bonds) : 0
     if (this.glass && natural > 0.05) this.failed = true
     if (!this.failed && !(test === IMPACT && natural > 0.05)) return
     if (this.failed && !this.torn) this.gave = this.reach
     if (!body.cracked) {
       this.wrap()
-      if (!bar) body.aim(test === PULL && !this.glass ? body.thinnest : this.weakest(), this.style, this.links)
-      body.crack(points)
+      if (!bar) body.aim(test === PULL && !this.glass ? body.thinnest : body.weakest(pairs, bonds), this.style, pairs)
+      body.crack(this.whole)
       const nose = this.shown
       this.struck = bar ? [nose[1], nose[2], nose[4], 1] : null
     }
     if (this.failed) this.torn++
     const grown = this.torn / (this.glass ? 2 : SPLITTING[test])
     const most = this.tough ? HINGE : 1
-    if (body.open < most) body.grow(Math.min(most, Math.max(grown, natural * 1.15)), this.links, this.ties)
-    body.carry(points)
+    if (body.open < most) body.grow(Math.min(most, Math.max(grown, natural * 1.15)), pairs, bonds)
+    body.carry(this.whole)
     this.fold()
     if (body.open < 1) return
-    body.settle(points, this.ties)
+    body.settle(this.whole, bonds)
     this.pieces = machine.call("pieces_split", this.whole, this.speed, ...this.joints, this.parent, this.local, this.bodies, rate)
     this.failed = true
     if (this.glass) this.scatter()

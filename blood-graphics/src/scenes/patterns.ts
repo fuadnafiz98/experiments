@@ -120,6 +120,7 @@ export class Patterns implements Scene {
       const turn = time * (0.17 + k * 0.06) + k * 2.1
       fluid.push(0.5 + 0.3 * Math.sin(turn), 0.5 + 0.3 * Math.cos(turn * 1.31 + k), Math.cos(turn) * 26 * flow, -Math.sin(turn * 1.31 + k) * 26 * flow, 16)
     }
+    if (fluid.focus(frame)) this.act()
     fluid.step(dt, { swirl: 0, fade: 0.5 })
     fluid.paint(this.move, { uStep: dt, uFresh: this.fresh })
     this.fresh = false

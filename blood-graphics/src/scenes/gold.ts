@@ -106,6 +106,7 @@ export class Gold implements Scene {
         fluid.push(0.5 + 0.3 * Math.sin(turn), 0.5 + 0.26 * Math.cos(turn * 1.31 + k), Math.cos(turn) * 34, -Math.sin(turn * 1.31 + k) * 34, 11)
       }
     const burst = this.spot[2]
+    fluid.focus(frame)
     fluid.step(dt, { swirl: settings.swirl, fade: 0.5, burst: [this.spot[0], this.spot[1], burst > 0.02 ? burst * 26 : 0] })
     fluid.paint(this.move, { uStep: dt, uTime: time, uFresh: this.fresh, uSpot: [this.spot[0], this.spot[1], burst > 0.9 ? 1 : 0, 0] }, { uNoise: noise })
     this.fresh = false

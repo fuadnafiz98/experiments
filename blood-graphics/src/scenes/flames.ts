@@ -125,6 +125,7 @@ export class Flames implements Scene {
     }
     const burst = this.ball[2]
     if (burst > 0.9) fluid.pour(this.ball[0], this.ball[1], 7, 2.6)
+    fluid.focus(frame)
     fluid.step(dt, {
       swirl: 8 + settings.swirl * 0.7, fade: 1.6, burst: [this.ball[0], this.ball[1], burst > 0.02 ? burst * 22 : 0],
       warm: { fade: 2.6, grade: 0, lift: 90 + 170 * gas },

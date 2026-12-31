@@ -5,6 +5,9 @@ type Machine = Pick<Kernel, "reserve" | "call" | "floats" | "words">
 /** Cross-sections along the axis of a specimen. */
 export const STATIONS = 128
 const ENTRIES = 90000
+const POINTS = 5000
+/** Most bonds that a crack can cross. */
+const CROSSING = 8000
 const PARTS = 7
 const OUT = 18
 
@@ -51,9 +54,15 @@ export class Body {
   private parts: Block
   private out: Block
   private home = new Float32Array(0)
-  private held = new Float32Array(0)
+  private rested: Block
+  private held: Block
+  private across: Block
+  private sums: Block
+  private mould: Block
+  private count = 0
   private form: Form = { long: 1, bar: false, size: [1, 1] }
-  private crossing: number[] = []
+  /** Number of bonds that run from one half to the other. */
+  private crossing = 0
   /** Four rows of four values per station: centre, both side directions, and wear. The fourth values hold the stress. */
   stations = new Float32Array(STATIONS * 16)
   /** Movement of the lower or left half and of the other half since the crack began. */
@@ -71,6 +80,11 @@ export class Body {
     this.who = machine.reserve(ENTRIES)
     this.parts = machine.reserve(ENTRIES * PARTS)
     this.out = machine.reserve(STATIONS * OUT)
+    this.rested = machine.reserve(POINTS * 4)
+    this.held = machine.reserve(POINTS * 4)
+    this.across = machine.reserve(CROSSING)
+    this.sums = machine.reserve(24)
+    this.mould = machine.reserve(STATIONS * 12 + 32)
   }
 
   get shape() {
@@ -88,14 +102,19 @@ export class Body {
   }
 
   begin(form: Form, state: Float32Array, count: number) {
+    const home = new Float32Array(count * 3)
+    for (let i = 0; i < count; i++) home.set(state.subarray(i * 8, i * 8 + 3), i * 3)
+    const known = form === this.form && home.length === this.home.length && home.every((value, i) => value === this.home[i])
     this.form = form
-    this.home = new Float32Array(count * 3)
-    for (let i = 0; i < count; i++) this.home.set(state.subarray(i * 8, i * 8 + 3), i * 3)
+    this.home = home
+    this.count = count
+    const rested = this.machine.floats(this.rested)
+    for (let i = 0; i < count; i++) rested.set(this.rest(i), i * 4)
     this.halves = [identity(), identity()]
     this.cracked = false
     this.open = this.cut = 0
-    this.crossing = []
-    this.share(count)
+    this.crossing = 0
+    if (!known) this.share(count)
     this.follow(state)
   }
 
@@ -107,32 +126,45 @@ export class Body {
     const parts = machine.floats(this.parts)
     const wide = form.long < 10 ? 0.35 : 0.95
     const reach = wide * 2.4
+    const points = machine.floats(this.rested)
+    const near = new Uint32Array(count)
+    const layer = new Uint8Array(count)
+    for (let i = 0; i < count; i++) {
+      const [u, v] = [points[i * 4 + 1], points[i * 4 + 2]]
+      const place = form.bar ? u / form.size[0] : (2 * Math.sqrt(u * u + v * v)) / form.size[0] - 1
+      layer[i] = place < -0.34 ? 0 : place > 0.34 ? 2 : 1
+    }
     let made = 0
     for (let k = 0; k < STATIONS; k++) {
       starts[k] = made
       const at = ((k / (STATIONS - 1)) * 2 - 1) * form.long
-      const near: { i: number; weight: number; basis: number[]; layer: number }[] = []
-      const matrix = Array.from({ length: 4 }, () => [0, 0, 0, 0])
+      const sums = new Float64Array(16)
       const layers = [0, 0, 0]
+      let some = 0
       for (let i = 0; i < count; i++) {
-        const [s, u, v] = this.rest(i)
-        if (Math.abs(s - at) > reach) continue
-        const weight = Math.exp(-0.5 * ((s - at) / wide) ** 2)
-        const basis = [1, s - at, u, v]
-        const place = form.bar ? u / form.size[0] : (2 * Math.hypot(u, v)) / form.size[0] - 1
-        const layer = place < -0.34 ? 0 : place > 0.34 ? 2 : 1
-        near.push({ i, weight, basis, layer })
-        layers[layer] += weight
-        for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) matrix[a][b] += weight * basis[a] * basis[b]
+        const away = points[i * 4] - at
+        if (away > reach || away < -reach) continue
+        near[some++] = i
+        const weight = Math.exp(-0.5 * (away / wide) ** 2)
+        layers[layer[i]] += weight
+        for (let a = 0; a < 4; a++) {
+          const part = weight * (a === 0 ? 1 : a === 1 ? away : points[i * 4 + a - 1])
+          sums[a * 4] += part
+          sums[a * 4 + 1] += part * away
+          sums[a * 4 + 2] += part * points[i * 4 + 1]
+          sums[a * 4 + 3] += part * points[i * 4 + 2]
+        }
       }
-      for (let a = 0; a < 4; a++) matrix[a][a] += 1e-6
-      const inverse = solve(matrix, [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]])
+      const matrix = [0, 1, 2, 3].map((a) => [0, 1, 2, 3].map((b) => sums[a * 4 + b] + (a === b ? 1e-6 : 0)))
+      const inverse = solve(matrix, [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]).flat()
       const total = layers[0] + layers[1] + layers[2]
-      for (const { i, weight, basis, layer } of near) {
-        if (made >= ENTRIES) break
+      for (let n = 0; n < some && made < ENTRIES; n++) {
+        const i = near[n]
+        const away = points[i * 4] - at
+        const weight = Math.exp(-0.5 * (away / wide) ** 2)
         who[made] = i
-        for (let a = 0; a < 4; a++) parts[made * PARTS + a] = weight * basis.reduce((sum, value, b) => sum + value * inverse[a][b], 0)
-        for (let a = 0; a < 3; a++) parts[made * PARTS + 4 + a] = layers[a] > 0 ? (a === layer ? weight / layers[a] : 0) : weight / total
+        for (let a = 0; a < 4; a++) parts[made * PARTS + a] = weight * (inverse[a * 4] + away * inverse[a * 4 + 1] + points[i * 4 + 1] * inverse[a * 4 + 2] + points[i * 4 + 2] * inverse[a * 4 + 3])
+        for (let a = 0; a < 3; a++) parts[made * PARTS + 4 + a] = layers[a] > 0 ? (a === layer[i] ? weight / layers[a] : 0) : weight / total
         made++
       }
     }
@@ -255,84 +287,58 @@ export class Body {
     return ((best / (STATIONS - 1)) * 2 - 1) * this.form.long
   }
 
-  /** Which half a point belongs to: 0 for the lower or left one. */
-  half(i: number) {
-    const [s, u] = this.rest(i)
-    return s > this.cut + (this.style === SLANT ? u * 0.7 : 0) ? 1 : 0
+  private get points() {
+    return { at: this.rested.at, count: this.count * 4 }
   }
 
-  /** How late the crack reaches a place in the cross-section, from 0 to 1. The surface shader has the same rule. */
-  private order(u: number, v: number) {
-    const [high] = this.form.size
-    const round = Math.min(1, Math.hypot(u, v) / 3.3)
-    if (this.style === FLAT) return 1 - round
-    if (this.style === TIRED) return Math.min(1, Math.max(0, (u / 3.3 + 1) / 2))
-    if (this.form.bar) return Math.min(1, Math.max(0, (u + high) / (2 * high)))
-    return round
+  private get places() {
+    return { at: this.held.at, count: this.count * 4 }
+  }
+
+  private get list() {
+    return { at: this.across.at, count: this.crossing }
+  }
+
+  /** The most damaged height of the specimen. */
+  weakest(pairs: Block, bonds: Block) {
+    return this.machine.call("body_weakest", this.points, pairs, bonds, Math.SQRT1_2)
   }
 
   /** Chooses where and how the specimen will break, and finds the bonds that the crack must cut. */
-  aim(cut: number, style: number, pairs: Uint32Array) {
+  aim(cut: number, style: number, pairs: Block) {
     this.cut = cut
     this.style = style
-    this.crossing = []
-    for (let n = 0; n < pairs.length; n++) if (this.half(pairs[n] & 0xffff) !== this.half(pairs[n] >>> 16)) this.crossing.push(n)
+    this.crossing = this.machine.call("body_aim", this.points, pairs, this.across, cut, style === SLANT ? 0.7 : 0)
   }
 
   /** Share of the bonds across the crack that have already broken. */
-  weakened(bonds: Float32Array) {
-    let gone = 0
-    for (const n of this.crossing) if (bonds[n * 4 + 1] >= 1000) gone++
-    return gone / Math.max(1, this.crossing.length)
+  weakened(bonds: Block) {
+    return this.machine.call("body_weakened", bonds, this.list)
   }
 
   /** Keeps the shape of the metal from now on. Both halves then only move. */
-  crack(state: Float32Array) {
+  crack(state: Block) {
     if (this.cracked) return
-    this.held = new Float32Array(this.home.length)
-    for (let i = 0; i < this.home.length / 3; i++) this.held.set(state.subarray(i * 8, i * 8 + 3), i * 3)
+    this.machine.call("body_hold", state, this.places)
     this.cracked = true
   }
 
-  /** Lets the crack grow to `open` and cuts the bonds behind its front. */
-  grow(open: number, pairs: Uint32Array, bonds: Float32Array) {
+  /** Lets the crack grow to `open` and cuts the bonds behind its front. The surface shader has the same rule for its way. */
+  grow(open: number, pairs: Block, bonds: Block) {
     this.open = Math.max(this.open, Math.min(1, open))
-    for (const n of this.crossing) {
-      const [, a, b] = this.rest(pairs[n] & 0xffff)
-      const [, c, d] = this.rest(pairs[n] >>> 16)
-      if (this.order((a + c) / 2, (b + d) / 2) <= this.open) bonds[n * 4 + 1] = 1000
-    }
+    const kind = this.style === FLAT ? 1 : this.style === TIRED ? 2 : this.form.bar ? 3 : 0
+    this.machine.call("body_grow", this.points, pairs, this.list, bonds, this.open, kind, this.form.size[0])
   }
 
   /** Finds the turn and movement of both halves from the points that are not next to the crack. */
-  carry(state: Float32Array) {
+  carry(state: Block) {
     if (!this.cracked) return
     for (const which of [0, 1]) {
-      const from = [0, 0, 0]
-      const to = [0, 0, 0]
-      const mine: number[] = []
-      for (let i = 0; i < this.home.length / 3; i++) {
-        const away = this.rest(i)[0] - this.cut
-        if (which ? away < 2.5 : away > -2.5) continue
-        mine.push(i)
-        for (let k = 0; k < 3; k++) {
-          from[k] += this.held[i * 3 + k]
-          to[k] += state[i * 8 + k]
-        }
-      }
-      for (let k = 0; k < 3; k++) {
-        from[k] /= mine.length
-        to[k] /= mine.length
-      }
-      const spread = Array.from({ length: 3 }, () => [0, 0, 0])
-      const moved = Array.from({ length: 3 }, () => [0, 0, 0])
-      for (const i of mine)
-        for (let a = 0; a < 3; a++)
-          for (let b = 0; b < 3; b++) {
-            const place = this.held[i * 3 + a] - from[a]
-            spread[a][b] += place * (this.held[i * 3 + b] - from[b])
-            moved[a][b] += place * (state[i * 8 + b] - to[b])
-          }
+      this.machine.call("body_carry", state, this.points, this.places, this.sums, this.cut, which ? 1 : -1)
+      const sums = Array.from(this.machine.floats(this.sums))
+      const [from, to] = [sums.slice(0, 3), sums.slice(3, 6)]
+      const rows = (at: number) => [0, 3, 6].map((row) => sums.slice(at + row, at + row + 3))
+      const [spread, moved] = [rows(6), rows(15)]
       const turned = solve(spread, moved)
       const first = this.axes[0]
       const order = [first, (first + 1) % 3, (first + 2) % 3]
@@ -353,26 +359,11 @@ export class Body {
   }
 
   /** Puts every point exactly where the smooth surface shows it, and repairs all bonds away from the crack. */
-  settle(state: Float32Array, bonds: Float32Array) {
-    const { stations, form } = this
-    for (let i = 0; i < this.home.length / 3; i++) {
-      const [s, u, v] = this.rest(i)
-      const at = Math.min(STATIONS - 1.001, Math.max(0, ((s / form.long + 1) / 2) * (STATIONS - 1)))
-      const k = Math.floor(at)
-      const place = [0, 1, 2].map((axis) =>
-        [k, k + 1].reduce((sum, n, side) => {
-          const [centre, across, deep] = [0, 1, 2].map((row) => stations[(STATIONS * row + n) * 4 + axis])
-          return sum + (side ? at - k : 1 - at + k) * (centre + across * u + deep * v)
-        }, 0),
-      )
-      const half = this.halves[this.half(i)]
-      for (let axis = 0; axis < 3; axis++) {
-        state[i * 8 + axis] = half[axis] * place[0] + half[4 + axis] * place[1] + half[8 + axis] * place[2] + half[12 + axis]
-        this.held[i * 3 + axis] = place[axis]
-      }
-    }
-    for (let n = 1; n < bonds.length; n += 4) bonds[n] = 0
-    for (const n of this.crossing) bonds[n * 4 + 1] = 1000
+  settle(state: Block, bonds: Block) {
+    const mould = this.machine.floats(this.mould)
+    mould.set(this.stations.subarray(0, STATIONS * 12))
+    this.halves.forEach((half, which) => mould.set(half, STATIONS * 12 + which * 16))
+    this.machine.call("body_settle", state, this.places, this.points, this.mould, bonds, this.list, this.form.long, STATIONS)
     this.open = 1
   }
 }

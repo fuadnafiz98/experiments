@@ -109,43 +109,57 @@ export const block = (x: number, y: number, z: number, edge: number, finish: num
 
 /** Lists every different corner once, and the order that draws them. */
 export function indexed(model: Model) {
-  const known = new Map<number, number>()
+  const all = model.length / 9
+  const rounded = new Int32Array(model.length)
+  for (let i = 0; i < rounded.length; i++) rounded[i] = Math.round(model[i] * 1e4)
+  const slots = new Int32Array(2 ** Math.ceil(Math.log2(all * 2 + 2)))
+  const mask = slots.length - 1
+  const corners = new Float32Array(model.length)
+  const from = new Uint32Array(all)
+  const order = new Uint32Array(all)
   let count = 0
-  const corners: number[] = []
-  const order: number[] = []
-  const same = (a: number, b: number) => {
-    for (let k = 0; k < 9; k++) if (Math.round(corners[a + k] * 1e4) !== Math.round(model[b + k] * 1e4)) return false
-    return true
-  }
-  for (let i = 0; i < model.length; i += 9) {
-    let name = 17
+  for (let n = 0; n < all; n++) {
+    const i = n * 9
+    let slot = 17
     for (let k = 0; k < 9; k++) {
-      name = Math.imul(name ^ Math.round(model[i + k] * 1e4), 0x9e3779b1)
-      name ^= name >>> 15
+      slot = Math.imul(slot ^ rounded[i + k], 0x9e3779b1)
+      slot ^= slot >>> 15
     }
-    let at = known.get(name)
-    while (at !== undefined && !same(at * 9, i)) at = known.get(++name)
-    if (at === undefined) {
-      at = count++
-      known.set(name, at)
-      for (let k = 0; k < 9; k++) corners.push(model[i + k])
+    for (slot &= mask; ; slot = (slot + 1) & mask) {
+      const at = slots[slot] - 1
+      if (at < 0) {
+        for (let k = 0; k < 9; k++) corners[count * 9 + k] = model[i + k]
+        from[count] = i
+        order[n] = count++
+        slots[slot] = count
+        break
+      }
+      let same = true
+      for (let k = 0; same && k < 9; k++) same = rounded[from[at] + k] === rounded[i + k]
+      if (same) {
+        order[n] = at
+        break
+      }
     }
-    order.push(at)
   }
-  return { corners: new Float32Array(corners), order: new Uint32Array(order) }
+  return { corners: corners.slice(0, count * 9), order }
 }
 
 /** Moves a model. `lay` tips its top towards +z (1) or -z (-1), and `flip` mirrors it upside down. */
 export function put(model: Model, x: number, y: number, z: number, lay = 0, flip = false): Model {
-  const out: Model = []
+  const out: Model = new Array(model.length)
   for (let i = 0; i < model.length; i += 9) {
-    for (const k of [0, 3]) {
-      let [a, b, c] = model.slice(i + k, i + k + 3)
-      if (flip) b = -b
-      if (lay) [b, c] = [-c * lay, b * lay]
-      out.push(...(k ? [a, b, c] : [a + x, b + y, c + z]))
+    for (let k = i; k < i + 6; k += 3) {
+      const b = flip ? -model[k + 1] : model[k + 1]
+      const c = model[k + 2]
+      out[k] = model[k]
+      out[k + 1] = lay ? -c * lay : b
+      out[k + 2] = lay ? b * lay : c
     }
-    out.push(model[i + 6], model[i + 7], model[i + 8])
+    out[i] += x
+    out[i + 1] += y
+    out[i + 2] += z
+    for (let k = i + 6; k < i + 9; k++) out[k] = model[k]
   }
   return out
 }

@@ -15,7 +15,7 @@ import { Shop } from "./shop"
 /** One unit of the picture is 2 mm. */
 const UNIT = 0.5
 const FLOOR = -12
-const BUDGET = 8
+const BUDGET = 6
 
 /** The plate lies flat: its height on the plan runs away from the viewer. */
 const world = (x: number, y: number, z = 0): Vec3 => [(x - NX / 2) * UNIT, z * UNIT, (NY / 2 - y) * UNIT]
@@ -68,8 +68,10 @@ void main() {
   } else streak = vec3(0.0, 1.0, 0.0);
   float seed = ring > 0.5 ? 0.0 : fract(sin(floor(vPlan.y * 14.0) * 12.9898) * 43758.5453) - 0.5;
   float clear = smoothstep(0.12, 0.03, fwidth(vPlan.y));
-  vec3 metal = steel(vec3(0.7, 0.72, 0.75) * (1.0 + 0.07 * seed * clear * uTop), 0.2, vWorld, normalize(n + vec3(0.0, 0.0, 0.03 * seed * clear * uTop)), v, streak * 0.12);
-  if (uShow < 0.5) { color = vec4(metal, 1.0); return; }
+  if (uShow < 0.5) {
+    color = vec4(steel(vec3(0.7, 0.72, 0.75) * (1.0 + 0.07 * seed * clear * uTop), 0.2, vWorld, normalize(n + vec3(0.0, 0.0, 0.03 * seed * clear * uTop)), v, streak * 0.12), 1.0);
+    return;
+  }
   vec3 p = paint((uShow < 1.5 ? here.g : here.b) / uMost);
   color = vec4(surface(p * 0.85, 0.32, vWorld, n, v) + p * 0.3, 1.0);
 }`

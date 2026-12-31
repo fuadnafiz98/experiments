@@ -98,6 +98,7 @@ export class Smoke implements Scene {
     }
     const burst = this.puff[2]
     if (burst > 0.9) fluid.pour(this.puff[0], this.puff[1], 8, 1.2)
+    fluid.focus(frame)
     fluid.step(dt, {
       swirl: settings.swirl, fade: 0.5, burst: [this.puff[0], this.puff[1], burst > 0.02 ? burst * 26 : 0],
       warm: { fade: 0.5, grade: 0, lift: settings.rise * 1.1 },

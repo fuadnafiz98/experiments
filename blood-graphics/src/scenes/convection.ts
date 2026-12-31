@@ -90,6 +90,7 @@ export class Convection implements Scene {
       fluid.pour(u + place * wide - sway, v + high * 0.49, 6, -above * dt * 4.5)
     }
     if (this.spot[2]) fluid.pour(this.spot[0], this.spot[1], 9, 2.4)
+    fluid.focus(frame)
     fluid.step(dt, { swirl: settings.swirl, fade: 0.55, warm: { fade: 0.35, grade: 0.0015, lift: 12 + 110 * heat } })
     fluid.paint(this.move, { uStep: dt, uTime: time, uFresh: this.fresh, uFrame: fluid.window(frame), uSpot: this.spot }, { uNoise: noise })
     this.fresh = false

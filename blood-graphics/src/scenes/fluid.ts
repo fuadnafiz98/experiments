@@ -68,6 +68,9 @@ float stroke(vec2 p, vec4 line) {
 
 export const FLAT = { yaw: 0, pitch: 0, distance: 4, nearest: 2, farthest: 6, low: -0.1, high: 0.1, drift: 0, fov: 0.7 }
 
+/** Width of the strip beside the screen that is still carried, as a share of the square. */
+const MARGIN = 0.07
+
 export type Motion = { swirl: number; fade: number; warm?: { fade: number; grade: number; lift: number }; burst?: [number, number, number] }
 
 /** A flow on a square, with a finer picture that it carries. All fluid scenes share one, because only one is open at a time. */
@@ -78,6 +81,8 @@ export class Fluid {
   private flow: WebGLTexture
   private pictures: Target[] = []
   private last: number[] | null = null
+  private seen: number[] | null = null
+  private whole = 0
   private level: Block | null = null
   heat: Block
 
@@ -111,7 +116,8 @@ export class Fluid {
       gl.bindFramebuffer(gl.FRAMEBUFFER, picture.frame)
       gl.clear(gl.COLOR_BUFFER_BIT)
     }
-    this.last = null
+    this.last = this.seen = null
+    this.whole = 0
   }
 
   /** The part of the square on screen: width, height and centre. */
@@ -182,6 +188,20 @@ export class Fluid {
     this.device.upload(this.flow, CELLS, CELLS, gl.RG, gl.HALF_FLOAT, kernel.halves(this.packed))
   }
 
+  /**
+   * Carries only what is on screen and a margin around it from now on. After a start or a change of the window, a few
+   * pictures are drawn whole, so that both of them know the places that the window can show. Returns whether the window
+   * now shows much that stood still, as when a phone is turned. Only for pictures that soon forget what was there.
+   */
+  focus(frame: Frame) {
+    const view = this.window(frame)
+    const seen = this.seen ?? view
+    const shown = [0, 1].some((k) => Math.abs(view[k + 2] - seen[k + 2]) + (view[k] - seen[k]) / 2 > MARGIN + 0.05)
+    if (!this.seen || view.some((value, i) => Math.abs(value - this.seen![i]) > 0.01)) this.whole = 4
+    this.seen = view
+    return shown
+  }
+
   /** Draws the next picture from the present one. */
   paint(program: Program, values: Parameters<Program["use"]>[0], textures: Record<string, WebGLTexture> = {}) {
     const { gl } = this.device
@@ -190,10 +210,21 @@ export class Fluid {
     gl.disable(gl.DEPTH_TEST)
     gl.bindFramebuffer(gl.FRAMEBUFFER, next.frame)
     gl.viewport(0, 0, next.width, next.height)
-    gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0])
+    const part = this.seen && this.whole === 0
+    if (part) {
+      const [wide, high, x, y] = this.seen!
+      const side = (middle: number, size: number, way: number) => Math.min(next.width, Math.max(0, Math.round((middle + way * (size / 2 + MARGIN)) * next.width)))
+      const [left, low] = [side(x, wide, -1), side(y, high, -1)]
+      gl.enable(gl.SCISSOR_TEST)
+      gl.scissor(left, low, side(x, wide, 1) - left, side(y, high, 1) - low)
+    } else {
+      this.whole = Math.max(0, this.whole - 1)
+      gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0])
+    }
     program.use(values).texture("uImage", 0, old.texture).texture("uFlow", 1, this.flow)
     Object.entries(textures).forEach(([name, texture], i) => program.texture(name, 2 + i, texture))
     this.device.fill()
+    if (part) gl.disable(gl.SCISSOR_TEST)
     this.pictures = [next, old]
   }
 

@@ -172,6 +172,41 @@ pub fn body_fit(state: [f32], starts: [u32], who: [u32], parts: [f32], mut out: 
     graphics.body.fit(state, starts, who, parts, mut out)
 }
 
+@export("blood_graphics_body_weakest")
+pub fn body_weakest(rest: [f32], pairs: [u32], bonds: [f32], layer: f32) -> f32 {
+    graphics.body.weakest(rest, pairs, bonds, layer)
+}
+
+@export("blood_graphics_body_aim")
+pub fn body_aim(mut rest: [f32], pairs: [u32], mut crossing: [u32], cut: f32, slant: f32) -> u32 {
+    graphics.body.aim(mut rest, pairs, mut crossing, cut, slant)
+}
+
+@export("blood_graphics_body_weakened")
+pub fn body_weakened(bonds: [f32], crossing: [u32]) -> f32 {
+    graphics.body.weakened(bonds, crossing)
+}
+
+@export("blood_graphics_body_grow")
+pub fn body_grow(rest: [f32], pairs: [u32], crossing: [u32], mut bonds: [f32], open: f32, kind: u32, high: f32) {
+    graphics.body.grow(rest, pairs, crossing, mut bonds, open, kind, high)
+}
+
+@export("blood_graphics_body_hold")
+pub fn body_hold(state: [f32], mut held: [f32]) {
+    graphics.body.hold(state, mut held)
+}
+
+@export("blood_graphics_body_carry")
+pub fn body_carry(state: [f32], rest: [f32], held: [f32], mut out: [f32], cut: f32, side: f32) {
+    graphics.body.carry(state, rest, held, mut out, cut, side)
+}
+
+@export("blood_graphics_body_settle")
+pub fn body_settle(mut state: [f32], mut held: [f32], rest: [f32], shape: [f32], mut bonds: [f32], crossing: [u32], long: f32, rows: u32) {
+    graphics.body.settle(mut state, mut held, rest, shape, mut bonds, crossing, long, rows)
+}
+
 @export("blood_graphics_pieces_split")
 pub fn pieces_split(mut state: [f32], mut speed: [f32], pairs: [u32], mut bonds: [f32], mut parent: [u32], mut local: [f32], mut bodies: [f32], rate: f32) -> u32 {
     graphics.pieces.split(mut state, mut speed, pairs, mut bonds, mut parent, mut local, mut bodies, rate)
