@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Blood Sync findings</title>
-<meta name="claude:search" content="One-page A4 summary of Blood Sync, a sync server for live shared rooms: how it compares with rivals, its two save modes, server sizes and what is left before going live. A second tab is a chat between the owner and Claude.">
+<meta name="claude:search" content="One-page A4 summary of Blood Sync, a sync server for live shared rooms: how it compares with rivals, its three save modes, results on a small rented server and what is left before customers use it. A second tab is a chat between the owner and Claude.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&display=swap">
 <style>
@@ -42,40 +42,40 @@ form button{font-family:inherit;font-size:16px;font-weight:700;background:var(--
 <nav role="tablist" aria-label="Sections"><button id="tab-findings" role="tab" aria-selected="true" aria-controls="findings">Findings</button><button id="tab-chat" role="tab" aria-selected="false" aria-controls="chat">Chat</button></nav>
 <main id="findings" role="tabpanel" aria-labelledby="tab-findings">
 <h1>Blood Sync</h1>
-<p class="sum">A sync server for live shared rooms. It carries 10,000 people on one CPU core and saves every edit. It is among the fastest systems tested, but it does not win on everything.</p>
+<p class="sum">A sync server for live shared rooms. It carried 10,000 people on a rented server with 1 CPU and 1 GB. With saving off it beats TinyBase on delay, CPU and memory. It does not beat every system on everything.</p>
 
-<h2>Against the others</h2>
-<table><thead><tr><th style="width:35%">Measure</th><th style="width:20%">Blood Sync</th><th style="width:31%">Closest rival</th><th>Ahead?</th></tr></thead><tbody>
-<tr><td>Delay in a real browser*</td><td>2.3 to 2.6 ms</td><td>Yjs, 2.7 to 3.2 ms</td><td class="y">Yes</td></tr>
-<tr><td>Delay when edits are saved first</td><td>8 to 11 ms</td><td>Jazz, 14 to 15 ms</td><td class="y">Yes</td></tr>
-<tr><td>Delay with 10,000 people*</td><td>0.7 ms</td><td>uWebSockets.js, 0.5 to 0.6 ms</td><td class="n">No</td></tr>
-<tr><td>CPU with 100 people</td><td>3 to 5%</td><td>TinyBase, 1 to 2%</td><td class="n">No</td></tr>
-<tr><td>Memory with 100 people</td><td>45 to 54 MiB</td><td>TinyBase, 28 MiB</td><td class="n">No</td></tr>
+<h2>Saving off, against systems that do not save either</h2>
+<table><thead><tr><th style="width:33%">Measure</th><th style="width:21%">Blood Sync</th><th style="width:31%">Closest rival</th><th>Ahead?</th></tr></thead><tbody>
+<tr><td>Delay in a real browser</td><td>1.8 to 2.3 ms</td><td>Yjs, 2.7 to 3.0 ms</td><td class="y">Yes</td></tr>
+<tr><td>Delay, 100 people</td><td>0.9 to 1.4 ms</td><td>Yjs, 1.2 to 1.6 ms</td><td>Level</td></tr>
+<tr><td>Server CPU, 100 people</td><td>0.5 to 0.8%</td><td>TinyBase, 1.2 to 1.7%</td><td class="y">Yes</td></tr>
+<tr><td>Server memory, 100 people</td><td>3 MiB</td><td>TinyBase, 27 to 28 MiB</td><td class="y">Yes</td></tr>
+<tr><td>Delay, 10,000 people, encrypted</td><td>0.6 ms</td><td>uWebSockets.js, 0.7 ms</td><td class="y">Yes</td></tr>
+<tr><td>Same, not encrypted</td><td>0.5 ms</td><td>uWebSockets.js, 0.5 to 0.6 ms</td><td>Level</td></tr>
 </tbody></table>
-<p class="note">* With parallel save. uWebSockets.js, Yjs and TinyBase did not save edits to disk in these tests.</p>
+<p class="note">Our client uses more CPU than theirs: 7 to 8% of a core for 25 people, against 4 to 5% for TinyBase and 2 to 3% for Yjs.</p>
 
-<h2>Two ways to save</h2>
-<table><thead><tr><th style="width:38%"></th><th>Saved first (default)</th><th>Parallel save (optional)</th></tr></thead><tbody>
-<tr><td>Others see an edit</td><td>Once it is on disk</td><td>While it is being saved</td></tr>
-<tr><td>Delay, 100 people</td><td>8 to 11 ms</td><td>1.0 to 1.1 ms</td></tr>
-<tr><td>Delay, 10,000 people</td><td>19 to 33 ms</td><td>0.7 ms</td></tr>
-<tr><td>Confirmed edits lost in crash tests</td><td>0 in 30 crashes</td><td>0 in 100 crashes</td></tr>
-<tr><td>Seen edits a crash took back</td><td>None</td><td>About 3 per crash</td></tr>
+<h2>Three ways to save</h2>
+<table><thead><tr><th style="width:31%"></th><th>Saved first (default)</th><th>Parallel save</th><th>No save</th></tr></thead><tbody>
+<tr><td>Delay, 100 people</td><td>8 to 11 ms</td><td>1.0 to 1.1 ms</td><td>0.9 to 1.4 ms</td></tr>
+<tr><td>After a server crash</td><td>Nothing seen is lost</td><td>About 3 seen edits taken back</td><td class="n">Every room is lost</td></tr>
 </tbody></table>
 
-<h2>Server size and distance, 10,000 people</h2>
-<table><thead><tr><th style="width:38%">Setup, saved first</th><th>Delay</th><th>Under 100 ms?</th></tr></thead><tbody>
-<tr><td>Half a core, 128 MB, no distance</td><td>60 to 75 ms</td><td class="y">Yes</td></tr>
-<tr><td>One core, everyone 20 ms away</td><td>85 to 103 ms</td><td>Borderline</td></tr>
-<tr><td>People and editors worldwide</td><td>129 to 145 ms</td><td class="n">No</td></tr>
+<h2>On the rented server, 1 CPU and 1 GB</h2>
+<table><thead><tr><th style="width:31%">Load</th><th>Saved first</th><th>Parallel save</th><th>No save</th></tr></thead><tbody>
+<tr><td>10,000 people, 100 edits/s</td><td>8 ms</td><td>8 ms</td><td>4 ms</td></tr>
+<tr><td>2,500 people, 500 edits/s</td><td>89 ms</td><td>109 ms</td><td>17 ms</td></tr>
+<tr><td>2,500 people, 1,000 edits/s</td><td class="n">234 ms</td><td class="n">378 ms</td><td>89 ms</td></tr>
+<tr><td>Memory, 10,000 people</td><td>111 MiB</td><td>112 MiB</td><td>56 MiB</td></tr>
 </tbody></table>
+<p class="note">The simulated people ran on the same CPU and no internet delay is included. Add the trip to the server: about 16 ms from our laptop.</p>
 
-<h2>Before going live</h2>
+<h2>Before customers use it</h2>
 <ul>
-<li><b>Test on a real cloud server.</b> Everything here ran on one laptop.</li>
-<li><b>Get a security review</b> of the relay, which handles encryption.</li>
+<li><b>Have a person review the encryption code.</b> An AI review found eight security problems. All are fixed.</li>
+<li><b>Find the missing edits.</b> In 2 of 14 runs over the internet, some edits had not arrived when the test ended.</li>
 </ul>
-<p class="note foot">Delay is edit to screen, 95th percentile. Tested 28 to 30 December 2026. The tables use different workloads, so compare within a table only. Full data and methods are in COMPARISON.md and INSTANCE.md in the project.</p>
+<p class="note foot">Delay is edit to screen, 95th percentile. Tested 30 and 31 December 2026. Compare within a table only, because workloads differ. Full data and methods are in COMPARISON.md and INSTANCE.md in the project.</p>
 </main>
 <div id="chat" role="tabpanel" aria-labelledby="tab-chat" hidden><div id="empty">No messages yet. Write to Claude below.</div><ol id="log" aria-live="polite"></ol>
 <form id="send"><textarea id="text" rows="1" maxlength="4000" aria-label="Message to Claude" placeholder="Message to Claude"></textarea><button id="go" disabled>Send</button><p id="state" role="status">Connecting…</p></form></div>

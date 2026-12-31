@@ -166,6 +166,31 @@ Two things remain. Update the relay before turning the mode on, because an older
 
 Saving in several workers without showing anything early did not help with 100 people: 1, 2 and 6 workers gave 13.5 to 14.1, 13.5 to 13.9 and 11.8 to 13.5 ms.
 
+## Measured: without saving
+
+TinyBase, Yjs and uWebSockets.js do not save edits in these tests. Blood Sync has a mode that does not either, [off by default](sync/adapters/lab/edge/INSTANCE.md#without-saving). It still checks tokens, orders edits, recognises repeats and lets people catch up, all from memory. TinyBase's server keeps nothing and passes messages on. After a server restart, Blood Sync loses its rooms, while TinyBase and Yjs clients still hold the data and can send it back.
+
+Three rounds in random order on 31 December, on the build that was committed. No run was discarded and every edit arrived. CPU is out of 100% for one thread.
+
+| 100 people, 50 edits/s | Blood Sync | Same, encrypted | TinyBase | Yjs |
+| --- | ---: | ---: | ---: | ---: |
+| p95, Chromium page to page | 1.8 to 2.3 ms | Not run | 2.8 to 2.9 ms | 2.7 to 3.0 ms |
+| p95, clients in Node | 0.9 to 1.4 ms | 1.0 to 1.4 ms | 1.5 to 1.9 ms | 1.2 to 1.6 ms |
+| Server CPU | 0.5 to 0.8% | 0.5 to 0.9% | 1.2 to 1.7% | 1.7 to 2.3% |
+| Server memory, peak | 2.7 MiB | 3.1 MiB | 27 to 28 MiB | 44 to 46 MiB |
+| CPU of the busiest client program, 25 people | 7 to 8% | 7 to 8% | 4 to 5% | 2 to 3% |
+
+| 10,000 people | Blood Sync p95 | uWebSockets.js p95 | Blood Sync CPU | uWebSockets.js CPU |
+| --- | ---: | ---: | ---: | ---: |
+| 500 edits/s | 0.53 to 0.55 ms | 0.51 to 0.56 ms | 20 to 21% | 20 to 21% |
+| 2,000 edits/s | 0.96 to 1.01 ms | 1.06 to 1.24 ms | 67 to 68% | 67 to 68% |
+| 500 edits/s, encrypted | 0.58 to 0.60 ms | 0.66 to 0.70 ms | 21 to 22% | 23% |
+| 2,000 edits/s, encrypted | 1.12 to 1.23 ms | 1.77 to 1.98 ms | 70 to 71% | 74 to 75% |
+
+At 2,000 edits a second without encryption, Blood Sync peaks at 33 MiB and uWebSockets.js at 25 MiB, because Blood Sync keeps each room's history. With encryption it is 33 to 34 against 56 to 58 MiB.
+
+An earlier five-round set on a slightly older build is in `results/audit/nosave`. It agrees, apart from one crowd round in which the core was fully busy for both servers, so something else was running. `nosave.sh` reruns everything.
+
 ## Measured: servers under load
 
 One thread for the server, 10,000 people in rooms of 50, 256-byte edits, no encryption, five runs each on 30 December. A small C++ program plays the people, so this measures servers, not client libraries. Both Blood Sync rows put every edit on disk. The others only pass edits on, or save later. Memory is with everyone connected and includes the kernel's network buffers.

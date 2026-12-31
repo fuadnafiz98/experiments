@@ -8,6 +8,8 @@ The [fan-out edge](sync/adapters/lab/edge/INSTANCE.md) serves 10,000 connections
 
 ![Live wall with 512 interactive screens above server CPU, memory and throughput](live-wall/wall.png)
 
+On a rented server with 1 vCPU and 1 GB it [carried 10,000 simulated people](sync/adapters/lab/edge/INSTANCE.md#a-real-small-server). An optional [mode without saving](sync/adapters/lab/edge/INSTANCE.md#without-saving) runs as one small process.
+
 [Async](ASYNC.md) compares Blood's tasks with Go and Rust, and shows how storage and connection setup run beside delivery.
 [Comparison](COMPARISON.md) sets Blood Sync beside other sync systems, by features and by local measurements.
 
