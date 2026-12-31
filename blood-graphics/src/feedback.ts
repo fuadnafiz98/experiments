@@ -56,13 +56,13 @@ export function play(report: Extract<Report, { type: "sound" }>) {
   source.start()
 }
 
-type Loop = { samples: Float32Array<ArrayBuffer>; rate: number; gain?: GainNode; filter?: BiquadFilterNode; side?: StereoPannerNode }
+type Loop = { samples: Float32Array<ArrayBuffer>; rate: number; gain?: GainNode; filter?: BiquadFilterNode; side?: StereoPannerNode; source?: AudioBufferSourceNode }
 
 const loops = new Map<string, Loop>()
 let quiet = 0
 
 /** Plays a sound that repeats, as long as reports keep coming. */
-export function repeat({ key, samples, rate, strength, side, tone }: Extract<Report, { type: "loop" }>) {
+export function repeat({ key, samples, rate, strength, side, tone, pitch }: Extract<Report, { type: "loop" }>) {
   if (samples) loops.set(key, { samples, rate })
   const loop = loops.get(key)
   if (!loop || !on || !audio || !out || audio.state !== "running") return
@@ -73,6 +73,7 @@ export function repeat({ key, samples, rate, strength, side, tone }: Extract<Rep
     const source = audio.createBufferSource()
     source.buffer = buffer
     source.loop = true
+    loop.source = source
     loop.gain = audio.createGain()
     loop.gain.gain.value = 0
     loop.filter = audio.createBiquadFilter()
@@ -82,6 +83,7 @@ export function repeat({ key, samples, rate, strength, side, tone }: Extract<Rep
   }
   loop.gain.gain.setTargetAtTime(strength, now, 0.09)
   loop.filter!.frequency.setTargetAtTime(tone, now, 0.09)
+  loop.source!.playbackRate.setTargetAtTime(pitch, now, 0.09)
   loop.side!.pan.setTargetAtTime(side, now, 0.09)
   clearTimeout(quiet)
   quiet = window.setTimeout(() => {

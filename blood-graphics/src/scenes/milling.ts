@@ -4,7 +4,7 @@ import type { Block, Kernel } from "../engine/kernel"
 import { LIGHT, type Look } from "../engine/light"
 import { clamp, multiply, type Vec3 } from "../engine/math"
 import { TOOL_FRAGMENT, TOOL_SHADOW, TOOL_VERTEX } from "./lab"
-import { block, BRIGHT, DARK, put, screw, STRIPES, turned, YELLOW, type Model } from "./parts"
+import { block, BRIGHT, cutter, DARK, put, screw, STRIPES, turned, YELLOW, type Model } from "./parts"
 import type { Frame, Scene } from "./scene"
 import { Shop } from "./shop"
 import { BLOCK, pace, plan, STOCK, STOCKS, TOOLS } from "./toolpath"
@@ -87,35 +87,6 @@ void main() {
   n *= sign(dot(n, v) + 0.0001);
   color = vec4(steel(uBase, 0.2, vWorld, n, v, vec3(0.0)), 1.0);
 }`
-
-/** A cutter with grooves that wind around it, with its tip on the origin. */
-function cutter(radius: number, long: number, teeth: number, ball: boolean): Model {
-  const model: Model = []
-  const [around, up] = [60, 30]
-  const at = (i: number, j: number) => {
-    const angle = (i / around) * Math.PI * 2
-    const y = (j / up) ** (ball ? 1.6 : 1) * long
-    const wave = (((angle * teeth) / (Math.PI * 2) + (y * 0.42 * teeth) / (radius * Math.PI * 2)) % 1 + 1) % 1
-    const groove = y < long * 0.72 ? 1 - 0.42 * Math.exp(-(((wave - 0.3) / 0.2) ** 2)) - 0.1 * wave : 1
-    const r = groove * (ball && y < radius ? Math.sqrt(Math.max(0, radius ** 2 - (radius - y) ** 2)) : radius)
-    return [Math.cos(angle) * r, y, Math.sin(angle) * r]
-  }
-  const lean = (i: number, j: number) => {
-    const [a, b] = [at(i - 1, j), at(i + 1, j)]
-    const [c, d] = [at(i, Math.max(0, j - 1)), at(i, Math.min(up, j + 1))]
-    const [e, f] = [b.map((x, k) => x - a[k]), d.map((x, k) => x - c[k])]
-    const n = [f[1] * e[2] - f[2] * e[1], f[2] * e[0] - f[0] * e[2], f[0] * e[1] - f[1] * e[0]]
-    const size = Math.hypot(...n) || 1
-    return n.map((x) => x / size)
-  }
-  const add = (i: number, j: number) => model.push(...at(i, j), ...lean(i, j), BRIGHT, i, j)
-  for (let j = 0; j < up; j++)
-    for (let i = 0; i < around; i++) for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) add(i + a, j + b)
-  if (!ball)
-    for (let i = 0; i < around; i++)
-      for (const p of [at(i + 1, 0), at(i, 0), [0, 0.2, 0]]) model.push(...p, 0, -1, 0, DARK, 0, 0)
-  return model
-}
 
 const holder = (): Model => [
   ...turned([[0, 9], [4.6, 9, 0.4], [5.6, 2.5, 0.4], [4.4, 0, 0.5], [0, 0]], BRIGHT),

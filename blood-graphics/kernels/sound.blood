@@ -171,3 +171,43 @@ priv fn even(mut out: [f32]) {
     for i in 0..out.len() { most = std.f32.max(most, out[i].abs()) }
     for i in 0..out.len() { out[i] *= 0.9 / most }
 }
+
+/// The nearest pitch that fits a whole number of times into a loop, as an angle for each second.
+priv fn seamless(hertz: f64, long: f64) -> f64 { (hertz * long).round() / long * 2.0 * std.f64.PI }
+
+/// A machine spindle: a low hum with its overtones and the faint whine of its bearings. It repeats without a seam.
+pub fn motor(mut out: [f32], rate: f32, pitch: f32) {
+    let long = out.len().to_f64() / rate.to_f64()
+    for i in 0..out.len() {
+        let t = i.to_f64() / rate.to_f64()
+        let sum: f64 = 0.0
+        for k in 1..7 {
+            let n = k.to_f64()
+            sum += (t * seamless(pitch.to_f64() * n, long) + n * n).sin() / (n * (0.6 + 0.4 * n))
+        }
+        let sway = 1.0 + 0.25 * (t * seamless(3.0, long)).sin()
+        sum += 0.13 * sway * (t * seamless(pitch.to_f64() * 11.3, long)).sin() + 0.09 * (t * seamless(pitch.to_f64() * 17.1, long)).sin()
+        out[i] = sum.to_f32()
+    }
+    even(mut out)
+}
+
+/// Metal that is being cut: bright noise that crackles as the chips curl off. It repeats without a seam.
+@overflow(wrap)
+pub fn cutting(mut out: [f32], rate: f32, seed: u32) {
+    let size = out.len()
+    let fast: f32 = 0.0
+    let slow: f32 = 0.0
+    let loud: f32 = 0.0
+    let keep = (0.0 - 900.0 / rate).exp()
+    for k in 0..size * 2 {
+        let i = if k >= size { k - size } else { k }
+        let noise = graphics.hash01(seed + i.to_u32()) * 2.0 - 1.0
+        if graphics.hash01(seed + 7919 + i.to_u32()) > 0.996 { loud = std.f32.max(loud, graphics.hash01(seed + 104729 + i.to_u32())) }
+        loud = loud * keep
+        fast += (noise - fast) * 0.55
+        slow += (fast - slow) * 0.09
+        if k >= size { out[i] = (fast - slow) * (0.35 + loud) }
+    }
+    even(mut out)
+}

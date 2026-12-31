@@ -1,3 +1,4 @@
+import { STOCKS as BARS } from "./cutting"
 import { STOCKS } from "./toolpath"
 import { METALS, RECIPES } from "./alloys"
 import { TESTS } from "./rig"
@@ -10,7 +11,8 @@ type Place = "left" | "right" | "top" | "pictures" | "chart"
 
 export type Setting =
   | { kind: "range"; key: string; label: string; min: number; max: number; step: number; value: number; unit?: string; extra?: boolean; place?: Place }
-  | { kind: "choice"; key: string; label: string; options: string[]; value: number; extra?: boolean; place?: Place }
+  /** `when` shows the setting only while another one has a value. */
+  | { kind: "choice"; key: string; label: string; options: string[]; value: number; extra?: boolean; place?: Place; when?: [key: string, value: number] }
   | { kind: "toggle"; key: string; label: string; value: number; extra?: boolean }
   | { kind: "action"; key: string; label: string }
 
@@ -106,6 +108,24 @@ export const SCENES: SceneInfo[] = [
       { kind: "range", key: "grow", label: "Enlarge", min: 0, max: 100, step: 5, value: 50, unit: "%", extra: true },
       { kind: "toggle", key: "mesh", label: "Elements", value: 1, extra: true },
       room(true),
+    ],
+  },
+  {
+    id: "maker",
+    name: "Part maker",
+    about: "One machine turns a plain bar into a finished shaft. It shapes the outside, cuts a screw thread, drills, mills flat sides, then passes the part to a second spindle and finishes its back. Every move speeds up and slows down as a real machine does. Cuts are shown faster than real, and without cooling water so that you can see them.",
+    tap: "Tap a picture to jump to that step. Drag to look around.",
+    settings: [
+      { kind: "choice", key: "step", label: "Step", options: ["Shape", "Smooth", "Thread", "Drill", "Flats", "Angled", "Swap", "Back", "By hand"], value: 0, place: "pictures" },
+      { kind: "choice", key: "metal", label: "Material", options: BARS.map((stock) => stock.name), value: 0, place: "top" },
+      { kind: "choice", key: "edge", label: "Tool", options: ["Turning tool", "Groove tool", "Drill"], value: 0, place: "top", when: ["step", 8] },
+      { kind: "range", key: "speed", label: "Speed", min: 50, max: 150, step: 5, value: 100, unit: "%", place: "left" },
+      { kind: "range", key: "feed", label: "Feed", min: 0, max: 150, step: 5, value: 100, unit: "%", place: "right" },
+      { kind: "choice", key: "graph", label: "Graph", options: ["Power", "Push", "Surface"], value: 0, place: "chart" },
+      { kind: "choice", key: "mistake", label: "Make a mistake", options: ["None", "Too low", "Wrong length", "No matching speed"], value: 0, extra: true },
+      { kind: "toggle", key: "repeat", label: "Repeat", value: 1, extra: true },
+      room(true),
+      { kind: "action", key: "again", label: "New bar" },
     ],
   },
   {

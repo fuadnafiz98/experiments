@@ -53,7 +53,7 @@ export type Report =
   | { type: "curve"; curve: Curve | null }
   | { type: "labels"; labels: Mark[] }
   /** A sound that repeats. It comes with samples the first time and goes quiet by itself when no more reports arrive. */
-  | { type: "loop"; key: string; samples?: Float32Array<ArrayBuffer>; rate: number; strength: number; side: number; tone: number }
+  | { type: "loop"; key: string; samples?: Float32Array<ArrayBuffer>; rate: number; strength: number; side: number; tone: number; pitch: number }
   | { type: "sound"; samples: Float32Array<ArrayBuffer>; rate: number; strength: number; touch: "hit" | "tick" | "break" | null }
   | { type: "ready" }
   | { type: "failed"; message: string }

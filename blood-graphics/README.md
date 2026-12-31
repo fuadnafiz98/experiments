@@ -10,6 +10,7 @@ Thirty-three real-time scenes for the web. The simulations are written in [Blood
 | Shape finder | The forces on 21,504 plate elements with a multigrid solver, and which of them can lose their metal, round after round | The carved plate with bright edges, coloured by stress or movement |
 | Crash stop | The 24 main ways in which a steel stop swings, from 3D finite elements, and the force between it and a parcel every 0.4 millionths of a second | The bending stop, enlarged and about 1,300 times slower, with a see-through parcel |
 | Part tester | A beam, wrench, bracket and wheel of up to 6,364 nodes in curved 3D elements | The bent part with its elements, coloured by stress or movement, over the outline of its first shape |
+| Part maker | The path of every axis with limited speed, acceleration and jerk, and the metal that each tool takes from a bar of 4,096 radii | The machine, the part with its thread, flats and holes, and the chips |
 | Milling | The planned path of a flat and a round tool, and the metal that they take from 57,600 heights | The block, the tools and the chips |
 | Wing | The pressure, friction, lift and drag of a wing with a flap, the lines of its wind, and a search for its best shape | The cut open wing with its joints, and glowing lines that change from orange to cyan as the air calms |
 | Rotor | How a shaft of 16 beam elements with discs and springy bearings shakes at any speed | The bending shaft, slowed down and enlarged |
@@ -87,7 +88,7 @@ Both scenes share one model in `src/scenes/alloys.ts`, so every input acts on ev
 
 ## Light and colour
 
-- Atoms, Test lab, Stress solver, Shape finder, Crash stop, Part tester, Milling, Rotor, Al-Mg-Si and Chimes stand in a room with one broad key light, a shadow map whose edges are sharp near the contact and soft further away, a reflecting floor, contact shadows and faint light rays. `src/engine/light.ts` holds all of it. The set-up follows the lighting notes of [Bloodshot](https://github.com/anomalyco/bloodshot). No code was copied from it.
+- Atoms, Test lab, Stress solver, Shape finder, Crash stop, Part tester, Part maker, Milling, Rotor, Al-Mg-Si and Chimes stand in a room with one broad key light, a shadow map whose edges are sharp near the contact and soft further away, a reflecting floor, contact shadows and faint light rays. `src/engine/light.ts` holds all of it. The set-up follows the lighting notes of [Bloodshot](https://github.com/anomalyco/bloodshot). No code was copied from it.
 - On a slow device the rays, contact shadows and shadow edges use fewer samples, and the reflection is left out. The image on the floor never has soft shadows or brushed streaks.
 - The rooms are a studio and a workshop with lamps, windows and a concrete floor. Each one has its own floor, background and reflections.
 - The machines of the test lab are modelled in `src/scenes/parts.ts` from rounded outlines that are turned or cut, with screws, knurling, threads, yellow paint and black and yellow warning stripes. A striped safety line is painted on the floor around them. `src/scenes/specimen.ts` draws the specimen.
@@ -190,6 +191,7 @@ The controls show when the site was last built, in the time zone of the visitor.
 - In Marbling, a drop pushes the paint around it outward by the exact rule that keeps every area, and a comb pulls it along straight or waved lines.
 - The winds of the gas giant are set for each belt. Motion towards the poles is slowed, which stands in for the effect of the planet's turning. Its great storm is kept alive on purpose.
 - Convection has no unit of temperature or time. The flow is two-dimensional, as in a thin slot.
+- Part maker finds force and power with the Kienzle formula and handbook values for each metal, and surface roughness from the feed and the round nose of the tool. The temperature of a chip is an estimate. Steps are shown up to about 25 times faster than real, and the spindles are drawn at 4.4 turns a second at most. The tools do not bend or wear, and no cooling water is shown. Tests check that nothing but a cutting edge touches the part, that no axis goes beyond its limits, the sizes of the finished part and the removed volume.
 - Milling uses typical handbook cutting speeds and cutting energies, so its spindle speed, feed and power are realistic. Chips, tool wear, bending and the acceleration of the machine are not calculated. Tests check the removed volume, and that no path cuts deeper than its shape within 1 mm of a wall.
 - Rotor solves the steady motion of a shaft of Euler-Bernoulli beam elements, with the gyroscopic effect of its discs and equal bearings in all directions. Tests check the critical speed of a plain shaft against beam theory within 1%, and that a disc turns around its centre of mass above the critical speed. The motion settles faster than in a real machine when the speed changes.
 - The ripples in Glowing bay follow the wave equation. How fast the plankton flash and fade is chosen by eye.
@@ -202,4 +204,4 @@ Aluminium and magnesium cells come from the public-domain [OpenChemistry crystal
 
 Wing follows an animation about open aerodynamics programs. No code of theirs was copied. The search for a shape follows the idea of AeroSandbox and SU2, the wing built from numbers that of OpenVSP and CadQuery, the wing that bends with its lift that of preCICE, and the lines of the wind those of ParaView and PyVista.
 
-Ribbed glass, Linked rings, Interference and Grooved ball follow motion posters by Joshua Guo. Milling and Rotor were chosen from [Awesome AI for Manufacturing](https://github.com/boltbird-ai/awesome-ai-for-manufacturing), whose list includes OpenCAMLib and ROSS. Their code was not used.
+Ribbed glass, Linked rings, Interference and Grooved ball follow motion posters by Joshua Guo. Milling and Rotor were chosen from [Awesome AI for Manufacturing](https://github.com/boltbird-ai/awesome-ai-for-manufacturing), whose list includes OpenCAMLib and ROSS. Their code was not used. The idea of Part maker came from [multitask-sim](https://github.com/jitaku-kobo/multitask-sim). Its machine, part, plan and code are not used.

@@ -9,14 +9,15 @@ import { Panel } from "./panel"
 type Of<Kind extends Adjustable["kind"]> = Extract<Adjustable, { kind: Kind }>
 type Props<Kind extends Adjustable["kind"]> = { setting: Of<Kind>; value: number; onChange: (value: number) => void }
 
-const pictures = import.meta.glob<string>("../previews/{lab,solver,shape,stop,tester}/*.webp", { eager: true, query: "?url", import: "default" })
+const pictures = import.meta.glob<string>("../previews/*/*.webp", { eager: true, query: "?url", import: "default" })
 
 /** An upright slider at the side of the picture. It sets a goal and shows what is `measured` now. It looks like a thermometer for heat and a piston for everything else. */
 export function Upright({ setting, value, measured, onChange }: Props<"range"> & { measured?: string }) {
   const { min, max, step, label } = setting
+  const shown = measured ?? reading(setting, value)
   return (
     <Panel bare label={label} className="grid w-12 justify-items-center gap-1 text-xs">
-      <span className="whitespace-nowrap tabular-nums">{measured ?? reading(setting, value)}</span>
+      <span className={`text-center tabular-nums ${shown.length > 8 ? "" : "whitespace-nowrap"}`}>{shown}</span>
       <div className="h-[20dvh] md:h-[26dvh] max-h-52">
         <Slider
           aria-label={label}
@@ -61,7 +62,7 @@ export function Pictures({ ref, scene, settings, values, onChange }: StripsProps
   return (
     <Panel firm ref={ref} label="Settings" className="mx-auto grid w-full max-w-3xl gap-0.5 p-1 sm:grid-flow-col">
       {settings.map((setting) => (
-        <div key={setting.key} role="group" aria-label={setting.label} className="grid auto-cols-fr grid-flow-col">
+        <div key={setting.key} role="group" aria-label={setting.label} className={setting.options.length > 8 ? "grid grid-cols-5 sm:auto-cols-fr sm:grid-flow-col sm:grid-cols-none" : "grid auto-cols-fr grid-flow-col"}>
           {setting.options.map((option, i) => {
             const chosen = values[setting.key] === i
             return (

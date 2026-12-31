@@ -10,9 +10,9 @@ export const HOME = "lab"
 export const EXPLORE = {
   id: "explore",
   name: "Explore",
-  title: "Explore 33 live 3D scenes: metal, fluids, atoms and light",
+  title: "Explore 34 live 3D scenes: metal, fluids, atoms and light",
   description: "Watch short previews of every scene, then open one to pull metal, stir ink, fly a wing or play with light. Everything runs live in your browser.",
-  picture: "A grid of pictures from the scenes, next to the words Explore 33 live scenes.",
+  picture: "A grid of pictures from the scenes, next to the words Explore 34 live scenes.",
 }
 
 export const PAGES: Record<string, Page> = {
@@ -50,6 +50,11 @@ export const PAGES: Record<string, Page> = {
     title: "Play the elements: metal bars that ring true",
     description: "Tap ten bars of the same size, from lead to iron. Each rings at the pitch set by the stiffness and density of its element, and bends in slow motion.",
     picture: "A row of metal bars, each a different element, bending as they ring.",
+  },
+  maker: {
+    title: "Part maker: watch a machine turn a bar into a shaft",
+    description: "A turn-mill machine shapes, threads, drills and mills a metal bar in 3D, then passes it to a second spindle. Change speed and metal, or cut it by hand.",
+    picture: "A steel chuck holds a bright shaft with a thread while a cutter mills flat sides on it.",
   },
   milling: {
     title: "Milling: cut a turbine from a metal block in 3D",

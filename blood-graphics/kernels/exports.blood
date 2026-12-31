@@ -391,3 +391,26 @@ pub fn carve_skin(field: [f32], nx: u32, high: f32, mut out: [f32], mut walls: [
 
 @export("blood_graphics_carve_sharpen")
 pub fn carve_sharpen(field: [f32], kind: [u32], hard: f32, mut out: [f32], mut lean: [f32]) -> f32 { graphics.carve.sharpen(field, kind, hard, mut out, mut lean) }
+
+@export("blood_graphics_turning_fresh")
+pub fn turning_fresh(mut bar: [f32], radius: f32, front: f32, back: f32) { graphics.turning.fresh(mut bar, radius, front, back) }
+
+@export("blood_graphics_turning_sweep")
+pub fn turning_sweep(mut bar: [f32], tool: u32, s0: f32, y0: f32, s1: f32, y1: f32, finish: f32) -> f32 {
+    graphics.turning.sweep(mut bar, tool, s0, y0, s1, y1, finish)
+}
+
+@export("blood_graphics_turning_widest")
+pub fn turning_widest(bar: [f32], from: f32, to: f32) -> f32 { graphics.turning.widest(bar, from, to) }
+
+@export("blood_graphics_turning_mark")
+pub fn turning_mark(mut bar: [f32], from: f32, to: f32, finish: f32) { graphics.turning.mark(mut bar, from, to, finish) }
+
+@export("blood_graphics_turning_rings")
+pub fn turning_rings(bar: [f32], mut out: [f32], dense: f32, end: f32) -> u32 { graphics.turning.rings(bar, mut out, dense, end) }
+
+@export("blood_graphics_sound_motor")
+pub fn sound_motor(mut out: [f32], rate: f32, pitch: f32) { graphics.sound.motor(mut out, rate, pitch) }
+
+@export("blood_graphics_sound_cutting")
+pub fn sound_cutting(mut out: [f32], rate: f32, seed: u32) { graphics.sound.cutting(mut out, rate, seed) }

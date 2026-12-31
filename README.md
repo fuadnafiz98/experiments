@@ -16,7 +16,7 @@ A team chat with search, a record of past decisions and an agent that answers wi
 
 ## [Blood Graphics](blood-graphics/)
 
-Thirty-three real-time scenes to tap, stir and break: a metal test lab, a wing that searches for its best shape, a finite element stress solver, a crash stop, plates that carve themselves into light parts, Al-Mg-Si alloys, bars that ring like real elements, a milling machine, a turbine shaft, a glowing bay, crystals, soap films, smoke, flames, planets, galaxies and more. The simulations are written in Blood, run as WebAssembly in a worker, and are drawn with WebGL 2 shaders. [Open the site](https://viz.fuadnafiz98.com) or [explore every scene](https://viz.fuadnafiz98.com/explore).
+Thirty-four real-time scenes to tap, stir and break: a metal test lab, a wing that searches for its best shape, a finite element stress solver, a crash stop, plates that carve themselves into light parts, Al-Mg-Si alloys, bars that ring like real elements, a machine that turns a bar into a shaft, a milling machine, a turbine shaft, a glowing bay, crystals, soap films, smoke, flames, planets, galaxies and more. The simulations are written in Blood, run as WebAssembly in a worker, and are drawn with WebGL 2 shaders. [Open the site](https://viz.fuadnafiz98.com) or [explore every scene](https://viz.fuadnafiz98.com/explore).
 
 ![A loaded aluminium plate coloured by stress, highest beside its hole, with a graph against theory](docs/screenshots/blood-graphics-solver.jpg)
 

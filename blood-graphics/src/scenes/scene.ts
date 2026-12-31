@@ -53,6 +53,8 @@ export interface Scene {
   draw(frame: Frame): void
   act?(key: string, frame: Frame): void
   click?(frame: Frame): void
+  /** The pointer goes down. This comes before the first drag. */
+  press?(frame: Frame): void
 }
 
 export type SceneClass = new (device: Device, kernel: Kernel) => Scene

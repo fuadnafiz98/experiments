@@ -34,7 +34,7 @@ function Interface() {
   const chart = useRef<HTMLDivElement>(null)
   const info = SCENES.find((item) => item.id === scene)!
   const settings = adjustable(scene)
-  const main = settings.filter((setting) => !setting.extra)
+  const main = settings.filter((setting) => !setting.extra && !("when" in setting && setting.when && values[scene][setting.when[0]] !== setting.when[1]))
   const sides = (["left", "right"] as const).flatMap((place) => main.filter((setting) => setting.kind === "range").filter((setting) => setting.place === place))
   const shown = main.filter((setting) => setting.kind === "choice").filter((setting) => setting.place === "pictures")
   const graph = main.filter((setting) => setting.kind === "choice").find((setting) => setting.place === "chart")

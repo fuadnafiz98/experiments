@@ -200,13 +200,16 @@ layout(location = 2) in vec3 aLook;
 uniform mat4 uMatrix;
 uniform vec3 uPlace, uAlong;
 uniform float uSize;
-out vec3 vNormal, vWorld;
+out vec3 vNormal, vWorld, vModel;
+flat out vec3 vAxis;
 out vec2 vSpot;
 flat out float vFinish;
 void main() {
   vec3 y = uAlong, x = normalize(cross(y, abs(y.z) < 0.8 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0))), z = cross(x, y);
   mat3 turn = mat3(x, y, z);
   vNormal = turn * aNormal;
+  vModel = aNormal;
+  vAxis = y;
   vWorld = turn * aPlace * uSize + uPlace;
   vSpot = aLook.yz;
   vFinish = aLook.x;

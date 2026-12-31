@@ -27,6 +27,7 @@ import { Ink } from "../scenes/ink"
 import { Lab } from "../scenes/lab"
 import { Liquid } from "../scenes/liquid"
 import { Interference } from "../scenes/interference"
+import { Maker } from "../scenes/maker"
 import { Lathe } from "../scenes/lathe"
 import { Marbling } from "../scenes/marbling"
 import { Orbitals } from "../scenes/orbitals"
@@ -50,7 +51,7 @@ const CLASSES: Record<string, SceneClass> = {
   chimes: Chimes, lab: Lab, slip: Slip, ink: Ink, galaxy: Galaxy, solver: Solver,
   soap: Soap, flames: Flames, convection: Convection, patterns: Patterns,
   smoke: Smoke, gold: Gold, marbling: Marbling, giant: Giant, tunnel: Tunnel,
-  ribbed: Ribbed, rings: Rings, interference: Interference, lathe: Lathe, bay: Bay, milling: Milling, rotor: Rotor, wing: Wing, tester: Tester, shape: Shape, stop: Stop,
+  ribbed: Ribbed, rings: Rings, interference: Interference, lathe: Lathe, bay: Bay, milling: Milling, rotor: Rotor, wing: Wing, tester: Tester, shape: Shape, stop: Stop, maker: Maker,
 }
 
 const MOST_PIXELS = 3840 * 2160
@@ -167,6 +168,7 @@ export class Engine {
       case "hold":
         this.camera.hold(command.held)
         this.pointer.held = command.held
+        if (command.held) this.scenes.get(this.current)?.press?.(this.frame(0))
         break
       case "zoom":
         this.camera.scale(command.amount)

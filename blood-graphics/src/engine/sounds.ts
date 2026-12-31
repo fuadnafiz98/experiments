@@ -39,8 +39,8 @@ export class Sounds {
     this.send({ type: "sound", samples, rate: RATE, strength, touch: touch ? "hit" : null })
   }
 
-  /** A sound that repeats until it is no longer asked for. `side` is where it is heard, from -1 to 1, and `tone` the highest pitch that passes, in hertz. */
-  repeat(key: string, rate: number, seconds: number, fill: (out: Block) => void, strength: number, side = 0, tone = 12000) {
+  /** A sound that repeats until it is no longer asked for. `side` is where it is heard, from -1 to 1, and `tone` the highest pitch that passes, in hertz. `pitch` makes it run faster or slower. */
+  repeat(key: string, rate: number, seconds: number, fill: (out: Block) => void, strength: number, side = 0, tone = 12000, pitch = 1) {
     let samples: Float32Array<ArrayBuffer> | undefined
     if (!this.sent.has(key)) {
       this.sent.add(key)
@@ -49,7 +49,7 @@ export class Sounds {
       fill(out)
       samples = this.kernel.floats(out).slice() as Float32Array<ArrayBuffer>
     }
-    this.send({ type: "loop", key, samples, rate, strength, side, tone })
+    this.send({ type: "loop", key, samples, rate, strength, side, tone, pitch })
   }
 
   /** Water: `many` bubbles between two pitches in hertz. */

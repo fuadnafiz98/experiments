@@ -9,6 +9,17 @@ export class Shop {
   constructor(private device: Device) {}
 
   put(program: Program, name: string, make: () => Model, place: Vec3, turn = 0) {
+    program.use({ uPlace: place, uTurn: turn, uShow: 0 })
+    this.draw(name, make)
+  }
+
+  /** Draws a model with a frame, for programs made from FRAME_VERTEX. */
+  set(program: Program, name: string, make: () => Model, frame: Float32Array) {
+    program.use({ uFrame: frame, uShow: 0 })
+    this.draw(name, make)
+  }
+
+  private draw(name: string, make: () => Model) {
     const { gl } = this.device
     let model = this.models.get(name)
     if (!model) {
@@ -18,7 +29,6 @@ export class Shop {
       model.stream.index(order)
       this.models.set(name, model)
     }
-    program.use({ uPlace: place, uTurn: turn, uShow: 0 })
     model.stream.bind()
     gl.drawElements(gl.TRIANGLES, model.count, gl.UNSIGNED_INT, 0)
   }

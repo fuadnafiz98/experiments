@@ -164,6 +164,15 @@ export function put(model: Model, x: number, y: number, z: number, lay = 0, flip
   return out
 }
 
+/** Turns a model around its upright axis. */
+export function spun(model: Model, angle: number): Model {
+  const [c, s] = [Math.cos(angle), Math.sin(angle)]
+  const out = [...model]
+  for (let i = 0; i < out.length; i += 9)
+    for (const k of [i, i + 3]) [out[k], out[k + 2]] = [model[k] * c - model[k + 2] * s, model[k] * s + model[k + 2] * c]
+  return out
+}
+
 /** A socket screw that stands on the origin. */
 export function screw(size: number): Model {
   const top = size * 0.8
@@ -174,11 +183,44 @@ export function screw(size: number): Model {
   ]
 }
 
+/** A cutter with grooves that wind around it, with its tip on the origin. A drill has a `point`, the height of its cone as a share of the radius. */
+export function cutter(radius: number, long: number, teeth: number, ball: boolean, point = 0): Model {
+  const model: Model = []
+  const [around, up] = [60, 30]
+  const at = (i: number, j: number) => {
+    const angle = (i / around) * Math.PI * 2
+    const y = (j / up) ** (ball ? 1.6 : 1) * long
+    const wave = (((angle * teeth) / (Math.PI * 2) + (y * 0.42 * teeth) / (radius * Math.PI * 2)) % 1 + 1) % 1
+    const groove = y < long * 0.72 ? 1 - 0.42 * Math.exp(-(((wave - 0.3) / 0.2) ** 2)) - 0.1 * wave : 1
+    const r = groove * (ball && y < radius ? Math.sqrt(Math.max(0, radius ** 2 - (radius - y) ** 2)) : radius)
+    return [Math.cos(angle) * r, y, Math.sin(angle) * r]
+  }
+  const lean = (i: number, j: number) => {
+    const [a, b] = [at(i - 1, j), at(i + 1, j)]
+    const [c, d] = [at(i, Math.max(0, j - 1)), at(i, Math.min(up, j + 1))]
+    const [e, f] = [b.map((x, k) => x - a[k]), d.map((x, k) => x - c[k])]
+    const n = [f[1] * e[2] - f[2] * e[1], f[2] * e[0] - f[0] * e[2], f[0] * e[1] - f[1] * e[0]]
+    const size = Math.hypot(...n) || 1
+    return n.map((x) => x / size)
+  }
+  const add = (i: number, j: number) => model.push(...at(i, j), ...lean(i, j), BRIGHT, i, j)
+  for (let j = 0; j < up; j++)
+    for (let i = 0; i < around; i++) for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) add(i + a, j + b)
+  if (!ball)
+    for (let i = 0; i < around; i++)
+      for (const p of [at(i + 1, 0), at(i, 0), [0, point ? -point * radius : 0.2, 0]]) {
+        const [x, z] = point ? [Math.cos(((i + 0.5) / around) * Math.PI * 2) * point, Math.sin(((i + 0.5) / around) * Math.PI * 2) * point] : [0, 0]
+        const size = Math.hypot(x, 1, z)
+        model.push(...p, x / size, -1 / size, z / size, point ? BRIGHT : DARK, 0, 0)
+      }
+  return model
+}
+
 /** Screws in a circle. */
 export const circle = (count: number, radius: number, y: number, size: number, start = 0) =>
   Array.from({ length: count }, (_, i) => {
     const angle = ((i + start) / count) * Math.PI * 2
-    return put(screw(size), Math.cos(angle) * radius, y, Math.sin(angle) * radius)
+    return put(spun(screw(size), i * 1.9), Math.cos(angle) * radius, y, Math.sin(angle) * radius)
   }).flat()
 
 const rod = (radius: number, low: number, high: number, finish: number) => turned([[0, high], [radius, high], [radius, low]], finish, 48)

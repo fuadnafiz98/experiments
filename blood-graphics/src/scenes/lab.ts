@@ -172,7 +172,8 @@ layout(location = 2) in vec3 aLook;
 uniform mat4 uMatrix;
 uniform vec3 uPlace;
 uniform float uTurn;
-out vec3 vNormal, vWorld;
+out vec3 vNormal, vWorld, vModel;
+flat out vec3 vAxis;
 out vec2 vSpot;
 flat out float vFinish;
 void main() {
@@ -180,6 +181,8 @@ void main() {
   mat2 turn = mat2(c, -s, s, c);
   vec3 p = aPlace;
   vNormal = aNormal;
+  vModel = aNormal;
+  vAxis = vec3(0.0, 1.0, 0.0);
   p.xz = turn * p.xz;
   vNormal.xz = turn * vNormal.xz;
   vWorld = p + uPlace;
@@ -190,7 +193,9 @@ void main() {
 
 export const TOOL_FRAGMENT = `${HEAD}${PALETTE}${LIGHT}${IRON}
 #define PAIR ${PAIR.toFixed(1)}
-in vec3 vNormal, vWorld;
+in vec3 vNormal, vWorld, vModel;
+/** The y axis of the model, which knurls, threads and brushing follow. */
+flat in vec3 vAxis;
 in vec2 vSpot;
 flat in float vFinish;
 out vec4 color;
@@ -215,23 +220,43 @@ void main() {
     float clear = smoothstep(0.7, 0.25, max(fwidth(q.x), fwidth(q.y)));
     vec2 slope = (fract(q) - 0.5) * 2.0;
     slope = sign(slope) * smoothstep(0.1, 0.45, abs(slope)) * clear * 0.5;
-    vec3 around = normalize(vec3(-n.z, 0.0, n.x) + 0.0001);
-    n = normalize(n + around * (slope.x + slope.y) + vec3(0.0, 1.0, 0.0) * (slope.x - slope.y));
+    vec3 around = normalize(cross(n, vAxis) + 0.0001);
+    n = normalize(n + around * (slope.x + slope.y) + vAxis * (slope.x - slope.y));
     base = vec3(0.4, 0.41, 0.43);
     rough = 0.26;
   } else if (vFinish > 4.5 && vFinish < 5.5) {
-    float q = vSpot.y * 1.5 + atan(n.z, n.x) / 6.2831853;
+    float q = vSpot.y * 1.5 + atan(vModel.z, vModel.x) / 6.2831853;
     float clear = smoothstep(0.5, 0.2, fwidth(vSpot.y * 1.5));
     float slope = (abs(fract(q) - 0.5) * 4.0 - 1.0);
-    n = normalize(n + vec3(0.0, (fract(q) < 0.5 ? 0.75 : -0.75) * smoothstep(1.0, 0.6, abs(slope)) * clear, 0.0));
+    n = normalize(n + vAxis * (fract(q) < 0.5 ? 0.75 : -0.75) * smoothstep(1.0, 0.6, abs(slope)) * clear);
     rough = 0.2;
-  } else if (vFinish > 0.5 && vFinish < 1.5) streak = normalize(cross(n, vec3(0.31, 0.9, 0.3))) * 0.035;
+  } else if (vFinish > 0.5 && vFinish < 1.5) streak = normalize(cross(n, vAxis * 0.9 + vec3(0.31, 0.0, 0.3))) * 0.035;
   c = steel(base, rough, vWorld, n, v, streak);
   if ((vFinish > 2.5 && vFinish < 3.5) || vFinish > 5.5) {
     vec3 paint = vFinish > 5.5 ? HAZARD : mix(vec3(0.012), HAZARD, stripes((vSpot.x + vSpot.y) / PAIR));
     c = steel(paint * 0.55, 0.28, vWorld, n, v, vec3(0.0)) + paint * (0.06 + 0.38 * max(dot(n, uSun), 0.0) * sunlight(vWorld, n));
   }
   color = vec4(c, 1.0);
+}`
+
+/** Places a model with a frame: the columns are its axes and its origin. */
+export const FRAME_VERTEX = `${HEAD}
+layout(location = 0) in vec3 aPlace;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec3 aLook;
+uniform mat4 uMatrix, uFrame;
+out vec3 vNormal, vWorld, vModel;
+flat out vec3 vAxis;
+out vec2 vSpot;
+flat out float vFinish;
+void main() {
+  vWorld = (uFrame * vec4(aPlace, 1.0)).xyz;
+  vNormal = mat3(uFrame) * aNormal;
+  vModel = aNormal;
+  vAxis = uFrame[1].xyz;
+  vSpot = aLook.yz;
+  vFinish = aLook.x;
+  gl_Position = uMatrix * vec4(vWorld, 1.0);
 }`
 
 export const TOOL_SHADOW = `${HEAD}

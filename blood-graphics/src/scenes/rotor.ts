@@ -4,7 +4,7 @@ import type { Kernel } from "../engine/kernel"
 import type { Look } from "../engine/light"
 import { multiply, type Vec3 } from "../engine/math"
 import { TOOL_FRAGMENT, TOOL_SHADOW, TOOL_VERTEX } from "./lab"
-import { block, BRIGHT, circle, DARK, KNURL, put, screw, STRIPES, turned, YELLOW, type Model } from "./parts"
+import { block, BRIGHT, circle, DARK, KNURL, put, screw, spun, STRIPES, turned, YELLOW, type Model } from "./parts"
 import { DISC, HELD, LONG, NODES, PLACES, Rotating } from "./rotating"
 import type { Frame, Scene } from "./scene"
 import { Shop } from "./shop"
@@ -29,7 +29,8 @@ uniform mat4 uMatrix;
 uniform vec4 uBends[${NODES}];
 uniform vec3 uPlace;
 uniform float uTurn, uGrow, uRigid, uStill;
-out vec3 vNormal, vWorld;
+out vec3 vNormal, vWorld, vModel;
+flat out vec3 vAxis;
 out vec2 vSpot;
 flat out float vFinish;
 void bend(float x, out vec2 move, out vec2 lean) {
@@ -56,6 +57,8 @@ void main() {
   m.yz = turn * m.yz;
   vWorld = p + vec3(0.0, uPlace.yz);
   vNormal = m;
+  vModel = aNormal;
+  vAxis = vec3(1.0, 0.0, 0.0);
   vSpot = aLook.yz;
   vFinish = aLook.x;
   gl_Position = uMatrix * vec4(vWorld, 1.0);
@@ -65,13 +68,6 @@ const shaft = (): Model => {
   const rings = 64
   const outline = Array.from({ length: rings + 1 }, (_, i): [number, number] => [1.5, HALF - (i / rings) * HALF * 2])
   return [...turned([[0, HALF], ...outline, [0, -HALF]], BRIGHT, 40)]
-}
-
-const spun = (model: Model, angle: number) => {
-  const [c, s] = [Math.cos(angle), Math.sin(angle)]
-  const out = [...model]
-  for (let i = 0; i < out.length; i += 9) for (const k of [0, 3]) [out[i + k], out[i + k + 2]] = [out[i + k] * c - out[i + k + 2] * s, out[i + k] * s + out[i + k + 2] * c]
-  return out
 }
 
 /** A wheel with a ring of blades, as in a turbine. */

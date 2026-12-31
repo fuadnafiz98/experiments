@@ -1,0 +1,116 @@
+/// Turning a bar. The bar is a list of radii in mm, 0.05 mm apart along its axis, followed by how each place was last cut:
+/// 0 is the raw bar, a positive value the feed in mm for each turn, -1 torn and -2 scored metal.
+/// Places `s` run from the finished front face into the bar.
+namespace graphics.turning
+
+const COUNT: u64 = 4096
+const STEP: f32 = 0.05
+const FIRST: f32 = -5.0
+const NOSE: f32 = 0.8
+/// Rise of the edge behind the round nose of a turning tool, which leans by 5 degrees.
+const LEAN: f32 = 0.08748866
+const PI: f32 = 3.14159265
+
+@inline(always)
+priv fn place(i: u64) -> f32 { FIRST + i.to_f32() * STEP }
+
+priv fn cell(s: f32) -> u64 {
+    std.f32.min(std.f32.max((s - FIRST) / STEP, 0.0), (COUNT - 1).to_f32()).to_u64()
+}
+
+/// A bar with one radius from `front` to `back`.
+pub fn fresh(mut bar: [f32], radius: f32, front: f32, back: f32) {
+    for i in 0..COUNT {
+        let s = place(i)
+        bar[i] = if s >= front && s <= back { radius } else { 0.0 }
+        bar[COUNT + i] = 0.0
+    }
+}
+
+/// Lowest point of a tool above a place that is `off` behind its corner. Tool 0 turns, 1 is a blade 3 mm wide and 2 faces the back.
+@inline(always)
+priv fn edge(tool: u32, off: f32) -> f32 {
+    if tool != 0 { return 0.0 }
+    let u = NOSE - off
+    if u >= 0.0 - NOSE * 0.0872 { return NOSE - std.f32.max(NOSE * NOSE - u * u, 0.0).sqrt() }
+    NOSE - NOSE * 0.9962 + (0.0 - NOSE * 0.0872 - u) * LEAN
+}
+
+/// Takes away what a straight move of a tool sweeps and returns the volume in cubic mm.
+pub fn sweep(mut bar: [f32], tool: u32, s0: f32, y0: f32, s1: f32, y1: f32, finish: f32) -> f32 {
+    let across = s1 - s0
+    let down = y1 - y0
+    let far = (across * across + down * down).sqrt()
+    let parts = if across.abs() < 0.0001 || down.abs() < 0.0001 { (across.abs() / STEP).to_u64() + 1 } else { (far / (STEP * 0.5)).to_u64() + 1 }
+    let gone: f32 = 0.0
+    for n in 0..parts + 1 {
+        let t = n.to_f32() / parts.to_f32()
+        let ts = s0 + across * t
+        let ty = y0 + down * t
+        let from = if tool == 0 { ts - 8.0 } else if tool == 1 { ts - 1.5 } else { ts }
+        let to = if tool == 0 { ts } else if tool == 1 { ts + 1.5 } else { ts + 3.0 }
+        let first = cell(from + STEP * 0.999)
+        let last = cell(to + STEP * 0.001)
+        for i in first..last + 1 {
+            let y = std.f32.max(ty + edge(tool, ts - place(i)), 0.0)
+            let r = bar[i]
+            if y < r {
+                gone += PI * (r * r - y * y) * STEP
+                bar[i] = y
+                bar[COUNT + i] = finish
+            }
+        }
+    }
+    gone
+}
+
+/// Largest radius between two places.
+pub fn widest(bar: [f32], from: f32, to: f32) -> f32 {
+    let most: f32 = 0.0
+    for i in cell(from)..cell(to) + 1 { most = std.f32.max(most, bar[i]) }
+    most
+}
+
+/// Marks a stretch of the surface.
+pub fn mark(mut bar: [f32], from: f32, to: f32, finish: f32) {
+    for i in cell(from)..cell(to) + 1 { bar[COUNT + i] = finish }
+}
+
+/// Finds the few rings that draw the bar to within 0.004 mm, as pairs of place and radius. Rings lie close together
+/// between `dense` and `end`, where the thread needs them. Returns how many there are and repeats the last one to the end.
+pub fn rings(bar: [f32], mut out: [f32], dense: f32, end: f32) -> u32 {
+    let most = out.len() / 2
+    let near: f32 = 0.004
+    let count: u64 = 1
+    out[0] = place(0)
+    out[1] = bar[0]
+    let from: u64 = 0
+    let low: f32 = -1.0e9
+    let high: f32 = 1.0e9
+    for i in 1..COUNT {
+        let run = (i - from).to_f32() * STEP
+        let least = (bar[i] - near - bar[from]) / run
+        let top = (bar[i] + near - bar[from]) / run
+        let s = place(i)
+        let close = s > dense && s < end && i - from > 3
+        if std.f32.max(low, least) > std.f32.min(high, top) || close {
+            let k = i - 1
+            if count < most - 1 {
+                out[count * 2] = place(k)
+                out[count * 2 + 1] = bar[k]
+                count += 1
+            }
+            from = k
+            low = (bar[i] - near - bar[k]) / STEP
+            high = (bar[i] + near - bar[k]) / STEP
+        } else {
+            low = std.f32.max(low, least)
+            high = std.f32.min(high, top)
+        }
+    }
+    for k in count..most {
+        out[k * 2] = place(COUNT - 1)
+        out[k * 2 + 1] = bar[COUNT - 1]
+    }
+    count.to_u32()
+}

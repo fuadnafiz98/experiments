@@ -10,7 +10,7 @@ uniform highp sampler2DShadow uShadow;
 uniform highp sampler2D uBlockers;
 uniform mat4 uShadowMatrix;
 uniform vec3 uSun, uUpward, uRim;
-uniform float uReach, uQuality, uRoom, uFine;
+uniform float uReach, uSpan, uQuality, uRoom, uFine;
 const vec3 KEY = vec3(1.0, 0.94, 0.86);
 /** A turn by the golden angle, which spreads readings evenly over a disc. */
 const mat2 GOLDEN = mat2(-0.73736888, 0.67549029, -0.67549029, -0.73736888);
@@ -23,7 +23,7 @@ float stripes(float q) {
 }
 float dither() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
 float shaded(vec3 p, vec3 n) {
-  vec3 q = (uShadowMatrix * vec4(p + n * uReach * 0.014, 1.0)).xyz;
+  vec3 q = (uShadowMatrix * vec4(p + n * uReach * uSpan * 0.014, 1.0)).xyz;
   if (any(lessThan(q, vec3(0.01))) || any(greaterThan(q, vec3(0.99)))) return 1.0;
   bool soft = uQuality > 0.35;
   float turn = soft ? dither() * 6.2831853 : 0.6;
@@ -36,10 +36,10 @@ float shaded(vec3 p, vec3 n) {
       float r = sqrt((float(i) + 0.5) / 6.0) * 0.022;
       float z = textureLod(uBlockers, q.xy + way * r, 0.0).r;
       way = GOLDEN * way;
-      if (z < q.z - 0.002) { gap += q.z - z; met += 1.0; }
+      if (z < q.z - 0.002 * uSpan) { gap += q.z - z; met += 1.0; }
     }
     if (met < 0.5) return 1.0;
-    wide = clamp(gap / met * 0.5, 0.0012, 0.022);
+    wide = clamp(gap / met * 0.5 / uSpan, 0.0012, 0.022);
     if (met > 5.5 && wide < 0.011) return 0.0;
   }
   float taps = soft ? floor(mix(6.0, 14.0, uQuality * uQuality)) : 4.0;
@@ -47,7 +47,7 @@ float shaded(vec3 p, vec3 n) {
   for (int i = 0; i < 14; i++) {
     if (float(i) >= taps) break;
     float r = sqrt((float(i) + 0.5) / taps) * wide;
-    sum += texture(uShadow, vec3(q.xy + way * r, q.z - 0.0015));
+    sum += texture(uShadow, vec3(q.xy + way * r, q.z - 0.0015 * uSpan));
     way = GOLDEN * way;
   }
   return sum / taps;
@@ -230,7 +230,7 @@ void main() {
     vec3 u = spot(here + vec2(0.0, uStep.y)) - p;
     vec3 d = p - spot(here - vec2(0.0, uStep.y));
     vec3 n = normalize(cross(abs(r.z) < abs(l.z) ? r : l, abs(u.z) < abs(d.z) ? u : d));
-    float wide = uReach * 0.16;
+    float wide = min(uReach * 0.16, uFar * 0.1);
     float across = min(wide / z * uTall, 0.16);
     float sum = 0.0;
     float taps = floor(mix(5.0, 18.0, uQuality * uQuality));
@@ -313,6 +313,7 @@ export class Light {
   private plain: WebGLSampler
   private half?: Target
   private reach = 1
+  private span = 1
   private level = 0
   private rays = 0
   private sun: Vec3 = [0, 1, 0]
@@ -367,9 +368,10 @@ export class Light {
 
   /**
    * Draws the shadow map. This comes before anything else in a frame, because the scene starts empty after it. The light keeps its place beside the camera, as if the object turned on a stand.
+   * `focus` is a place and the half size of the area around it that gets all of the shadow map. Without it the map covers the whole reach.
    * `cast` draws every object that blocks light, with the view, the projection and the pixels per unit of the light.
    */
-  shine(reach: number, level: number, rays: number, cast: (view: Float32Array, projection: Float32Array, pixels: number) => void) {
+  shine(reach: number, level: number, rays: number, cast: (view: Float32Array, projection: Float32Array, pixels: number) => void, focus?: { at: Vec3; half: number }) {
     const { gl } = this.device
     const { right, back } = this.camera
     const flat = normalize([back[0], 0, back[2]])
@@ -384,7 +386,11 @@ export class Light {
     const side = normalize([z, 0, -x])
     const up: Vec3 = [y * side[2], z * side[0] - x * side[2], -y * side[0]]
     const view = new Float32Array([side[0], up[0], x, 0, 0, up[1], y, 0, side[2], up[2], z, 0, 0, 0, 0, 1])
-    const projection = new Float32Array([1 / reach, 0, 0, 0, 0, 1 / reach, 0, 0, 0, 0, -0.4 / reach, 0, 0, 0, 0, 1])
+    const half = Math.min(focus?.half ?? reach, reach)
+    this.span = half / reach
+    const step = (half * 2) / this.size
+    const middle = [side, up].map((axis) => focus ? -Math.round((axis[0] * focus.at[0] + axis[1] * focus.at[1] + axis[2] * focus.at[2]) / step) * step / half : 0)
+    const projection = new Float32Array([1 / half, 0, 0, 0, 0, 1 / half, 0, 0, 0, 0, -0.4 / reach, 0, middle[0], middle[1], 0, 1])
     this.matrix = multiply(shift, multiply(projection, view))
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.output.frame)
     gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT])
@@ -394,7 +400,7 @@ export class Light {
     gl.depthMask(true)
     gl.clear(gl.DEPTH_BUFFER_BIT)
     this.device.bare()
-    cast(view, projection, this.size / 2 / reach)
+    cast(view, projection, this.size / 2 / half)
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.output.frame)
     gl.viewport(0, 0, this.output.width, this.output.height)
     gl.clearColor(0, 0, 0, 0)
@@ -408,7 +414,7 @@ export class Light {
     const flip = mirrored ? -1 : 1
     const drop = mirrored ? 2 * this.level : 0
     const flipped = new Float32Array([1, 0, 0, 0, 0, flip, 0, 0, 0, 0, 1, 0, 0, drop, 0, 1])
-    const level = { uQuality: mirrored ? Math.min(0.3, this.quality) : this.quality, uFine: this.fine && !mirrored ? 1 : 0, uRoom: this.room }
+    const level = { uQuality: mirrored ? Math.min(0.3, this.quality) : this.quality, uFine: this.fine && !mirrored ? 1 : 0, uRoom: this.room, uSpan: this.span }
     const { right, up, back, eye } = camera
     const home = new Float32Array([...right, 0, ...up, 0, ...back, 0, ...eye, 1])
     const turned = (a: Vec3): Vec3 => [right, up, back].map((axis) => axis[0] * a[0] + axis[1] * a[1] * flip + axis[2] * a[2]) as Vec3
