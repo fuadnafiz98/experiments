@@ -37,7 +37,7 @@ export function plan(drop: (x: number, y: number, tool: Tool) => number, deepest
     const places = Array.from({ length: steps + 1 }, (_, i) => -out + i)
     if (back) places.reverse()
     const last = moves.slice(-4)
-    if (last.length && (last[3] !== tool || Math.abs(last[1] - y) > 7)) moves.push(last[0], last[1], SAFE, last[3], places[0], y, SAFE, tool)
+    if (last.length && (last[3] !== tool || last[2] === SAFE || Math.abs(last[1] - y) > 7)) moves.push(last[0], last[1], SAFE, last[3], places[0], y, SAFE, tool)
     places.forEach((x, i) => {
       const z = height(x)
       const n = moves.length
@@ -52,14 +52,16 @@ export function plan(drop: (x: number, y: number, tool: Tool) => number, deepest
     })
   }
   const layers = Math.ceil(deepest / 4)
-  for (let layer = 1; layer <= layers; layer++)
-    for (let row = 0; row <= 20; row++) line(row * 6, row % 2 === 1, 0, (x) => Math.max(-Math.min(deepest, layer * 4), drop(x, row * 6, TOOLS[0]) + (layer < layers ? 0.6 : 0)))
   const heights = (tool: Tool) => {
     const high = new Float32Array(SIDE * SIDE)
     for (let j = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++) high[j * SIDE + i] = drop(i - OUT, j - OUT, tool)
     return high
   }
   const flat = heights(TOOLS[0])
+  for (let layer = 1; layer <= layers; layer++) {
+    for (let row = 0; row <= 20; row++) line(row * 6, row % 2 === 1, 0, (x) => Math.max(-Math.min(deepest, layer * 4), drop(x, row * 6, TOOLS[0]) + (layer < layers ? 0.6 : 0)))
+    if (layer < layers) around(moves, drop, flat, -layer * 4, 0, true)
+  }
   for (const floor of floors(flat, deepest)) around(moves, drop, flat, floor, 0)
   for (let row = 0; row <= 80; row++) line(row * 1.5, row % 2 === 1, 1, (x) => Math.max(-deepest, drop(x, row * 1.5, TOOLS[1])))
   const high = heights(TOOLS[1])
@@ -82,10 +84,10 @@ function floors(high: Float32Array, deepest: number) {
 const OUT = 4
 const SIDE = BLOCK + OUT * 2 + 1
 
-/** Follows every steep wall at one height, so that curved walls come out smooth. The flat tool runs along the foot of the wall. */
-function around(moves: number[], drop: (x: number, y: number, tool: Tool) => number, high: Float32Array, base: number, kind = 1) {
+/** Follows every steep wall at one height, so that curved walls come out smooth. The flat tool runs along the foot of the wall, or cleans up one layer of a rough cut. */
+function around(moves: number[], drop: (x: number, y: number, tool: Tool) => number, high: Float32Array, base: number, kind = 1, rough = false) {
   const tool = TOOLS[kind]
-  const level = kind ? base : base + 0.1
+  const level = kind ? base : base + (rough ? -0.6 : 0.1)
   const places = new Map<number, number[]>()
   /** The place on the line between two neighbours where the tool stands at this height. */
   const place = (a: number, b: number) => {
@@ -112,7 +114,7 @@ function around(moves: number[], drop: (x: number, y: number, tool: Tool) => num
       const ring = [(j - 1) * SIDE + i - 1, (j - 1) * SIDE + i, j * SIDE + i, j * SIDE + i - 1]
       const tall = ring.map((k) => high[k])
       const low = Math.min(...tall)
-      const lower = low < level - (kind ? 2.5 : 0.3)
+      const lower = !rough && low < level - (kind ? 2.5 : 0.3)
       if (Math.max(...tall) - low < 1.5 || low < -60 || lower) continue
       const cuts = ring.flatMap((k, n) => (high[k] < level !== high[ring[(n + 1) % 4]] < level ? [place(k, ring[(n + 1) % 4])] : []))
       for (let n = 1; n < cuts.length; n += 2) link(cuts[n - 1], cuts[n])
@@ -141,6 +143,7 @@ function around(moves: number[], drop: (x: number, y: number, tool: Tool) => num
     moves.push(moves[moves.length - 4], moves[moves.length - 3], SAFE, kind, x, y, SAFE, kind)
     for (const key of line) moves.push(...places.get(key)!, base, kind)
   }
+  moves.push(moves[moves.length - 4], moves[moves.length - 3], SAFE, moves[moves.length - 1])
 }
 
 /** How fast the picture of the machine may gain or lose speed, in mm/s². */
