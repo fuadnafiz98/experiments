@@ -132,7 +132,7 @@ export class Cover {
   }
 }
 
-/** Draws straight lines of an even width that face the camera. */
+/** Draws straight lines of an even width that face the camera. One that is too thin for the pixels gets fainter instead of falling apart into dots. */
 const WIRE_VERTEX = `${HEAD}
 layout(location = 0) in vec3 aFrom;
 layout(location = 1) in vec3 aTo;
@@ -141,21 +141,25 @@ uniform vec2 uSize;
 uniform vec3 uShift;
 uniform float uWidth, uUnit;
 out float vSide;
+flat out float vFaint;
 void main() {
+  float wide = max(uWidth, 1.5);
+  vFaint = uWidth / wide;
   vec4 a = uMatrix * vec4(aFrom * uUnit + uShift, 1.0), b = uMatrix * vec4(aTo * uUnit + uShift, 1.0);
   vec2 way = normalize((b.xy / b.w - a.xy / a.w) * uSize + 0.00001);
   int k = gl_VertexID;
   vec4 p = k == 0 || k == 1 || k == 3 ? a : b;
   vSide = k == 0 || k == 2 || k == 4 ? 1.0 : -1.0;
-  p.xy += vec2(-way.y, way.x) * vSide * uWidth / uSize * p.w;
+  p.xy += vec2(-way.y, way.x) * vSide * wide / uSize * p.w;
   p.z -= 0.0004 * p.w;
   gl_Position = p;
 }`
 const WIRE_FRAGMENT = `${HEAD}
 in float vSide;
+flat in float vFaint;
 out vec4 color;
 uniform vec4 uPaint;
-void main() { color = vec4(uPaint.rgb, 1.0) * uPaint.a * smoothstep(1.0, 0.5, abs(vSide)); }`
+void main() { color = vec4(uPaint.rgb, 1.0) * uPaint.a * vFaint * smoothstep(1.0, 0.5, abs(vSide)); }`
 
 export class Wire {
   program: Program
