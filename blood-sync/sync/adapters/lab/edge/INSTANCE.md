@@ -80,7 +80,7 @@ Loss is per direction. A reader 150 ms away spends about 75 ms on the wire befor
 
 Measured on 31 December 2026 on a rented virtual machine with 1 vCPU (AMD EPYC 7763) and 1 GB of memory, over TLS 1.3. Rooms hold 50 people and edits carry 256 bytes. Runs last 10 seconds including a 3-second warm-up. Most rows are one run, so treat small differences as noise. Every edit arrived in every run below.
 
-The simulated people ran on the same single core, because connections from outside beyond 256 per port never reached the server. Their CPU is listed apart, but they compete with the server, so the busiest rows understate what it could do alone. No internet delay is included.
+The simulated people ran on the same single core, because the router on the network we tested from gives each device only 256 outgoing connections to one server port. The server itself was not the limit. Their CPU is listed apart, but they compete with the server, so the busiest rows understate what it could do alone. No internet delay is included.
 
 | People | Edits/s | Mode | p95 | Our CPU | Load program | Idle memory with networking |
 | ---: | ---: | --- | ---: | ---: | ---: | ---: |
@@ -102,7 +102,25 @@ The simulated people ran on the same single core, because connections from outsi
 
 At 500 edits a second the core was 90 to 99% busy, and at 1,000 it was full. Parallel save is no faster than saving first here. One flush takes about 1.5 ms on this disk, and the extra messages cost more on one core than the wait they avoid.
 
-From a laptop on Wi-Fi with a round trip of about 16 ms, 250 people made 50 edits a second with saving first. In 10 of 11 recorded runs every edit arrived with a p95 of 28 to 146 ms. In the other, p95 was 8.2 s and 2,694 deliveries were missing when the test ended, although the gateway had saved every edit. An earlier unrecorded run also ended with deliveries missing. Six further runs did not repeat it, and the cause is unknown.
+### 1,000 people over the internet
+
+Measured on 31 December from a laptop on Wi-Fi about 16 ms away, in rooms of 50, one 12-second run each. The router there allows 256 connections per server port, so people were spread over four ports with a temporary redirect on the server.
+
+| Edits/s | Mode | p50 | p95 | Our CPU | CPU taken by the host | Delivered | Ping during run |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 50 | Saved first | 22 ms | 34 ms | 15% | 2% | 100% | 16 ms |
+| 250 | No save | 19 ms | 30 ms | 20% | 2% | 100% | 16 ms |
+| 250 | Saved first | 32 ms | 72 ms | 44% | 4% | 100% | 18 ms |
+| 500 | No save | 24 ms | 141 ms | 34% | 2% | 100% | 20 ms |
+| 500 | Saved first | 48 ms | 96 ms | 64% | 20% | 100% | 26 ms |
+| 500 | Parallel save | 101 ms | 268 ms | 78% | 29% | 100% | 41 ms |
+| 1,000 | No save | 333 ms | 3,599 ms | 42% | 6% | 74% | 52 ms |
+| 1,000 | Saved first | 980 ms | 5,171 ms | 67% | 24% | 99% | 63 ms |
+| 1,000 | Parallel save | 696 ms | 3,621 ms | 77% | 21% | 57% | 64 ms |
+
+Up to 500 edits a second everything arrived. At 1,000 the laptop carried 133 to 143 Mbit/s, ping rose from 16 to 52 to 64 ms and connections dropped, so those rows do not show the server's own limit. Four further runs could not connect because the router's connection table was full: parallel save at 250, and all three modes at 50 in the last pass.
+
+**Missing edits.** Earlier runs sometimes ended with edits missing although the server had saved them. The cause below was shown with 800 and more connections. It probably explains the earlier runs with 250 people too, but that was not shown. With about 800 connections open, that router stops passing server messages to a connection whose own side has been quiet. In a test without Blood Sync, 398 of 398 quiet connections lost a message after 70 seconds, and 199 of 199 that sent a byte every 20 seconds received it. With 60 connections open nothing was lost. The load program now sends a ping every 5 seconds (`BEAT`). The browser SDK already asks for news about every 5 seconds, which costs the server more than a ping, so real clients would use more CPU than shown here. A server ping alone did not help.
 
 `remote.sh` reruns the server table and `remote.mjs` runs one case. Both need `BOX` and `REMOTE`. Raw rows are in `results/server`.
 

@@ -1,0 +1,13 @@
+sync.example.com {
+	header {
+		Cache-Control "no-store"
+		CDN-Cache-Control "no-store"
+		Strict-Transport-Security "max-age=86400"
+		X-Frame-Options "DENY"
+		Referrer-Policy "same-origin"
+		-Server
+		defer
+	}
+	encode gzip
+	reverse_proxy 127.0.0.1:3000
+}

@@ -27,6 +27,12 @@ Set `PORT`, `HOST` or `DATA_DIR` to change the listener and data location. Defau
 
 The guest cookie is signed, HttpOnly and scoped to the demo's origin. The public WebSocket upgrade checks the exact origin and the cookie before opening a room connection. Room URLs are shareable with guests who can reach the demo. When serving behind HTTPS ingress, set `PUBLIC_ORIGIN` to the public scheme and host. If `CODEX_PREVIEW_HOST` is present, the demo defaults to the exact HTTPS preview origin and listens on all interfaces for the authenticated preview ingress.
 
+## Put it on a server
+
+`deploy/` holds a systemd unit and a Caddyfile. Caddy gets the certificate and is the only public listener. Copy `server.mjs`, `dist`, `node_modules/ws` and `../sync/adapters` with its built worker, keeping their relative paths, then set the host name in both files. Responses are sent with `no-store`. If the name is on Cloudflare, use a DNS-only record so nothing is proxied or cached. The server accepts 512 connections.
+
+On one rented vCPU with 1 GB, 200 visitors making 100 edits a second used 52% CPU and about 115 MiB for the app and Caddy. Edits reached others with a p95 of 46 ms, 16 ms away.
+
 ## Browser tests
 
 Build first and install Chromium. From `pixelroom`, run:

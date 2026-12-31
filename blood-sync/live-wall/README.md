@@ -41,6 +41,8 @@ node record.mjs crowd
 
 `room` shows 12 screens with one driven by a real mouse. `wall` shows 512 screens on one core and adds 5,000 watchers. `crowd` adds 9,900 watchers on two threads. Each video has a JSON file with the measurements shown in it.
 
+`outside.mjs` films 1,000 browser connections against a remote server prepared as in [INSTANCE.md](../sync/adapters/lab/edge/INSTANCE.md). It needs `BOX=user@host` and `REMOTE=address`, uses four ports from `DOOR`, checks that every room ends identical, and saves each server reply in `videos/outside-replies.csv.gz`.
+
 ## Read the numbers
 
 - CPU is the busy time of the instance's cores from `/proc/stat`. The cgroup counter leaves out kernel network interrupts, which are up to 40% of the work here.

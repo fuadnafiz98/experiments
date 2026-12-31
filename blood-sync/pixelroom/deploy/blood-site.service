@@ -1,0 +1,22 @@
+[Unit]
+Description=Blood Sync demo site
+After=network-online.target
+Wants=network-online.target
+[Service]
+DynamicUser=yes
+StateDirectory=blood-site
+Environment=HOST=127.0.0.1 PORT=3000 DATA_DIR=/var/lib/blood-site PUBLIC_ORIGIN=https://sync.example.com NODE_ENV=production
+WorkingDirectory=/opt/blood-site/pixelroom
+ExecStart=/opt/blood-sync/node/bin/node --max-old-space-size=200 server.mjs
+Restart=always
+RestartSec=2
+MemoryMax=500M
+MemorySwapMax=0
+LimitNOFILE=16384
+LimitFSIZE=2G
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+[Install]
+WantedBy=multi-user.target

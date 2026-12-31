@@ -46,6 +46,7 @@ struct Peer {
   std::string path, header, in, out;
   std::vector<Frame> init, edits;
   size_t used = 0;
+  u64 seen = 0, last = 0, spoke = 0;
   bool open = false;
 };
 static SSL_CTX *secure = nullptr;
@@ -117,6 +118,7 @@ int main(int c, char **v) {
   };
   const char *remote = getenv("REMOTE");
   const int port = atoi(v[2]);
+  const u32 ports = getenv("PORTS") ? std::max(1, atoi(getenv("PORTS"))) : 1;
   const double rate = atof(v[3]), seconds = atof(v[4]);
   const int threads = atoi(v[5]);
   const u32 conns = word(), each = word();
@@ -147,6 +149,7 @@ int main(int c, char **v) {
   std::atomic<u64> begin{0}, sent{0}, expected{0}, got{0}, closedEarly{0};
   std::atomic<bool> stop{false};
   const u64 warm = getenv("WARM") ? atof(getenv("WARM")) * 1e9 : 0;
+  const u64 beat = getenv("BEAT") ? atof(getenv("BEAT")) * 1e9 : 0;
   auto work = [&](int id) {
     int ep = epoll_create1(0);
     std::vector<u32> mine;
@@ -163,6 +166,22 @@ int main(int c, char **v) {
           return;
         }
         p.out.erase(0, n);
+      }
+    };
+    u64 looked = 0;
+    std::minstd_rand rng0(id + 1);
+    auto remind = [&] {
+      const u64 t = now();
+      if (!beat || t - looked < 50000000)
+        return;
+      looked = t;
+      for (u32 i : mine) {
+        auto &p = peers[i];
+        if (!p.open || t - p.spoke < beat)
+          continue;
+        p.spoke = t;
+        p.out += masked(9, "");
+        flush(p);
       }
     };
     auto step = [&](u32 i) {
@@ -196,6 +215,7 @@ int main(int c, char **v) {
           die("upgrade refused: " + p.in.substr(0, 300));
         p.in.erase(0, e + 4);
         p.open = true;
+        p.spoke = now() - (beat ? rng0() % beat : 0);
         for (auto &f : p.init)
           p.out += masked(f.op, f.body);
         flush(p);
@@ -244,6 +264,8 @@ int main(int c, char **v) {
             when = when * 10 + (s[j] - '0');
           if (when > 1000) {
             got++;
+            peers[i].seen++;
+            peers[i].last = t;
             if (when <= t && when >= begin + warm)
               lat[id].push_back((t - when) / 1000);
           }
@@ -273,7 +295,7 @@ int main(int c, char **v) {
         die("bind");
       sockaddr_in to{};
       to.sin_family = AF_INET;
-      to.sin_port = htons(port);
+      to.sin_port = htons(port + (u64)i * ports / conns);
       to.sin_addr.s_addr = remote ? inet_addr(remote) : htonl(0x7f000001);
       if (connect(p.fd, (sockaddr *)&to, sizeof to))
         die("connect");
@@ -289,6 +311,7 @@ int main(int c, char **v) {
       epoll_ctl(ep, EPOLL_CTL_ADD, p.fd, &w);
     };
     while (!begin) {
+      remind();
       for (int j = 0; j < 4 && next < mine.size() && next * threads < opened + 400; j++)
         dial();
       int k = epoll_wait(ep, e, 512, 1);
@@ -300,6 +323,7 @@ int main(int c, char **v) {
     const u64 end = begin + (u64)(seconds * 1e9);
     double due = begin + gap(rng);
     while (!stop) {
+      remind();
       const u64 t = now();
       while (due <= t && due < end) {
         for (int tries = 0; tries < 50; tries++) {
@@ -316,6 +340,7 @@ int main(int c, char **v) {
           } else
             f.body.replace(f.at, 21, m);
           p.out += masked(f.op, f.body);
+          p.spoke = t;
           flush(p);
           sent++;
           expected += p.size;
@@ -351,6 +376,26 @@ int main(int c, char **v) {
   stop = true;
   for (auto &t : pool)
     t.join();
+  if (got < expected) {
+    std::vector<u64> rooms(conns);
+    for (auto &p : peers)
+      rooms[p.room] += p.used;
+    std::vector<u32> people(conns);
+    for (auto &p : peers)
+      people[p.room]++;
+    const u64 t = now();
+    for (u32 i = 0; i < conns; i++) {
+      auto &p = peers[i];
+      const u64 want = rooms[p.room] - (p.size < people[p.room] ? p.used : 0);
+      if (p.seen < want) {
+        sockaddr_in own{};
+        socklen_t size = sizeof own;
+        getsockname(p.fd, (sockaddr *)&own, &size);
+        fprintf(stderr, "short person %u room %u port %u from %u got %lu of %lu last %.1f s ago open %d waiting out %zu in %zu\n", i, p.room,
+                port + (u32)((u64)i * ports / conns), ntohs(own.sin_port), p.seen, want, p.last ? (t - p.last) / 1e9 : -1., p.open, p.out.size(), p.in.size());
+      }
+    }
+  }
   std::vector<u32> every;
   for (auto &l : lat)
     every.insert(every.end(), l.begin(), l.end());

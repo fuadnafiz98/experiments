@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<meta charset="UTF-8" />
+<title>Blood Sync, 1,000 outside users</title>
+<style>
+* { box-sizing: border-box; margin: 0 }
+body { background: #0d0e10; color: #eceef0; font: 13px/1.35 system-ui, sans-serif; overflow: hidden }
+#monitor { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 34px 12px 6px; height: 110px; position: relative }
+#monitor h1 { position: absolute; left: 14px; top: 8px; font-size: 14px; font-weight: 600 }
+#monitor h1 span { font-weight: 400; color: #9aa1a9; margin-left: 8px }
+.card { background: #17191c; border-radius: 6px; padding: 7px 10px; position: relative; overflow: hidden }
+.card p { color: #9aa1a9; font-size: 11px }
+.card b { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums }
+.card b small { font-size: 12px; font-weight: 400; color: #9aa1a9; margin-left: 4px }
+.card svg { position: absolute; right: 8px; bottom: 8px; width: 84px; height: 28px }
+#replies { padding: 4px 12px; display: grid; grid-template-columns: 420px 1fr; gap: 16px }
+#replies h2 { font-size: 13px; font-weight: 600; grid-column: 1 / -1 }
+#replies h2 span { font-weight: 400; color: #9aa1a9; margin-left: 8px }
+#counts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px }
+#counts p { color: #9aa1a9; font-size: 11px }
+#counts b { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums }
+#log { font: 10.5px/14px ui-monospace, monospace; color: #c9ced4; white-space: pre; overflow: hidden; height: 58px }
+#wall { padding: 6px 12px }
+#wall h2 { font-size: 13px; font-weight: 600; margin-bottom: 6px }
+#wall h2 span { font-weight: 400; color: #9aa1a9; margin-left: 8px }
+#grid { display: grid; gap: 4px }
+canvas { width: 100%; display: block; background: #17191c; border-radius: 3px }
+figcaption { font-size: 11px; color: #9aa1a9; margin-top: 3px }
+</style>
+<body></body>
+<script type="module">
+import { goals, columns, lines } from './goals.js'
+const query = new URLSearchParams(location.search), number = key => Number(query.get(key))
+const clock = () => performance.timeOrigin + performance.now()
+const inks = [null, '#5b9cf5', '#f0a35e', '#e56b8c']
+
+if (query.get('view') === 'replies') {
+  const kinds = [['event', 'Edits'], ['ack', 'Saved receipts'], ['page', 'History pages'], ['error', 'Errors']]
+  document.body.innerHTML = `<section id="replies"><h2>What the server sent back<span>Totals for all 1,000 people on the left. Person 1’s own replies on the right, newest last</span></h2><div id="counts">${kinds.map(([k, t]) => `<div><p>${t}</p><b id="${k}">0</b></div>`).join('')}</div><div id="log"></div></section>`
+  window.show = (counts, rows) => {
+    for (const [k] of kinds) document.getElementById(k).textContent = (counts[k] ?? 0).toLocaleString('en')
+    document.querySelector('#log').textContent = rows.join('\n')
+  }
+} else if (query.get('view') === 'monitor') {
+  document.body.innerHTML = `<section id="monitor"><h1>Blood Sync on a rented server<span>1 CPU, 1 GB of memory. Every edit is saved to disk before others see it.</span></h1></section>`
+  const cards = [['people', 'People online', ''], ['cpu', 'Server CPU', '%'], ['memory', 'Memory, with networking', 'MiB of 1,024'], ['delivered', 'Edits delivered', 'per second'], ['p95', 'Edit to other screens, p95', 'ms']]
+  const past = []
+  const root = document.querySelector('#monitor')
+  for (const [key, title, unit] of cards) root.insertAdjacentHTML('beforeend', `<div class="card" id="${key}"><p>${title}</p><b><i style="font-style:normal">0</i><small>${unit}</small></b><p class="note">&nbsp;</p><svg viewBox="0 0 100 40" preserveAspectRatio="none"><polyline fill="none" stroke="#5b9cf5" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></div>`)
+  window.show = sample => {
+    past.push(sample)
+    for (const [key] of cards) {
+      const card = document.getElementById(key), top = key === 'cpu' ? 100 : key === 'people' ? 1000 : Math.max(1, ...past.map(s => s[key] ?? 0)) * 1.2
+      card.querySelector('i').textContent = sample[key] == null ? '–' : Math.round(sample[key]).toLocaleString('en')
+      card.querySelector('polyline').setAttribute('points', past.slice(-60).map((s, i) => `${i / 59 * 100},${39 - (s[key] ?? 0) / top * 37}`).join(' '))
+    }
+    document.querySelector('#delivered .note').textContent = `${sample.edits.toLocaleString('en')} edits made per second`
+    document.querySelector('#p95 .note').textContent = sample.trip ? `Network round trip: ${Math.round(sample.trip)} ms` : ''
+  }
+} else {
+  const from = number('from'), count = number('count'), skip = number('skip'), wide = number('columns'), tile = number('tile'), large = query.has('labels')
+  document.body.innerHTML = `<section id="wall"><h2>${large ? 'Eight people from one room, close up' : `People ${from + 1} to ${from + count}`}<span>${large ? 'The green pointer is that person, the others are their room mates’ latest edits' : 'Five rooms, two rows each. Every tile is one person’s own connection'}</span></h2><div id="grid" style="grid-template-columns:repeat(${wide},1fr)"></div></section>`
+  const grid = document.querySelector('#grid'), tokens = await (await fetch(`/tokens?from=${from}&count=${count}`)).json()
+  const totals = { open: 0, sent: 0, got: 0, refused: 0, closed: 0, gaps: 0, late: [] }
+  window.take = () => { const all = { ...totals }; Object.assign(totals, { sent: 0, got: 0, late: [] }); return all }
+  let going = true
+  const replies = []
+  window.replies = () => replies.splice(0)
+  window.rest = () => { going = false }
+  window.check = () => people.map(p => [Math.floor(p.id / 50), String(p.seq), p.cells.join('')])
+  class Person {
+    constructor(id, token, canvas) {
+      Object.assign(this, { id, canvas, cells: new Uint8Array(160), goal: Math.floor(id / 50) % goals.length, x: Math.random(), y: Math.random(), peers: new Map(), flash: new Map(), dirty: true, asked: new Map(), seq: 0n, waiting: [], next: performance.now() + Math.random() * 1000 })
+      this.connect(token)
+    }
+    connect(token) {
+      const { id } = this, socket = this.socket = new WebSocket(`${query.get('edge')}/live?t=${token}`)
+      socket.binaryType = 'arraybuffer'
+      socket.onmessage = event => {
+        if (typeof event.data === 'string') {
+          const frame = JSON.parse(event.data), asked = this.asked.get(frame.id)
+          this.asked.delete(frame.id)
+          replies.push([clock(), id, frame.op, frame.seq ?? frame.next ?? '', event.data.length, asked ? +(clock() - asked).toFixed(1) : '', frame.op === 'page' ? `{"op":"page","after":"${frame.after}","next":"${frame.next}","head":"${frame.head}","deltas":[${frame.deltas.length} edits]}` : event.data])
+          if (frame.op === 'hello') { this.hello = frame; totals.open++; this.dirty = true; this.pull(String(this.seq)) }
+          if (frame.op === 'error') {
+            totals.refused++
+            if (frame.id === 'pull') setTimeout(() => this.pull(this.after), 200 + Math.random() * 300)
+          }
+          if (frame.op === 'page') {
+            let seq = BigInt(frame.after)
+            for (const data of frame.deltas) this.apply(++seq, new DataView(Uint8Array.from(atob(data), c => c.charCodeAt(0)).buffer))
+            this.socket.send(JSON.stringify({ v: 1, room: frame.room, g: frame.g, op: 'applied', next: frame.next }))
+            if (frame.next !== frame.head) this.pull(frame.next)
+            else {
+              const waiting = this.waiting
+              this.waiting = undefined
+              for (const [at, view] of waiting) this.apply(at, view)
+              this.aim()
+            }
+          }
+          return
+        }
+        const view = new DataView(event.data)
+        if (view.byteLength !== 20) { replies.push([clock(), id, 'other', '', view.byteLength, '', '']); return }
+        replies.push([clock(), id, 'event', String(view.getBigUint64(0, true)), 20, +(clock() - view.getFloat64(12)).toFixed(1), `edit by person ${view.getUint16(8) + 1}: square ${view.getUint8(10)}, colour ${view.getUint8(11)}`])
+        totals.got++
+        if (view.getUint16(8) !== id) totals.late.push(clock() - view.getFloat64(12))
+        const seq = view.getBigUint64(0, true), edit = new DataView(event.data, 8)
+        if (this.waiting) this.waiting.push([seq, edit])
+        else this.apply(seq, edit)
+      }
+      socket.onclose = () => { if (this.hello) totals.open--; this.hello = undefined; this.waiting = []; totals.closed++; this.dirty = true; setTimeout(() => this.connect(token), 500 + Math.random() * 1500) }
+    }
+    pull(after) {
+      this.after = after
+      this.waiting ??= []
+      this.asked.set('pull', clock())
+      if (this.hello) this.socket.send(JSON.stringify({ v: 1, room: this.hello.room, g: this.hello.g, op: 'pull', id: 'pull', after }))
+    }
+    apply(seq, edit) {
+      if (seq <= this.seq) return
+      if (seq !== this.seq + 1n) totals.gaps++
+      this.seq = seq
+      const who = edit.getUint16(0), cell = edit.getUint8(2)
+      this.cells[cell] = edit.getUint8(3)
+      if (!this.waiting) this.flash.set(cell, performance.now())
+      if (who !== this.id) this.peers.set(who, { ...this.peers.get(who) ?? { x: Math.random(), y: Math.random() }, to: cell })
+      if (goals[this.goal].every((ink, i) => ink === this.cells[i])) this.goal = (this.goal + 1) % goals.length
+      this.dirty = true
+    }
+    aim() {
+      const wrong = []
+      goals[this.goal].forEach((ink, i) => { if (ink !== this.cells[i]) wrong.push(i) })
+      this.to = wrong.length ? wrong[Math.floor(Math.random() * wrong.length)] : Math.floor(Math.random() * 160)
+    }
+    step(time) {
+      if (!this.hello || this.waiting || !going || time < this.next) return
+      this.next = time + number('every') * (0.5 + Math.random())
+      const ink = goals[this.goal][this.to]
+      if (this.cells[this.to] !== ink) {
+        const data = new DataView(new ArrayBuffer(12))
+        data.setUint16(0, this.id); data.setUint8(2, this.to); data.setUint8(3, ink); data.setFloat64(4, clock())
+        const key = crypto.randomUUID()
+        this.asked.set(key, clock())
+        this.socket.send(JSON.stringify({ v: 1, room: this.hello.room, g: this.hello.g, op: 'push', id: key, data: btoa(String.fromCharCode(...new Uint8Array(data.buffer))) }))
+        totals.sent++
+      }
+      this.aim()
+    }
+    draw() {
+      const g = this.canvas.getContext('2d'), { width, height } = this.canvas, w = width / columns, h = height / lines, now = performance.now()
+      if (going && this.to != null) {
+        this.x += ((this.to % columns + 0.5) / columns - this.x) * 0.08
+        this.y += ((Math.floor(this.to / columns) + 0.5) / lines - this.y) * 0.08
+        if (large) this.dirty = true
+      }
+      if (!this.dirty) return
+      this.dirty = false
+      g.clearRect(0, 0, width, height)
+      if (!this.hello) return
+      g.fillStyle = '#22262a'
+      g.fillRect(0, 0, width, height)
+      this.cells.forEach((ink, i) => { if (ink) { g.fillStyle = inks[ink]; g.fillRect(Math.floor(i % columns * w), Math.floor(Math.floor(i / columns) * h), Math.ceil(w) - (large ? 1 : 0), Math.ceil(h) - (large ? 1 : 0)) } })
+      for (const [cell, at] of this.flash) {
+        if (now - at > 350) { this.flash.delete(cell); continue }
+        g.strokeStyle = '#fff'; g.lineWidth = large ? 2 : 1; g.strokeRect(cell % columns * w, Math.floor(cell / columns) * h, w, h); this.dirty = true
+      }
+      const arrow = (x, y, fill, size) => { g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + size); g.lineTo(x + size * 0.28, y + size * 0.74); g.lineTo(x + size * 0.72, y + size * 0.72); g.closePath(); g.fillStyle = fill; g.fill(); g.strokeStyle = '#0d0e10'; g.stroke() }
+      if (large) for (const peer of this.peers.values()) {
+        peer.x += ((peer.to % columns + 0.5) / columns - peer.x) * 0.15; peer.y += ((Math.floor(peer.to / columns) + 0.5) / lines - peer.y) * 0.15
+        arrow(peer.x * width, peer.y * height, '#c9ced4', width / 26)
+      }
+      if (large) arrow(this.x * width, this.y * height, '#4cc38a', width / 16)
+    }
+  }
+  for (let i = 0; i < skip; i++) grid.append(document.createElement('i'))
+  const people = tokens.map((token, i) => {
+    const figure = document.createElement('figure'), canvas = document.createElement('canvas')
+    canvas.width = tile; canvas.height = tile * 10 / 16; figure.append(canvas)
+    if (large) figure.insertAdjacentHTML('beforeend', `<figcaption>Person ${from + i + 1}</figcaption>`)
+    grid.append(figure)
+    return new Person(from + i, token, canvas)
+  })
+  setInterval(() => { const t = performance.now(); for (const p of people) p.step(t) }, 20)
+  let drawn = 0
+  requestAnimationFrame(function paint(t) { if (t - drawn > (large ? 30 : 80)) { for (const p of people) p.draw(); drawn = t } requestAnimationFrame(paint) })
+}
+</script>
+</html>
