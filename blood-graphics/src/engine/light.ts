@@ -10,7 +10,7 @@ uniform highp sampler2DShadow uShadow;
 uniform highp sampler2D uBlockers;
 uniform mat4 uShadowMatrix;
 uniform vec3 uSun, uUpward, uRim;
-uniform float uReach, uSpan, uQuality, uRoom, uFine;
+uniform float uReach, uNarrow, uQuality, uRoom, uFine;
 const vec3 KEY = vec3(1.0, 0.94, 0.86);
 /** A turn by the golden angle, which spreads readings evenly over a disc. */
 const mat2 GOLDEN = mat2(-0.73736888, 0.67549029, -0.67549029, -0.73736888);
@@ -23,7 +23,7 @@ float stripes(float q) {
 }
 float dither() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
 float shaded(vec3 p, vec3 n) {
-  vec3 q = (uShadowMatrix * vec4(p + n * uReach * uSpan * 0.014, 1.0)).xyz;
+  vec3 q = (uShadowMatrix * vec4(p + n * uReach * uNarrow * 0.014, 1.0)).xyz;
   if (any(lessThan(q, vec3(0.01))) || any(greaterThan(q, vec3(0.99)))) return 1.0;
   bool soft = uQuality > 0.35;
   float turn = soft ? dither() * 6.2831853 : 0.6;
@@ -36,10 +36,10 @@ float shaded(vec3 p, vec3 n) {
       float r = sqrt((float(i) + 0.5) / 6.0) * 0.022;
       float z = textureLod(uBlockers, q.xy + way * r, 0.0).r;
       way = GOLDEN * way;
-      if (z < q.z - 0.002 * uSpan) { gap += q.z - z; met += 1.0; }
+      if (z < q.z - 0.002 * uNarrow) { gap += q.z - z; met += 1.0; }
     }
     if (met < 0.5) return 1.0;
-    wide = clamp(gap / met * 0.5 / uSpan, 0.0012, 0.022);
+    wide = clamp(gap / met * 0.5 / uNarrow, 0.0012, 0.022);
     if (met > 5.5 && wide < 0.011) return 0.0;
   }
   float taps = soft ? floor(mix(6.0, 14.0, uQuality * uQuality)) : 4.0;
@@ -47,7 +47,7 @@ float shaded(vec3 p, vec3 n) {
   for (int i = 0; i < 14; i++) {
     if (float(i) >= taps) break;
     float r = sqrt((float(i) + 0.5) / taps) * wide;
-    sum += texture(uShadow, vec3(q.xy + way * r, q.z - 0.0015 * uSpan));
+    sum += texture(uShadow, vec3(q.xy + way * r, q.z - 0.0015 * uNarrow));
     way = GOLDEN * way;
   }
   return sum / taps;
@@ -414,7 +414,7 @@ export class Light {
     const flip = mirrored ? -1 : 1
     const drop = mirrored ? 2 * this.level : 0
     const flipped = new Float32Array([1, 0, 0, 0, 0, flip, 0, 0, 0, 0, 1, 0, 0, drop, 0, 1])
-    const level = { uQuality: mirrored ? Math.min(0.3, this.quality) : this.quality, uFine: this.fine && !mirrored ? 1 : 0, uRoom: this.room, uSpan: this.span }
+    const level = { uQuality: mirrored ? Math.min(0.3, this.quality) : this.quality, uFine: this.fine && !mirrored ? 1 : 0, uRoom: this.room, uNarrow: this.span }
     const { right, up, back, eye } = camera
     const home = new Float32Array([...right, 0, ...up, 0, ...back, 0, ...eye, 1])
     const turned = (a: Vec3): Vec3 => [right, up, back].map((axis) => axis[0] * a[0] + axis[1] * a[1] * flip + axis[2] * a[2]) as Vec3
