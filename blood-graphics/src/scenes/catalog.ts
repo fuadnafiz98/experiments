@@ -5,6 +5,7 @@ import { TESTS } from "./rig.ts"
 import { PARTS } from "./solid.ts"
 import { PLANS } from "./carving.ts"
 import { TESTED } from "./tested.ts"
+import { SHEETS, WIDTH_NAMES } from "./forming.ts"
 
 /** Where a setting stands around the picture. Settings without a place share the panel at the bottom. */
 type Place = "left" | "right" | "top" | "pictures" | "chart"
@@ -75,6 +76,23 @@ export const SCENES: SceneInfo[] = [
       { kind: "choice", key: "metal", label: "Material", options: METALS.map((metal) => metal.name), value: 1, place: "top" },
       room(true),
       { kind: "action", key: "again", label: "Full plate" },
+    ],
+  },
+  {
+    id: "press",
+    name: "Sheet press",
+    about: "Car doors and pans are pressed from flat sheets. Here a steel ball presses a clamped sheet into a dome until it tears. The sheet is made of up to 2,592 small triangles that stretch, harden and thin. Engineers call the upper line of the graph a forming limit. Inspired by the Abaqus AI Skills by OhmFrame.",
+    tap: "Tap the dome to see how far it has stretched there.",
+    settings: [
+      { kind: "choice", key: "width", label: "Width of the sheet", options: WIDTH_NAMES, value: 1, place: "pictures" },
+      { kind: "choice", key: "view", label: "Show", options: ["Metal", "Thinning", "Danger"], value: 0, place: "pictures" },
+      { kind: "range", key: "grease", label: "Grease", min: 0, max: 90, step: 5, value: 80, unit: "%", place: "left" },
+      { kind: "range", key: "push", label: "Push", min: 0, max: 70, step: 1, value: 70, unit: " mm", place: "right" },
+      { kind: "choice", key: "metal", label: "Material", options: SHEETS.map((sheet) => sheet.name), value: 0, place: "top" },
+      { kind: "choice", key: "graph", label: "Graph", options: ["Stretch", "Force"], value: 0, place: "chart" },
+      { kind: "toggle", key: "circles", label: "Printed circles", value: 1, extra: true },
+      room(true),
+      { kind: "action", key: "again", label: "New sheet" },
     ],
   },
   {

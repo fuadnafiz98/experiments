@@ -414,3 +414,14 @@ pub fn sound_motor(mut out: [f32], rate: f32, pitch: f32) { graphics.sound.motor
 
 @export("blood_graphics_sound_cutting")
 pub fn sound_cutting(mut out: [f32], rate: f32, seed: u32) { graphics.sound.cutting(mut out, rate, seed) }
+
+@export("blood_graphics_sheet_press")
+pub fn sheet_press(mut nodes: [f32], mut cells: [f32], corners: [u32], mut push: [f32], rules: [f32], tip: f32, rate: f32, dt: f32, steps: u32) -> f32 {
+    graphics.sheet.press(mut nodes, mut cells, corners, mut push, rules, tip, rate, dt, steps)
+}
+
+@export("blood_graphics_sheet_judge")
+pub fn sheet_judge(nodes: [f32], mut cells: [f32], corners: [u32], rules: [f32], mut out: [f32]) { graphics.sheet.judge(nodes, mut cells, corners, rules, mut out) }
+
+@export("blood_graphics_sheet_skin")
+pub fn sheet_skin(nodes: [f32], cells: [f32], corners: [u32], mut out: [f32], mut sums: [f32]) { graphics.sheet.skin(nodes, cells, corners, mut out, mut sums) }

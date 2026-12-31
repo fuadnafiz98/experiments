@@ -3,6 +3,7 @@ import { test } from "node:test"
 import { anvil, ball, bed, BRIGHT, hammer, lowerGrip, lowerPlate, ram, turned, plateFoot, plateTop, pusher, upperGrip, upperPlate, wall } from "../src/scenes/parts.ts"
 
 import * as maker from "../src/scenes/turnparts.ts"
+import * as press from "../src/scenes/pressparts.ts"
 import * as frames from "../src/scenes/frames.ts"
 import { TOOLS } from "../src/scenes/turnplan.ts"
 
@@ -62,6 +63,9 @@ const machines = {
   "milling arm": [frames.arm(), -0.9],
   "milling holder": [frames.holder(), -0.9],
   "milling vise": [frames.vise(), 0.05],
+  "sheet press": [press.frame(), 0.05],
+  "sheet press punch": [press.punch(), -0.9],
+  "sheet press sleeve": [press.sleeve(), -0.9],
   "crash stop plate": [frames.plate(), 0.05],
   "crash stop rollers": [frames.conveyor(), 0.05],
   "part maker, base": [maker.base(), 0.05],

@@ -10,9 +10,9 @@ export const HOME = "lab"
 export const EXPLORE = {
   id: "explore",
   name: "Explore",
-  title: "Explore 34 live 3D scenes: metal, fluids, atoms and light",
+  title: "Explore 35 live 3D scenes: metal, fluids, atoms and light",
   description: "Watch short previews of every scene, then open one to pull metal, stir ink, fly a wing or play with light. Everything runs live in your browser.",
-  picture: "A grid of pictures from the scenes, next to the words Explore 34 live scenes.",
+  picture: "A grid of pictures from the scenes, next to the words Explore 35 live scenes.",
 }
 
 export const PAGES: Record<string, Page> = {
@@ -30,6 +30,11 @@ export const PAGES: Record<string, Page> = {
     title: "Shape finder: watch a part lose the metal it can spare",
     description: "Live topology optimization in your browser. A full plate is carved into the lightest shape that carries the load. Turn a force and it grows into a new one.",
     picture: "A metal bridge part with slender struts between its holes, coloured by stress.",
+  },
+  press: {
+    title: "Sheet press: stretch sheet metal in 3D until it tears",
+    description: "A steel ball presses a clamped metal sheet into a dome. Watch printed circles turn into ovals, see where the sheet thins, and find its forming limit in live 3D.",
+    picture: "A steel ball presses a sheet with printed circles into a low, wide dome in a yellow and black press.",
   },
   stop: {
     title: "Crash stop: a 3D impact, a thousandth of a second long",

@@ -1,0 +1,307 @@
+/// A thin metal sheet that a round punch presses into a dome until it tears.
+///
+/// The sheet is a skin of flat triangles that stretch but do not resist bending. Lengths are in mm, forces in N,
+/// stresses in MPa, times in s and masses in tonnes. Heights point up and the punch comes from below.
+///
+/// `nodes` holds eight values per point: place, velocity, mass, and one if the clamp holds the point.
+/// `cells` holds seventeen values per triangle: four that undo its first shape, its first area, the stress along the first edge,
+/// across it and in shear, plastic strain, strength, damage, plastic strain when the neck began, how close it is
+/// to tearing, the larger and the smaller strain, its share of the usual limit, and how
+/// much its added mass slows its waves down.
+/// `rules` holds stiffness, Poisson's ratio, K, n and the first strain of the hardening law, the forming limit without
+/// side strain, the energy of tearing, thickness, radius of the punch, friction, the damping and the slowest wave step.
+namespace graphics.sheet
+
+const NODE: u64 = 8
+const CELL: u64 = 17
+
+/// The larger strain at which a neck begins, for a smaller strain. Stretching to one side allows more, and so does stretching both ways.
+pub fn limit(base: f32, minor: f32) -> f32 {
+    if minor < 0.0 { return base - minor }
+    base + std.f32.min(minor, base) / 3.0
+}
+
+/// Moves the sheet by `steps` steps of `dt`. The punch starts with its tip at `tip` and rises at `rate`.
+/// Returns the mean force on the punch.
+@overflow(wrap)
+pub fn press(mut nodes: [f32], mut cells: [f32], corners: [u32], mut push: [f32], rules: [f32], tip: f32, rate: f32, dt: f32, steps: u32) -> f32 {
+    let count = nodes.len() / NODE
+    let many = corners.len() / 3
+    let stiff = rules[0]
+    let poisson = rules[1]
+    let flat = stiff / (1.0 - poisson * poisson)
+    let shear = stiff / (2.0 * (1.0 + poisson))
+    let power = rules[3]
+    let first = rules[4]
+    let thick = rules[7]
+    let radius = rules[8] + thick * 0.5
+    let friction = rules[9]
+    let calm = 1.0 - rules[10] * dt
+    let high = tip
+    let load: f32 = 0.0
+    for _ in 0..steps {
+        for i in 0..push.len() { push[i] = 0.0 }
+        for t in 0..many {
+            let at = t * CELL
+            let damage = cells[at + 10]
+            if damage >= 1.0 { continue }
+            let a = corners[t * 3].to_u64()
+            let b = corners[t * 3 + 1].to_u64()
+            let c = corners[t * 3 + 2].to_u64()
+            let pa = a * NODE
+            let pb = b * NODE
+            let pc = c * NODE
+            let ux = nodes[pb] - nodes[pa]
+            let uy = nodes[pb + 1] - nodes[pa + 1]
+            let uz = nodes[pb + 2] - nodes[pa + 2]
+            let vx = nodes[pc] - nodes[pa]
+            let vy = nodes[pc + 1] - nodes[pa + 1]
+            let vz = nodes[pc + 2] - nodes[pa + 2]
+            let long = (ux * ux + uy * uy + uz * uz).sqrt()
+            let one = 1.0 / long
+            let ex = ux * one
+            let ey = uy * one
+            let ez = uz * one
+            let lean = vx * ex + vy * ey + vz * ez
+            let wx = vx - lean * ex
+            let wy = vy - lean * ey
+            let wz = vz - lean * ez
+            let wide = std.f32.max((wx * wx + wy * wy + wz * wz).sqrt(), 0.000_1)
+            let two = 1.0 / wide
+            let fx = wx * two
+            let fy = wy * two
+            let fz = wz * two
+            let px = nodes[pb + 3] - nodes[pa + 3]
+            let py = nodes[pb + 4] - nodes[pa + 4]
+            let pz = nodes[pb + 5] - nodes[pa + 5]
+            let qx = nodes[pc + 3] - nodes[pa + 3]
+            let qy = nodes[pc + 4] - nodes[pa + 4]
+            let qz = nodes[pc + 5] - nodes[pa + 5]
+            let p1 = (px * ex + py * ey + pz * ez) * dt
+            let p2 = (px * fx + py * fy + pz * fz) * dt
+            let q1 = (qx * ex + qy * ey + qz * ez) * dt
+            let q2 = (qx * fx + qy * fy + qz * fz) * dt
+            let back = 0.0 - lean * one * two
+            let d1 = p1 * one
+            let d2 = p2 * back + q2 * two
+            let d12 = (p1 * back + q1 * two + p2 * one) * 0.5
+            let s1 = cells[at + 5]
+            let s2 = cells[at + 6]
+            let s3 = cells[at + 7]
+            let n1 = s1 + 2.0 * d12 * s3 + flat * (d1 + poisson * d2)
+            let n2 = s2 - 2.0 * d12 * s3 + flat * (d2 + poisson * d1)
+            let n3 = s3 - d12 * (s1 - s2) + 2.0 * shear * d12
+            let square = n1 * n1 + n2 * n2 - n1 * n2 + 3.0 * n3 * n3
+            let strong = cells[at + 9]
+            if square > strong * strong {
+                let q = square.sqrt()
+                let m1 = (2.0 * n1 - n2) / (2.0 * q)
+                let m2 = (2.0 * n2 - n1) / (2.0 * q)
+                let m3 = 3.0 * n3 / q
+                let c1 = flat * (m1 + poisson * m2)
+                let c2 = flat * (m2 + poisson * m1)
+                let c3 = shear * m3
+                let harder = power * strong / (first + cells[at + 8])
+                let slip = (q - strong) / (m1 * c1 + m2 * c2 + m3 * c3 + harder)
+                n1 -= slip * c1
+                n2 -= slip * c2
+                n3 -= slip * c3
+                cells[at + 8] += slip
+                cells[at + 9] = strong + harder * slip
+            }
+            cells[at + 5] = n1
+            cells[at + 6] = n2
+            cells[at + 7] = n3
+            let area = 0.5 * long * wide
+            let left = thick * cells[at + 4] / area * (1.0 - damage) * area
+            let g1 = one * left
+            let g2 = back * left
+            let g3 = two * left
+            let a1 = n1 * g1 + n3 * g2
+            let a2 = n3 * g1 + n2 * g2
+            let b1 = n3 * g3
+            let b2 = n2 * g3
+            let ax = a1 * ex + a2 * fx
+            let ay = a1 * ey + a2 * fy
+            let az = a1 * ez + a2 * fz
+            let bx = b1 * ex + b2 * fx
+            let by = b1 * ey + b2 * fy
+            let bz = b1 * ez + b2 * fz
+            push[b * 3] -= ax
+            push[b * 3 + 1] -= ay
+            push[b * 3 + 2] -= az
+            push[c * 3] -= bx
+            push[c * 3 + 1] -= by
+            push[c * 3 + 2] -= bz
+            push[a * 3] += ax + bx
+            push[a * 3 + 1] += ay + by
+            push[a * 3 + 2] += az + bz
+        }
+        high += rate * dt
+        let middle = high - radius
+        for i in 0..count {
+            let n = i * NODE
+            if nodes[n + 7] > 0.5 { continue }
+            let mass = nodes[n + 6]
+            let share = dt / mass
+            let vx = (nodes[n + 3] + push[i * 3] * share) * calm
+            let vy = (nodes[n + 4] + push[i * 3 + 1] * share) * calm
+            let vz = (nodes[n + 5] + push[i * 3 + 2] * share) * calm
+            let x = nodes[n] + vx * dt
+            let y = nodes[n + 1] + vy * dt
+            let z = nodes[n + 2] + vz * dt
+            let up = std.f32.max(z - middle, 0.0)
+            let far = x * x + y * y + up * up
+            if far < radius * radius && z > middle - 60.0 {
+                let r = std.f32.max(far.sqrt(), 0.001)
+                let nx = x / r
+                let ny = y / r
+                let nz = up / r
+                let deep = radius - r
+                let jump = deep / dt
+                vx += nx * jump
+                vy += ny * jump
+                vz += nz * jump
+                let along = vx * nx + vy * ny + (vz - rate) * nz
+                let tx = vx - along * nx
+                let ty = vy - along * ny
+                let tz = vz - rate - along * nz
+                let slide = (tx * tx + ty * ty + tz * tz).sqrt()
+                let hold = if slide > 0.000_1 { std.f32.min(friction * jump / slide, 1.0) } else { 0.0 }
+                vx -= tx * hold
+                vy -= ty * hold
+                vz -= tz * hold
+                load += mass * (nz * jump - tz * hold) / dt
+                x += nx * deep - tx * hold * dt
+                y += ny * deep - ty * hold * dt
+                z += nz * deep - tz * hold * dt
+            }
+            nodes[n] = x
+            nodes[n + 1] = y
+            nodes[n + 2] = z
+            nodes[n + 3] = vx
+            nodes[n + 4] = vy
+            nodes[n + 5] = vz
+        }
+    }
+    load / std.f32.max(steps.to_f32(), 1.0)
+}
+
+/// Works out the strains of all triangles and lets the ones beyond their limit tear. `out` receives how close the
+/// sheet is to tearing, the triangle where that is, the shortest height of a triangle, counted with its added mass, and the number of torn ones.
+@overflow(wrap)
+pub fn judge(nodes: [f32], mut cells: [f32], corners: [u32], rules: [f32], mut out: [f32]) {
+    let worst: f32 = 0.0
+    let place: u64 = 0
+    let low: f32 = 1000.0
+    let torn: f32 = 0.0
+    for t in 0..corners.len() / 3 {
+        let at = t * CELL
+        if cells[at + 10] >= 1.0 {
+            torn += 1.0
+            continue
+        }
+        let pa = corners[t * 3].to_u64() * NODE
+        let pb = corners[t * 3 + 1].to_u64() * NODE
+        let pc = corners[t * 3 + 2].to_u64() * NODE
+        let ux = nodes[pb] - nodes[pa]
+        let uy = nodes[pb + 1] - nodes[pa + 1]
+        let uz = nodes[pb + 2] - nodes[pa + 2]
+        let vx = nodes[pc] - nodes[pa]
+        let vy = nodes[pc + 1] - nodes[pa + 1]
+        let vz = nodes[pc + 2] - nodes[pa + 2]
+        let i1 = cells[at]
+        let i2 = cells[at + 1]
+        let i3 = cells[at + 2]
+        let i4 = cells[at + 3]
+        let gx = ux * i1 + vx * i3
+        let gy = uy * i1 + vy * i3
+        let gz = uz * i1 + vz * i3
+        let hx = ux * i2 + vx * i4
+        let hy = uy * i2 + vy * i4
+        let hz = uz * i2 + vz * i4
+        let c1 = gx * gx + gy * gy + gz * gz
+        let c2 = hx * hx + hy * hy + hz * hz
+        let c3 = gx * hx + gy * hy + gz * hz
+        let mean = (c1 + c2) * 0.5
+        let half = ((c1 - c2) * (c1 - c2) * 0.25 + c3 * c3).sqrt()
+        let major = 0.5 * std.f32.max(mean + half, 0.000_1).ln()
+        let minor = 0.5 * std.f32.max(mean - half, 0.000_1).ln()
+        cells[at + 13] = major
+        cells[at + 14] = minor
+        let u2 = ux * ux + uy * uy + uz * uz
+        let v2 = vx * vx + vy * vy + vz * vz
+        let uv = ux * vx + uy * vy + uz * vz
+        let double = std.f32.max(u2 * v2 - uv * uv, 0.0).sqrt()
+        let longest = std.f32.max(std.f32.max(u2, v2), u2 + v2 - 2.0 * uv).sqrt()
+        let short = double / longest
+        low = std.f32.min(low, short * cells[at + 16])
+        let near = std.f32.max(major, 0.0) / (limit(rules[5], minor) * cells[at + 15])
+        cells[at + 12] = std.f32.max(cells[at + 12], near)
+        if near > worst && cells[at + 11] == 0.0 {
+            worst = near
+            place = t
+        }
+        if near >= 1.0 && cells[at + 11] == 0.0 { cells[at + 11] = cells[at + 8] }
+        if cells[at + 11] > 0.0 {
+            let open = 2.0 * rules[6] / cells[at + 9]
+            let gone = (cells[at + 8] - cells[at + 11]) * short / open
+            cells[at + 10] = std.f32.max(cells[at + 10], if gone > 0.95 { 1.0 } else { gone })
+        }
+    }
+    out[0] = worst
+    out[1] = place.to_f32()
+    out[2] = low
+    out[3] = torn
+}
+
+/// Writes ten values per point for the picture: place, direction, how close to tearing, share of the thickness left, tear and larger strain.
+@overflow(wrap)
+pub fn skin(nodes: [f32], cells: [f32], corners: [u32], mut out: [f32], mut sums: [f32]) {
+    let count = nodes.len() / NODE
+    for i in 0..out.len() { out[i] = 0.0 }
+    for i in 0..sums.len() { sums[i] = 0.0 }
+    for t in 0..corners.len() / 3 {
+        let at = t * CELL
+        let torn = cells[at + 10] >= 1.0
+        let pa = corners[t * 3].to_u64() * NODE
+        let pb = corners[t * 3 + 1].to_u64() * NODE
+        let pc = corners[t * 3 + 2].to_u64() * NODE
+        let ux = nodes[pb] - nodes[pa]
+        let uy = nodes[pb + 1] - nodes[pa + 1]
+        let uz = nodes[pb + 2] - nodes[pa + 2]
+        let vx = nodes[pc] - nodes[pa]
+        let vy = nodes[pc + 1] - nodes[pa + 1]
+        let vz = nodes[pc + 2] - nodes[pa + 2]
+        let nx = uy * vz - uz * vy
+        let ny = uz * vx - ux * vz
+        let nz = ux * vy - uy * vx
+        for k in 0..3u64 {
+            let i = corners[t * 3 + k].to_u64()
+            if torn {
+                out[i * 10 + 8] += 1.0
+            } else {
+                out[i * 10 + 3] += nx
+                out[i * 10 + 4] += ny
+                out[i * 10 + 5] += nz
+                out[i * 10 + 6] += cells[at + 12]
+                out[i * 10 + 7] += (0.0 - cells[at + 13] - cells[at + 14]).exp()
+                out[i * 10 + 9] += cells[at + 13]
+                sums[i * 2] += 1.0
+            }
+            sums[i * 2 + 1] += 1.0
+        }
+    }
+    for i in 0..count {
+        let to = i * 10
+        for k in 0..3u64 { out[to + k] = nodes[i * NODE + k] }
+        let size = std.f32.max((out[to + 3] * out[to + 3] + out[to + 4] * out[to + 4] + out[to + 5] * out[to + 5]).sqrt(), 0.000_001)
+        for k in 3..6u64 { out[to + k] /= size }
+        if sums[i * 2] == 0.0 { out[to + 5] = 1.0 }
+        let good = std.f32.max(sums[i * 2], 1.0)
+        out[to + 6] /= good
+        out[to + 7] = if sums[i * 2] == 0.0 { 0.5 } else { out[to + 7] / good }
+        out[to + 8] /= std.f32.max(sums[i * 2 + 1], 1.0)
+        out[to + 9] /= good
+    }
+}

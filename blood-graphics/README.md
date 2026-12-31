@@ -1,6 +1,6 @@
 # Blood Graphics
 
-Thirty-three real-time scenes for the web. The simulations are written in [Blood](https://github.com/anomalyco/blood), compiled to WebAssembly with SIMD, and drawn with WebGL 2 shaders in a worker.
+Thirty-five real-time scenes for the web. The simulations are written in [Blood](https://github.com/anomalyco/blood), compiled to WebAssembly with SIMD, and drawn with WebGL 2 shaders in a worker.
 
 | Scene | Blood computes | Shaders draw |
 | --- | --- | --- |
@@ -8,6 +8,7 @@ Thirty-three real-time scenes for the web. The simulations are written in [Blood
 | Test lab | Pull, crush, bend, twist, dent, impact and fatigue tests on a specimen of up to 5,000 points and 38,000 bonds | A smooth metal surface bent by cross-sections of the points, with torn faces, glass splinters and tools. It can be shown as machined metal, chrome, stress, damage, a thermal image or an X-ray |
 | Stress solver | Finite elements with yielding and hardening on a plate with a hole, slot or notch, or on a beam: up to 1,845 nodes, solved again at every step | The bent part with its elements, coloured by stress, pull or push, or plastic stretch |
 | Shape finder | The forces on 21,504 plate elements with a multigrid solver, and which of them can lose their metal, round after round | The carved plate with bright edges, coloured by stress or movement |
+| Sheet press | A sheet of up to 2,592 triangles that stretches, hardens, thins and tears over a ball, with friction | The press and the sheet with printed circles, coloured by lost thickness or by how close it is to tearing |
 | Crash stop | The 24 main ways in which a steel stop swings, from 3D finite elements, and the force between it and a parcel every 0.4 millionths of a second | The bending stop, enlarged and about 1,300 times slower, with a see-through parcel |
 | Part tester | A beam, wrench, bracket and wheel of up to 6,364 nodes in curved 3D elements | The bent part with its elements, coloured by stress or movement, over the outline of its first shape |
 | Part maker | The path of every axis with limited speed, acceleration and jerk, and the metal that each tool takes from a bar of 4,096 radii | The machine, the part with its thread, flats and holes, and the chips |
@@ -88,7 +89,7 @@ Both scenes share one model in `src/scenes/alloys.ts`, so every input acts on ev
 
 ## Light and colour
 
-- Atoms, Test lab, Stress solver, Shape finder, Crash stop, Part tester, Part maker, Milling, Rotor, Al-Mg-Si and Chimes stand in a room with one broad key light, a shadow map whose edges are sharp near the contact and soft further away, a reflecting floor, contact shadows and faint light rays. `src/engine/light.ts` holds all of it. The set-up follows the lighting notes of [Bloodshot](https://github.com/anomalyco/bloodshot). No code was copied from it.
+- Atoms, Test lab, Stress solver, Shape finder, Sheet press, Crash stop, Part tester, Part maker, Milling, Rotor, Al-Mg-Si and Chimes stand in a room with one broad key light, a shadow map whose edges are sharp near the contact and soft further away, a reflecting floor, contact shadows and faint light rays. `src/engine/light.ts` holds all of it. The set-up follows the lighting notes of [Bloodshot](https://github.com/anomalyco/bloodshot). No code was copied from it.
 - On a slow device the rays, contact shadows and shadow edges use fewer samples, and the reflection is left out. The image on the floor never has soft shadows or brushed streaks.
 - The rooms are a studio and a workshop with lamps, windows and a concrete floor. Each one has its own floor, background and reflections.
 - The machines of the test lab are modelled in `src/scenes/parts.ts` from rounded outlines that are turned or cut, with screws, knurling, threads, yellow paint and black and yellow warning stripes. A striped safety line is painted on the floor around them. `src/scenes/specimen.ts` draws the specimen.
@@ -165,6 +166,7 @@ The controls show when the site was last built, in the time zone of the visitor.
 ## Accuracy
 
 - Movement of the 3D parts is within 1% of [scikit-fem](https://github.com/kinnala/scikit-fem) on the same meshes of a beam, a wrench and a bracket. A test compares a beam with beam theory within 2%. The parts stay elastic: above the yield strength the scene only warns. Stress close to a clamp or at a sharp corner depends on the mesh and is left out of the weakest spot. All metals share one ratio of side strain, 0.33.
+- The Sheet press repeats the dome test of the [Abaqus AI Skills](https://github.com/Ohmframe/abaqus-ai-skills) by OhmFrame (MIT licence), and shares no code with them. With the same mild steel, a full disc and 80% grease, tearing starts at a height of 50.4 mm, against 53.7 mm in their Abaqus 2023 run, with a strain of 0.39 by 0.35 against 0.44 by 0.40. The highest force is 54 kN, against 62 kN for the whole disc (15.6 kN for their quarter). A test checks these values. The sheet has no resistance to bending, one spot is 4% weaker so that the tear starts there, and the ring next to the clamp cannot tear. Narrow sheets have a waist, as in real tests, so they differ from the straight strips of the example. The punch is slow compared with the waves in the sheet, but faster than in a real press. The limit of mild steel is the illustrative one of the example, and the other metals use typical values.
 - In Crash stop the parcel is a stiff block that touches one pad. The stiffness of the steel contact and the small losses are estimates. A test checks the momentum. The rods stay elastic.
 - The Shape finder works in two dimensions and looks for stiffness only, not for the lowest stress. Bars could buckle, which it does not check.
 - Atoms move by the tight-binding forces of Cleri and Rosato, *Tight-binding potentials for transition metals and alloys* (1993), cut off after the second neighbours. The bond lengths are set so that the crystals keep their measured cells. Values for aluminium next to magnesium are averages of the two metals, so Mg17Al12 is approximate and its surface loosens. One second shows about half a picosecond. Tests check that the forces are the slope of the energy, that the energy stays constant, and that each crystal holds when cold and flows when hot.
