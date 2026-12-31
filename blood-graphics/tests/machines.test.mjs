@@ -69,6 +69,8 @@ test("the finished rim of the turbine is round", () => {
 
 test("cutting speeds give the turns of the tool", () => {
   const { turns, feed } = pace(STOCKS[0], TOOLS[0])
+  const other = pace(STOCKS[0], TOOLS[0], 1.5, 0.5)
+  assert.ok(Math.abs(other.turns / turns - 1.5) < 1e-9 && Math.abs(other.feed / feed - 0.75) < 1e-9)
   assert.ok(Math.abs(turns - 12732) < 2)
   assert.ok(Math.abs(feed - 38.2) < 0.1)
 })

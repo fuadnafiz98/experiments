@@ -144,6 +144,9 @@ export class Milling implements Scene {
   private volume = 0
   private real = 0
   private history: number[] = []
+  /** Seconds of machine time and cm³ cut away, thinned out as it grows. */
+  private taken: number[][] = [[0, 0]]
+  private every = 1
   private wait = 0
   private hum = 0
 
@@ -210,6 +213,8 @@ export class Milling implements Scene {
     this.volume = this.real = this.power = this.flow = 0
     this.swap = this.rise = null
     this.history = []
+    this.taken = [[0, 0]]
+    this.every = 1
     this.chips = []
   }
 
@@ -288,6 +293,8 @@ export class Milling implements Scene {
     const hand = settings.part === HAND
     this.grab = hand
     const stock = STOCKS[settings.metal]
+    const speed = settings.speed / 100
+    const push = hand ? 1 : settings.feed / 100
     let tool = hand ? settings.tool : 0
     let gone = 0
     let spent = 0
@@ -295,7 +302,7 @@ export class Milling implements Scene {
     const start = this.volume
     if (hand && dt > 0) {
       const place = pointer.active ? this.under(frame) : null
-      const { feed } = pace(stock, TOOLS[tool])
+      const { feed } = pace(stock, TOOLS[tool], speed)
       const goal = place ? [...place, pointer.held ? -settings.depth : 5] : [this.at[0], this.at[1], 12]
       const from = this.last ?? [goal[0], goal[1], 12]
       const run = Math.hypot(goal[0] - from[0], goal[1] - from[1])
@@ -306,17 +313,17 @@ export class Milling implements Scene {
       spent = gone / feed
       this.last = to
       this.at = to
-      status = this.at[2] < 0 ? "Cutting" : "Press on the block to cut"
+      status = this.at[2] < 0 ? "Cutting" : "Ready"
     } else if (!hand && dt > 0) {
       this.last = null
       const { path, most } = this.path(settings.part)
-      let left = dt * settings.speed
+      let left = dt * settings.time
       for (let count = 0; count < 260 && left > 0 && this.step * 4 < path.length; count++) {
         const i = this.step * 4
         tool = path[i + 3]
         const to = [path[i], path[i + 1], path[i + 2]]
         const far = Math.hypot(...to.map((value, k) => value - this.at[k]))
-        const { feed } = pace(stock, TOOLS[tool])
+        const { feed } = pace(stock, TOOLS[tool], speed, push)
         if (path[i - 1] !== tool) {
           this.swap ??= { age: 0, from: this.at }
           this.swap.age += dt
@@ -333,14 +340,18 @@ export class Milling implements Scene {
           this.step++
           break
         }
-        const wanted = (this.power > 1 ? feed : feed * 3) * settings.speed
+        if (push === 0) {
+          this.flow = 0
+          break
+        }
+        const wanted = (this.power > 1 ? feed : feed * 3) * settings.time
         const limit = Math.sqrt(most[this.step] ** 2 + 2 * HASTE * far)
         this.flow = Math.min(this.flow, wanted, limit)
-        const fast = Math.max(this.flow, 8) / settings.speed
+        const fast = Math.max(this.flow, 8) / settings.time
         const share = far < 0.0001 ? 1 : Math.min(1, Math.min(left * fast, 5) / far)
         const next = this.at.map((value, k) => value + (to[k] - value) * share)
         this.cut(this.at, next, tool)
-        this.flow += (HASTE * far * share) / fast / settings.speed
+        this.flow += (HASTE * far * share) / fast / settings.time
         left -= (far * share) / fast
         spent += (far * share) / fast
         gone += far * share
@@ -355,11 +366,11 @@ export class Milling implements Scene {
         tool = 1
       } else if (!this.swap) tool = path[this.step * 4 + 3]
       const share = Math.round((this.step * 400) / path.length)
-      status = done ? "Finished" : this.swap ? "Changing the tool" : `${tool ? "Finishing" : "Roughing"}, ${share}%`
+      status = done ? "Finished" : this.swap ? "Changing the tool" : push === 0 ? "Waiting" : `${tool ? "Finishing" : "Roughing"}, ${share}%`
     }
     if (dt <= 0) return
     this.busy = tool
-    this.whirl += ((this.swap || this.rise ? 0 : 21) - this.whirl) * (1 - Math.exp(-dt * 5))
+    this.whirl += ((this.swap || this.rise ? 0 : 21 * speed) - this.whirl) * (1 - Math.exp(-dt * 5))
     this.turn += dt * this.whirl
     const chips = this.volume - start
     const now = spent > 0 ? (chips / spent) * stock.energy : 0
@@ -380,11 +391,35 @@ export class Milling implements Scene {
     this.wait = 0.12
     this.history.push(this.power)
     if (this.history.length > 120) this.history.shift()
-    const { turns, feed } = pace(stock, TOOLS[tool])
+    const { turns, feed } = pace(stock, TOOLS[tool], speed, push)
+    if (this.real - this.taken[this.taken.length - 1][0] > this.every) this.taken.push([this.real, this.volume / 1000])
+    if (this.taken.length > 240) {
+      this.taken = this.taken.filter((_, i) => i % 2 === 0)
+      this.every *= 2
+    }
+    const done = this.rise !== null
+    const still = done || this.swap !== null
+    const tip = done ? "Your part is done. Choose another one, or cut one by hand."
+      : hand ? "Press on the block and drag to cut it."
+      : push === 0 ? "Feed is at zero, so the tool waits."
+      : speed > 1.15 ? "This is faster than usual. A real tool would wear out much sooner."
+      : push > 1.15 ? "Each tooth takes a bigger bite, so the motor works harder."
+      : tool === 1 && !still ? "The round tool now smooths the walls and the floor." : undefined
     const kilo = this.power >= 1000 ? `${(this.power / 1000).toFixed(1)} kW` : `${Math.round(this.power)} W`
+    const common = {
+      value: status, status: still || this.power < 1 ? status : `${status} · ${kilo}`, tip,
+      readings: { speed: `${Math.round(still ? 0 : turns).toLocaleString("en")} rpm`, feed: `${Math.round(still ? 0 : feed * 60).toLocaleString("en")} mm/min` },
+      note: `${TOOLS[tool].name}, ${stock.name.toLowerCase()}\n${(this.volume / 1000).toFixed(0)} cm³ cut away${hand ? "" : ` in ${Math.floor(this.real / 60)} min ${Math.round(this.real % 60)} s of machine time`}`,
+    }
+    if (settings.graph === 1) {
+      frame.curve({
+        points: [...this.taken, [this.real, this.volume / 1000]].flatMap(([time, volume]) => [time / 60, volume]), axes: ["Metal cut, cm³", "Machine time, min"], ...common,
+        about: "How much metal is gone. The flat tool clears most of it quickly. The round tool takes little, but makes the surface smooth.",
+      })
+      return
+    }
     frame.curve({
-      points: this.history.flatMap((value, i) => [(i - this.history.length + 1) * 0.12, value]), axes: ["Power, W", "Seconds ago"], value: `${status} · ${kilo}`, status, mark: 0,
-      note: `${TOOLS[tool].name}, ${Math.round(turns).toLocaleString("en")} turns/min\n${Math.round(feed * 60).toLocaleString("en")} mm/min, ${kilo}\n${(this.volume / 1000).toFixed(0)} cm³ cut away${hand ? "" : ` in ${Math.floor(this.real / 60)} min ${Math.round(this.real % 60)} s of machine time`}`,
+      points: this.history.flatMap((value, i) => [(i - this.history.length + 1) * 0.12, value]), axes: ["Power, W", "Seconds ago"], mark: 0, ...common,
       about: "Power is the volume of metal cut each second times the energy that the metal needs. Hard metals need more energy and a slower tool.",
     })
   }

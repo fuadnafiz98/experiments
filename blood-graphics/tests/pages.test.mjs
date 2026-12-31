@@ -29,6 +29,15 @@ test("every page has a share picture and a gallery picture", async () => {
   }
 })
 
+test("every choice that is shown as a picture has one", async () => {
+  const { SCENES } = await import("../src/scenes/catalog.ts")
+  for (const { id, settings } of SCENES)
+    for (const { key, place, options } of settings) {
+      if (place !== "pictures") continue
+      for (let i = 0; i < options.length; i++) assert.ok((await readFile(new URL(`../src/previews/${id}/${key}-${i}.webp`, import.meta.url))).length < 20_000, `${id} ${key} ${i}`)
+    }
+})
+
 test("the explore page shows every scene once, with a sharp picture and a small clip", async () => {
   assert.deepEqual(GROUPS.flatMap((group) => group.ids).sort(), [...ids].sort())
   assert.ok(EXPLORE.title.includes(`${ids.length} `) && EXPLORE.title.length <= 60)

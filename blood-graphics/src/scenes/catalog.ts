@@ -1,18 +1,20 @@
-import { STOCKS as BARS } from "./cutting"
-import { STOCKS } from "./toolpath"
-import { METALS, RECIPES } from "./alloys"
-import { TESTS } from "./rig"
-import { PARTS } from "./solid"
-import { PLANS } from "./carving"
-import { TESTED } from "./tested"
+import { STOCKS as BARS } from "./cutting.ts"
+import { STOCKS } from "./toolpath.ts"
+import { METALS, RECIPES } from "./alloys.ts"
+import { TESTS } from "./rig.ts"
+import { PARTS } from "./solid.ts"
+import { PLANS } from "./carving.ts"
+import { TESTED } from "./tested.ts"
 
 /** Where a setting stands around the picture. Settings without a place share the panel at the bottom. */
 type Place = "left" | "right" | "top" | "pictures" | "chart"
 
+type When = [key: string, ...values: number[]]
+
 export type Setting =
-  | { kind: "range"; key: string; label: string; min: number; max: number; step: number; value: number; unit?: string; extra?: boolean; place?: Place }
-  /** `when` shows the setting only while another one has a value. */
-  | { kind: "choice"; key: string; label: string; options: string[]; value: number; extra?: boolean; place?: Place; when?: [key: string, value: number] }
+  /** `when` shows the setting only while another one has one of the values. */
+  | { kind: "range"; key: string; label: string; min: number; max: number; step: number; value: number; unit?: string; extra?: boolean; place?: Place; when?: When }
+  | { kind: "choice"; key: string; label: string; options: string[]; value: number; extra?: boolean; place?: Place; when?: When }
   | { kind: "toggle"; key: string; label: string; value: number; extra?: boolean }
   | { kind: "action"; key: string; label: string }
 
@@ -132,13 +134,16 @@ export const SCENES: SceneInfo[] = [
     id: "milling",
     name: "Milling",
     about: "A machine cuts a part from a metal block. A flat tool clears the metal in layers, then a round tool finishes the surface along a path that never cuts too deep.",
-    tap: "Tap the block to drill a hole. Choose By hand to cut with your pointer.",
+    tap: "Tap the block to drill a hole. Tap a picture to cut another part.",
     settings: [
-      { kind: "choice", key: "part", label: "Part", options: ["Turbine", "Ripples", "Bracket", "By hand"], value: 0 },
-      { kind: "choice", key: "metal", label: "Metal", options: STOCKS.map((stock) => stock.name), value: 0 },
-      { kind: "range", key: "speed", label: "Time", min: 1, max: 60, step: 1, value: 40, unit: "× faster" },
-      { kind: "range", key: "depth", label: "Depth by hand", min: 1, max: 16, step: 1, value: 6, unit: " mm" },
-      { kind: "choice", key: "tool", label: "Tool by hand", options: ["Flat", "Round"], value: 1, extra: true },
+      { kind: "choice", key: "part", label: "Part", options: ["Turbine", "Ripples", "Bracket", "By hand"], value: 0, place: "pictures" },
+      { kind: "choice", key: "metal", label: "Material", options: STOCKS.map((stock) => stock.name), value: 0, place: "top" },
+      { kind: "choice", key: "tool", label: "Tool", options: ["Flat tool", "Round tool"], value: 1, place: "top", when: ["part", 3] },
+      { kind: "range", key: "speed", label: "Speed", min: 50, max: 150, step: 5, value: 100, unit: "%", place: "left" },
+      { kind: "range", key: "feed", label: "Feed", min: 0, max: 150, step: 5, value: 100, unit: "%", place: "right", when: ["part", 0, 1, 2] },
+      { kind: "range", key: "depth", label: "Depth", min: 1, max: 16, step: 1, value: 6, unit: " mm", place: "right", when: ["part", 3] },
+      { kind: "choice", key: "graph", label: "Graph", options: ["Power", "Metal cut"], value: 0, place: "chart" },
+      { kind: "range", key: "time", label: "Time", min: 1, max: 60, step: 1, value: 40, unit: "× faster", extra: true },
       room(true),
       { kind: "action", key: "reset", label: "New block" },
     ],

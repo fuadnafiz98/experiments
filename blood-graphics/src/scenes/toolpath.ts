@@ -22,10 +22,10 @@ export const STOCKS: Stock[] = [
   { name: "Titanium", speed: 60, energy: 3.5, color: [0.56, 0.52, 0.49] },
 ]
 
-/** Turns per minute of the tool, and mm per second along its path. */
-export function pace(stock: Stock, tool: Tool) {
-  const turns = (stock.speed * 1000) / (Math.PI * tool.width)
-  return { turns, feed: (turns * tool.teeth * tool.bite) / 60 }
+/** Turns per minute of the tool, and mm per second along its path. `speed` and `push` are shares of the usual cutting speed and of the usual bite of a tooth. */
+export function pace(stock: Stock, tool: Tool, speed = 1, push = 1) {
+  const turns = (stock.speed * speed * 1000) / (Math.PI * tool.width)
+  return { turns, feed: (turns * tool.teeth * tool.bite * push) / 60 }
 }
 
 /** Four values per place: x, y, z and the number of the tool. `drop` gives the lowest safe height of a tool. */
