@@ -67,3 +67,9 @@ Compare PageIndex with dense and hybrid RAG, inspect source citations, and run a
 Try collaborative editing and a multiplayer game backed by a durable room log, then measure delivery latency with the [10,000-connection lab](blood-sync/HANDOFF.md).
 
 ![Two-pane Pixelroom journal with a synced document and connected writer](blood-sync/studio.png)
+
+## [SceneAnything](sceneanything/)
+
+Download, inspect, edit and render the Blender scenes that NVIDIA released with SceneAnything, on a CPU. NVIDIA has not released the pipeline that creates them. A dining hall rebuilt by hand from a phone clip is included.
+
+![The released kitchen scene rendered from a viewpoint the original video did not have](docs/screenshots/sceneanything-kitchen.png)
