@@ -5,9 +5,9 @@ Wants=network-online.target
 [Service]
 DynamicUser=yes
 StateDirectory=blood-site
-Environment=HOST=127.0.0.1 PORT=3000 DATA_DIR=/var/lib/blood-site PUBLIC_ORIGIN=https://sync.example.com NODE_ENV=production
+Environment=HOST=127.0.0.1 PORT=3000 DATA_DIR=/var/lib/blood-site PUBLIC_ORIGIN=https://sync.example.com NODE_ENV=production MALLOC_ARENA_MAX=2 UV_THREADPOOL_SIZE=2 VISITOR_LIMIT=64
 WorkingDirectory=/opt/blood-site/pixelroom
-ExecStart=/opt/blood-sync/node/bin/node --max-old-space-size=200 server.mjs
+ExecStart=/opt/blood-sync/node/bin/node --max-old-space-size=200 --max-semi-space-size=2 --optimize-for-size server.mjs
 Restart=always
 RestartSec=2
 MemoryMax=500M

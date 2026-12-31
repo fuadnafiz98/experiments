@@ -25,7 +25,6 @@ async function setUp(page, url, label, tint) {
   await page.goto(url)
   await status(page)
   await page.evaluate(() => document.fonts.ready)
-  await page.getByRole('button', { name: 'Demo collaborators' }).click()
   await page.evaluate(({ label, tint }) => {
     const badge = document.createElement('span')
     badge.textContent = label
@@ -94,7 +93,6 @@ try {
   await waitForPixel(pageA, 72, 7, 0xe8a278)
   await capture(pageA, .55)
   await pageB.mouse.move(1100, 100)
-  await pageA.locator('.remote-cursor--live').waitFor({ state: 'hidden' })
   await capture(pageA, .65)
 
   const text = 'The sunset needed a little heart.'

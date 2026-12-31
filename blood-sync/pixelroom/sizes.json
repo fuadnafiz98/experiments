@@ -1,34 +1,42 @@
 {
   "../browser/dist/index.js": {
-    "raw": 13509,
-    "gzip": 5525
+    "raw": 13508,
+    "gzip": 5524,
+    "brotli": 5042
   },
   "../browser/dist/react.js": {
     "raw": 120,
-    "gzip": 124
+    "gzip": 124,
+    "brotli": 104
   },
   "dist/app.js": {
-    "raw": 530317,
-    "gzip": 179016
+    "raw": 318742,
+    "gzip": 104135,
+    "brotli": 89203
   },
   "dist/app.css": {
     "raw": 17886,
-    "gzip": 4927
+    "gzip": 4927,
+    "brotli": 4340
   },
   "dist/studio.js": {
     "raw": 250603,
-    "gzip": 77942
+    "gzip": 77943,
+    "brotli": 66992
   },
   "dist/studio.css": {
     "raw": 5066,
-    "gzip": 2008
+    "gzip": 2008,
+    "brotli": 1709
   },
   "dist/index.html": {
     "raw": 827,
-    "gzip": 506
+    "gzip": 506,
+    "brotli": 362
   },
   "dist/inter.woff2": {
     "raw": 49084,
-    "gzip": 49080
+    "gzip": 49080,
+    "brotli": 49088
   }
 }

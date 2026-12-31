@@ -1,5 +1,5 @@
 import { JellyDownload, JellyShare, JellyCopy, JellyEdit } from 'madeofjelly'
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -10,14 +10,15 @@ import { createReplica } from '../../browser/src/index'
 import { useReplica } from '../../browser/src/react'
 import type { Options, Status } from '../../browser/src/index'
 import { createArtwork, HEIGHT, WIDTH } from './art'
-import { mountChat, seedMessages } from './chat'
+import { Chat, seedMessages } from './chat'
 import { drawLine, flood, raster } from './painting'
 import type { Cell, Point } from './painting'
 import type { Action, Message, Person } from './types'
 import './styles.css'
 
 type RoomState = { pixels: Int32Array; messages: Message[] }
-type Presence = Person & { x: number | null; y: number | null }
+type Stroke = { color: number; path: number[] }
+type Presence = Person & { tab: string; x: number | null; y: number | null; stroke?: Stroke }
 type Visitor = Presence & { seen: number }
 type Tool = 'pencil' | 'eraser' | 'fill' | 'eyedropper' | 'pan'
 type Popup = 'status' | 'share' | 'shortcuts' | null
@@ -36,8 +37,8 @@ const tools = [
   { id: 'pan', label:'Pan', key:'H', Icon:Hand }
 ] as const
 const demos = [
-  { id:'demo-mina', name:'Mina', color:'#7651d6', avatar:0, x:49, y:37, seen:0 },
-  { id:'demo-theo', name:'Theo', color:'#f19c73', avatar:1, x:102, y:65, seen:0 }
+  { id:'demo-mina', tab:'demo', name:'Mina', color:'#7651d6', avatar:0, x:49, y:37, seen:0 },
+  { id:'demo-theo', tab:'demo', name:'Theo', color:'#f19c73', avatar:1, x:102, y:65, seen:0 }
 ]
 const statusLabels: Record<Status,string> = {
   synced:'Synced', syncing:'Syncing', connecting:'Connecting', offline:'Offline',
@@ -45,10 +46,13 @@ const statusLabels: Record<Status,string> = {
 }
 
 const query = new URLSearchParams(location.search)
+const tab = Array.from(crypto.getRandomValues(new Uint8Array(4)), byte => byte.toString(16).padStart(2, '0')).join('')
 const inviteRoom = query.get('room')
 const room = inviteRoom && /^[-_a-zA-Z0-9]{1,64}$/.test(inviteRoom) ? inviteRoom : 'cabin'
 const projectName = room === 'cabin' ? 'Lakeside Cabin' : room.replace(/[-_]+/g, ' ')
 const initial: RoomState = { pixels: createArtwork(), messages: seedMessages }
+const script = document.querySelector<HTMLScriptElement>('script[src*="/app.js?v="]')
+const version = script && new URL(script.src).searchParams.get('v')
 document.title = 'Pixelroom · ' + projectName
 
 function reduce(state: RoomState, action: Action, id: string): RoomState {
@@ -80,20 +84,41 @@ function reduce(state: RoomState, action: Action, id: string): RoomState {
 function store(me: Person) {
   let visitors: Visitor[] = []
   const latest = new Map<string, Visitor>()
+  const strokes = new Map<string, { cells: Map<number, number>; until: number }>()
+  let strokeVersion = 0
   let refresh = 0
   const listeners = new Set<() => void>()
   const publish = () => listeners.forEach(fn => fn())
+  const follow = (place: string, stroke?: Stroke) => {
+    const known = strokes.get(place)
+    if (!stroke) {
+      if (known) known.until = Math.min(known.until, Date.now() + 3000)
+      return
+    }
+    const { color, path } = stroke
+    if (!Number.isInteger(color) || !Array.isArray(path) || !path.length || path.length > 64
+      || path.some(index => !Number.isInteger(index) || index < 0 || index >= WIDTH * HEIGHT)) return
+    const cells = known?.cells ?? new Map<number, number>()
+    const at = (index: number) => ({ x:index % WIDTH, y:Math.floor(index / WIDTH) })
+    path.forEach((index, i) => drawLine(at(path[Math.max(0, i - 1)]), at(index), (x, y) => cells.set(y * WIDTH + x, color)))
+    strokes.set(place, { cells, until:Date.now() + 8000 })
+    strokeVersion++
+  }
   const presence: Options<RoomState,Action>['presence'] = value => {
     if (!value || typeof value !== 'object') return
     const candidate = value as Presence
-    const { id, name, color, avatar, x, y } = candidate
-    if (!id || id === me.id || typeof id !== 'string' || typeof name !== 'string'
+    const { id, tab: source = 'tab', name, color, avatar, x, y, stroke } = candidate
+    if (!id || (id === me.id && source === tab) || typeof source !== 'string' || typeof id !== 'string' || typeof name !== 'string'
       || typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color) || !Number.isInteger(avatar)
       || (x !== null && (!Number.isInteger(x) || x < 0 || x >= WIDTH))
       || (y !== null && (!Number.isInteger(y) || y < 0 || y >= HEIGHT))) return
-    const visitor = { id, name: name.slice(0, 48), color, avatar, x, y, seen: Date.now() }
-    latest.delete(id)
-    latest.set(id,visitor)
+    const place = `${id}/${source}`
+    const visitor = { id, tab: source, name: name.slice(0, 48) + (id === me.id ? ' (you)' : ''), color, avatar, x, y, seen: Date.now() }
+    latest.delete(place)
+    latest.set(place, visitor)
+    const tabs = Array.from(latest.keys()).filter(key => key.startsWith(id + '/'))
+    if (tabs.length > 8) { latest.delete(tabs[0]); strokes.delete(tabs[0]) }
+    follow(place, stroke)
     if (!refresh) refresh = requestAnimationFrame(() => {
       refresh = 0
       visitors = Array.from(latest.values())
@@ -108,10 +133,21 @@ function store(me: Person) {
       return () => { listeners.delete(fn) }
     },
     get: () => visitors,
+    strokeVersion: () => strokeVersion,
+    paintStrokes(pixels: Int32Array) {
+      for (const [place, { cells }] of strokes) {
+        for (const [index, color] of cells) if (pixels[index] === color) cells.delete(index)
+        if (!cells.size) strokes.delete(place)
+      }
+      for (const { cells } of strokes.values()) for (const [index, color] of cells) pixels[index] = color
+    },
     expire() {
-      for (const [id, visitor] of latest) if (Date.now() - visitor.seen >= 11_000) latest.delete(id)
-      const current = visitors.filter(visitor => latest.has(visitor.id))
-      if (current.length !== visitors.length) {
+      for (const [place, visitor] of latest) if (Date.now() - visitor.seen >= 11_000) latest.delete(place)
+      const current = visitors.filter(visitor => latest.has(`${visitor.id}/${visitor.tab}`))
+      let ended = false
+      for (const [place, { until }] of strokes) if (Date.now() >= until) ended = strokes.delete(place)
+      if (ended) strokeVersion++
+      if (ended || current.length !== visitors.length) {
         visitors = current
         publish()
       }
@@ -120,6 +156,8 @@ function store(me: Person) {
       cancelAnimationFrame(refresh)
       refresh = 0
       latest.clear()
+      if (strokes.size) strokeVersion++
+      strokes.clear()
       if (!visitors.length) return
       visitors = []
       publish()
@@ -161,18 +199,8 @@ function Cursor({ visitor, demo = false }: { visitor: Visitor; demo?: boolean })
 }
 
 function ChatHost({ me, replica, close }: { me: Person; replica: Session['replica']; close: () => void }) {
-  const host = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!host.current) return
-    return mountChat(host.current, {
-      me,
-      subscribe:replica.subscribe,
-      messages:() => replica.getSnapshot().value.messages,
-      send:replica.send,
-      close
-    })
-  }, [me, replica, close])
-  return <div className="room-chat-host" ref={host} />
+  const messages = useCallback(() => replica.getSnapshot().value.messages, [replica])
+  return <div className="room-chat-host"><Chat me={me} subscribe={replica.subscribe} messages={messages} send={replica.send} close={close} /></div>
 }
 
 function useFit(scene: RefObject<HTMLDivElement | null>) {
@@ -193,6 +221,7 @@ function App({ me, session, connected = true, ready = true }: { me: Person; sess
   const { replica } = session
   const state = useReplica(replica)
   const visitors = useSyncExternalStore(session.subscribe, session.get)
+  const strokeVersion = session.strokeVersion()
   const [tool, setTool] = useState<Tool>('pencil')
   const [spaceHeld, setSpaceHeld] = useState(false)
   const [color, setColor] = useState(swatches[3][1])
@@ -200,7 +229,7 @@ function App({ me, session, connected = true, ready = true }: { me: Person; sess
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState<Point>({ x:0, y:0 })
   const [grid, setGrid] = useState(false)
-  const [demo, setDemo] = useState(true)
+  const [demo, setDemo] = useState(false)
   const [chat, setChat] = useState(() => matchMedia('(min-width: 931px)').matches)
   const closeChat = useRef(() => setChat(false))
   const [popup, setPopup] = useState<Popup>(null)
@@ -212,11 +241,14 @@ function App({ me, session, connected = true, ready = true }: { me: Person; sess
   const [previewVersion, renderPreview] = useState(0)
   const [working, setWorking] = useState(false)
   const history = useRef({ undo: [] as Cell[][], redo: [] as Cell[][] })
-  const active = useRef<{ pointer:number; previous:Point; color:number; changes:Map<number,Cell> } | null>(null)
+  const active = useRef<{ pointer:number; previous:Point; color:number; path:number[]; changes:Map<number,Cell> } | null>(null)
   const drag = useRef<{ pointer:number; mouse:Point; pan:Point } | null>(null)
   const overlay = useRef<Cell[]>([])
+  const jobs = useRef(0)
+  const saving = useRef(Promise.resolve())
   const localPixels = useRef(initial.pixels.slice())
   const lastPresence = useRef(0)
+  const trailing = useRef(0)
   const cursorPoint = useRef<Point | null>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const scene = useRef<HTMLDivElement>(null)
@@ -226,7 +258,7 @@ function App({ me, session, connected = true, ready = true }: { me: Person; sess
   if (room !== 'cabin') roomUrl.searchParams.set('room', room)
   const status = !ready ? 'connecting' : connected ? state.status : 'error'
   const inviteUrl = roomUrl.href
-  const participants = [...(demo ? demos : []), ...visitors]
+  const participants = Array.from(new Map([...(demo ? demos : []), ...visitors].filter(({ id }) => id !== me.id).map(person => [person.id, person])).values())
 
   useEffect(() => {
     if (!connected) return
@@ -241,12 +273,39 @@ function App({ me, session, connected = true, ready = true }: { me: Person; sess
   useEffect(() => {
     if (status !== 'synced' && status !== 'syncing') { session.clear(); return }
     const broadcast = () => {
-      replica.live({ ...me, x:cursorPoint.current?.x ?? null, y:cursorPoint.current?.y ?? null })
+      replica.live(presenceFrame())
     }
     broadcast()
     const timer = window.setInterval(broadcast, 3200)
     return () => clearInterval(timer)
   }, [me, replica, session, status === 'synced' || status === 'syncing'])
+
+  useEffect(() => {
+    if (!connected || !version) return
+    let checking = false
+    const check = async () => {
+      if (checking || document.hidden) return
+      checking = true
+      try {
+        const response = await fetch('/api/version', { cache:'no-store', signal:AbortSignal.timeout(6000) })
+        const current = response.ok ? (await response.json()).version : version
+        const typing = Array.from(document.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>('.room-chat-host textarea, .room-chat-host input')).some(field => field.value)
+        if (typeof current !== 'string' || current === version || active.current || jobs.current || typing) return
+        if (sessionStorage.getItem('pixelroom-version') === current) return
+        sessionStorage.setItem('pixelroom-version', current)
+        location.reload()
+      } catch { /* The next check tries again. */ } finally { checking = false }
+    }
+    void check()
+    const timer = window.setInterval(check, 20_000)
+    document.addEventListener('visibilitychange', check)
+    window.addEventListener('pageshow', check)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', check)
+      window.removeEventListener('pageshow', check)
+    }
+  }, [connected, status === 'synced' || status === 'syncing', status === 'denied'])
 
   useEffect(() => {
     if (!popup) return
@@ -266,19 +325,26 @@ function App({ me, session, connected = true, ready = true }: { me: Person; sess
   useLayoutEffect(() => {
     if (!canvas.current) return
     const pixels = (connected ? state.value.pixels : localPixels.current).slice()
+    session.paintStrokes(pixels)
     for (const cell of overlay.current) pixels[cell.index] = cell.after
     for (const cell of active.current?.changes.values() ?? []) pixels[cell.index] = cell.after
     raster(canvas.current, pixels)
-  }, [connected, state.value.pixels, previewVersion])
+  }, [connected, state.value.pixels, previewVersion, strokeVersion])
 
   function record(changes: Cell[]) {
     history.current.undo.push(changes)
     if (history.current.undo.length > 35) history.current.undo.shift()
     history.current.redo = []
-    renderHistory(historyVersion + 1)
+    renderHistory(value => value + 1)
   }
 
-  async function apply(changes: Cell[], done: (saved: Cell[]) => void) {
+  function settle(cells: Cell[]) {
+    const gone = new Set(cells)
+    overlay.current = overlay.current.filter(cell => !gone.has(cell))
+    renderPreview(value => value + 1)
+  }
+
+  function apply(changes: Cell[], done: (saved: Cell[]) => void) {
     if (!changes.length) { done([]); return }
     if (!connected) {
       for (const cell of changes) localPixels.current[cell.index] = cell.after
@@ -286,31 +352,39 @@ function App({ me, session, connected = true, ready = true }: { me: Person; sess
       done(changes)
       return
     }
-    const sent: Cell[] = []
-    overlay.current = changes
+    overlay.current = [...overlay.current, ...changes]
+    jobs.current++
     setWorking(true)
     renderPreview(value => value + 1)
+    saving.current = saving.current.then(() => save(changes, done))
+  }
+
+  async function save(changes: Cell[], done: (saved: Cell[]) => void) {
+    const sent: Cell[] = []
     try {
       for (let i = 0; i < changes.length; i += 700) {
         const part = changes.slice(i, i + 700)
         await replica.send({ kind:'draw', pixels:part.flatMap(cell => [cell.index, cell.after]) })
         sent.push(...part)
-        overlay.current = changes.slice(i + 700)
-        renderPreview(value => value + 1)
+        settle(part)
       }
     } catch (error) {
       const reason = error instanceof Error ? error.message : ''
       setNotice(reason === 'Outbox full' ? 'Sync the queued edits to make room for more.' : 'The room is unavailable. Try again after reconnecting.')
     } finally {
-      overlay.current = []
-      setWorking(false)
-      renderPreview(value => value + 1)
+      settle(changes)
+      if (!--jobs.current) setWorking(false)
       done(sent)
     }
   }
 
   function currentPixels() {
-    return connected ? replica.getSnapshot().value.pixels : localPixels.current
+    if (!connected) return localPixels.current
+    const saved = replica.getSnapshot().value.pixels
+    if (!overlay.current.length) return saved
+    const pixels = saved.slice()
+    for (const cell of overlay.current) pixels[cell.index] = cell.after
+    return pixels
   }
 
   function editHistory(redo = false) {
@@ -322,7 +396,7 @@ function App({ me, session, connected = true, ready = true }: { me: Person; sess
     const pixels = currentPixels()
     const eligible = original.filter(cell => pixels[cell.index] === (redo ? cell.before : cell.after))
     const changes = redo ? eligible : eligible.map(cell => ({ index:cell.index, before:cell.after, after:cell.before }))
-    void apply(changes, sent => {
+    apply(changes, sent => {
       if (!sent.length && changes.length) return
       from.pop()
       const saved = new Set(sent.map(cell => cell.index))
@@ -389,13 +463,26 @@ function App({ me, session, connected = true, ready = true }: { me: Person; sess
     return x < 0 || y < 0 || x >= WIDTH || y >= HEIGHT ? null : { x, y }
   }
 
-  function presenceAt(point: Point | null, force = false) {
+  function presenceFrame(): Presence {
+    const stroke = active.current
+    return { ...me, tab, x:cursorPoint.current?.x ?? null, y:cursorPoint.current?.y ?? null,
+      ...stroke && { stroke:{ color:stroke.color, path:stroke.path.slice(-64) } } }
+  }
+
+  function presenceAt(point: Point) {
     cursorPoint.current = point
     if (!connected) return
     const now = performance.now()
-    if (!force && now - lastPresence.current < 80) return
+    const rest = (active.current ? 65 : 110) - (now - lastPresence.current)
+    if (rest > 0) {
+      trailing.current ||= window.setTimeout(() => {
+        trailing.current = 0
+        if (cursorPoint.current) presenceAt(cursorPoint.current)
+      }, rest)
+      return
+    }
     lastPresence.current = now
-    replica.live({ ...me, x:point?.x ?? null, y:point?.y ?? null })
+    replica.live(presenceFrame())
   }
 
   function brush(point: Point) {
@@ -408,6 +495,8 @@ function App({ me, session, connected = true, ready = true }: { me: Person; sess
       if (!stroke.changes.has(index) && before !== stroke.color) stroke.changes.set(index, { index, before, after:stroke.color })
     })
     stroke.previous = point
+    const place = point.y * WIDTH + point.x
+    if (stroke.path[stroke.path.length - 1] !== place) stroke.path.push(place)
     renderPreview(value => value + 1)
   }
 
@@ -416,7 +505,7 @@ function App({ me, session, connected = true, ready = true }: { me: Person; sess
       setNotice('Joining the room…')
       return
     }
-    if (working || active.current) return
+    if (active.current) return
     const pixels = currentPixels()
     const index = point.y * WIDTH + point.x
     const before = pixels[index]
@@ -429,9 +518,9 @@ function App({ me, session, connected = true, ready = true }: { me: Person; sess
         setTool('pencil')
       }
     } else if (liveTool === 'fill') {
-      void apply(flood(pixels, point, after), saved => { if (saved.length) record(saved) })
+      apply(flood(pixels, point, after), saved => { if (saved.length) record(saved) })
     } else if (liveTool !== 'pan' && before !== after) {
-      void apply([{ index, before, after }], saved => { if (saved.length) record(saved) })
+      apply([{ index, before, after }], saved => { if (saved.length) record(saved) })
     }
   }
 
@@ -476,11 +565,11 @@ function App({ me, session, connected = true, ready = true }: { me: Person; sess
       editSinglePixel(point)
       return
     }
-    if (working) return
     const ink = liveTool === 'eraser' ? -1 : Number.parseInt(color.slice(1), 16)
     event.currentTarget.setPointerCapture(event.pointerId)
-    active.current = { pointer:event.pointerId, previous:point, color:ink, changes:new Map() }
+    active.current = { pointer:event.pointerId, previous:point, color:ink, path:[], changes:new Map() }
     brush(point)
+    presenceAt(point)
   }
 
   function moveStroke(event: ReactPointerEvent<HTMLCanvasElement>) {
@@ -497,8 +586,9 @@ function App({ me, session, connected = true, ready = true }: { me: Person; sess
     }
     const point = getPoint(event)
     setHover(point)
-    presenceAt(point)
-    if (active.current?.pointer === event.pointerId) brush(point ?? getPoint(event, true)!)
+    const drawn = active.current?.pointer === event.pointerId ? point ?? getPoint(event, true)! : null
+    if (drawn) brush(drawn)
+    if (drawn ?? point) presenceAt((drawn ?? point)!)
   }
 
   function endStroke(event: ReactPointerEvent<HTMLCanvasElement>) {
@@ -509,7 +599,8 @@ function App({ me, session, connected = true, ready = true }: { me: Person; sess
     if (active.current?.pointer !== event.pointerId) return
     const changes = [...active.current.changes.values()]
     active.current = null
-    void apply(changes, saved => { if (saved.length) record(saved) })
+    if (cursorPoint.current) presenceAt(cursorPoint.current)
+    apply(changes, saved => { if (saved.length) record(saved) })
   }
 
   function exportPNG() {
@@ -611,12 +702,12 @@ function App({ me, session, connected = true, ready = true }: { me: Person; sess
                     onKeyDown={keyboardCanvas} onBlur={() => { setKeyboardPoint(null); setHover(null) }}
                     onPointerDown={startStroke} onPointerMove={moveStroke} onPointerUp={endStroke}
                     onPointerCancel={endStroke} onLostPointerCapture={endStroke}
-                    onPointerLeave={() => { setHover(null); presenceAt(null, true) }} />
+                    onPointerLeave={() => setHover(null)} />
                   {grid && <div className="pixel-grid" aria-hidden="true" />}
                   {keyboardPoint && <div className="keyboard-pixel" aria-hidden="true"
                     style={{left:keyboardPoint.x / WIDTH * 100 + '%',top:keyboardPoint.y / HEIGHT * 100 + '%'}} />}
                   {demo && demos.map(visitor => <Cursor key={visitor.id} visitor={visitor} demo />)}
-                  {visitors.filter(v => v.x !== null && v.y !== null).slice(-16).map(visitor => <Cursor key={visitor.id} visitor={visitor} />)}
+                  {visitors.filter(v => v.x !== null && v.y !== null).slice(-64).map(visitor => <Cursor key={`${visitor.id}/${visitor.tab}`} visitor={visitor} />)}
                 </div>
               </div>
             </div>

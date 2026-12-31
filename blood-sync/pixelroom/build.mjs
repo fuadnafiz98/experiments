@@ -1,8 +1,9 @@
 import {build} from 'esbuild'
-import {mkdirSync,copyFileSync,readFileSync,writeFileSync} from 'node:fs'
-import {gzipSync} from 'node:zlib'
+import {mkdirSync,copyFileSync,readFileSync,writeFileSync,readdirSync,rmSync} from 'node:fs'
+import {gzipSync,brotliCompressSync} from 'node:zlib'
 import ts from 'typescript'
 const config={bundle:true,minify:true,format:'esm',target:'es2022',legalComments:'none',conditions:['production','module']}
+rmSync('dist',{recursive:true,force:true})
 mkdirSync('dist',{recursive:true})
 copyFileSync('index.html','dist/index.html')
 copyFileSync('node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2','dist/inter.woff2')
@@ -25,10 +26,15 @@ if(emitSkipped) throw Error(diagnostics.map(diagnostic=>ts.flattenDiagnosticMess
 await build({...config,entryPoints:['src/main.tsx'],external:['/inter.woff2'],outfile:'dist/app.js',jsx:'automatic',nodePaths:['./node_modules'],define:{'process.env.NODE_ENV':'"production"'}})
 copyFileSync('studio.html','dist/studio.html')
 await build({...config,entryPoints:['src/studio.tsx'],external:['/inter.woff2'],outdir:'dist',splitting:true,jsx:'automatic',nodePaths:['./node_modules'],define:{'process.env.NODE_ENV':'"production"'}})
+for(const name of readdirSync('dist')) if(/\.(js|css)$/.test(name)){
+  const data=readFileSync(`dist/${name}`)
+  writeFileSync(`dist/${name}.gz`,gzipSync(data,{level:9}))
+  writeFileSync(`dist/${name}.br`,brotliCompressSync(data))
+}
 const sizes={}
 for(const path of ['../browser/dist/index.js','../browser/dist/react.js','dist/app.js','dist/app.css','dist/studio.js','dist/studio.css','dist/index.html','dist/inter.woff2']){
   const data=readFileSync(path)
-  sizes[path]={raw:data.length,gzip:gzipSync(data,{level:9}).length}
+  sizes[path]={raw:data.length,gzip:gzipSync(data,{level:9}).length,brotli:brotliCompressSync(data).length}
 }
 console.table(sizes)
 writeFileSync('sizes.json',JSON.stringify(sizes,null,2))

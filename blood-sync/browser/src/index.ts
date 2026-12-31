@@ -469,7 +469,7 @@ export function createReplica<S, A>(options: Options<S, A>) {
     function live(value: unknown) {
       if (!binding || !mayLive || !ready() || socket.bufferedAmount > 4096 || performance.now() < nextLive) return false
       const data = encode(value, 2048)
-      nextLive = performance.now() + 125
+      nextLive = performance.now() + 60
       return send({ op: 'live', data })
     }
 

@@ -27,11 +27,42 @@ Set `PORT`, `HOST` or `DATA_DIR` to change the listener and data location. Defau
 
 The guest cookie is signed, HttpOnly and scoped to the demo's origin. The public WebSocket upgrade checks the exact origin and the cookie before opening a room connection. Room URLs are shareable with guests who can reach the demo. When serving behind HTTPS ingress, set `PUBLIC_ORIGIN` to the public scheme and host. If `CODEX_PREVIEW_HOST` is present, the demo defaults to the exact HTTPS preview origin and listens on all interfaces for the authenticated preview ingress.
 
+## Live strokes
+
+While someone draws, their cursor message also carries the last 64 points of the stroke, about 15 times a second. Other screens paint them as a preview. The edit is saved once, when the stroke ends, and replaces the preview. Previews that are never saved disappear about 3 seconds after the stroke ends, or 8 seconds after the last message.
+
+## Updating open pages
+
+Open pages check `/api/version` every 20 seconds, when they become visible and after reconnecting. They reload once for a new build, but not during a stroke, a save or an unsent message. The server closes connections from pages too old to send live strokes, and those need a manual reload.
+
 ## Put it on a server
 
-`deploy/` holds a systemd unit and a Caddyfile. Caddy gets the certificate and is the only public listener. Copy `server.mjs`, `dist`, `node_modules/ws` and `../sync/adapters` with its built worker, keeping their relative paths, then set the host name in both files. Responses are sent with `no-store`. If the name is on Cloudflare, use a DNS-only record so nothing is proxied or cached. The server accepts 512 connections.
+`deploy/` holds a systemd unit and a Caddyfile. Caddy gets the certificate and is the only public listener. Copy `server.mjs`, `dist`, `node_modules/ws` and `../sync/adapters` with its built worker, keeping their relative paths, then set the host name in both files. Pages and API replies are sent with `no-store`. Scripts and styles with the current `?v=` and hashed chunks are cached for a year and the font for a week, only by the browser. The build writes Brotli and gzip copies beside each script and style, and the server picks one. `VISITOR_LIMIT` caps open connections per address (an IPv6 /64 counts as one). It trusts the last `X-Forwarded-For` entry, so set it only behind a proxy such as Caddy. Load tests from one address need a higher limit. If the name is on Cloudflare, use a DNS-only record so nothing is proxied or cached. The server accepts 512 connections.
 
-On one rented vCPU with 1 GB, 200 visitors making 100 edits a second used 52% CPU and about 115 MiB for the app and Caddy. Edits reached others with a p95 of 46 ms, 16 ms away.
+The app calls the sync gateway in the same process. It sends each saved edit and live stroke to a room as one shared packet, and bundles live messages about 30 times a second.
+
+On one rented vCPU with 1 GB, 16 ms away, with 200 visitors in rooms of 20 making 100 saved edits a second (single 8-second runs):
+
+| Drawing at once | Edit p95 | Live stroke p95 | CPU | App + Caddy memory |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 30 ms | | 29% | 30 + 45 MiB |
+| 20 | 60 ms | 64 ms | 62% | 36 + 46 MiB |
+| 40 | 54 ms | 70 ms | 64% | 35 + 46 MiB |
+| 60 | 145 ms | 170 ms | 63% | 39 + 46 MiB |
+
+## Page cost
+
+Measured on 31 December 2026 in Chromium. Sizes are compressed bytes sent. The slow phone is simulated: 1.6 Mbit/s, 150 ms delay and a CPU slowed four times. Medians of three loads from a server on the same laptop.
+
+| Page | Sent on a first visit | Page memory | First paint, fast | First paint, slow phone |
+|---|---:|---:|---:|---:|
+| Plain HTML with the sync client | 6 KiB | 0.8 MiB | 28 ms | 0.2 s |
+| Drawing app, with chat built on Effect | 231 KiB | 3.1 MiB | 148 ms | 1.8 s |
+| Drawing app now, chat in React | 142 KiB | 2.4 MiB | 124 ms | 1.3 s |
+
+The sync client alone is 13.5 KB, or 5.0 KB with Brotli. It adds about 0.15 MiB to an empty page. On the plain page it was synced 35 ms after opening, or 0.8 s on the slow phone.
+
+On the 1 vCPU server, ten first visits a second over the internet took 12% of the CPU (Caddy 8%, app 3%) with a p95 of 176 ms for the page and its files. Ten repeat visits a second took 8% and 114 ms, and sent about 1 KiB each. Most of that cost is setting up the encrypted connection. Letting Caddy serve the files itself handled only about 4% more first visits in a local test, so the app serves them.
 
 ## Browser tests
 

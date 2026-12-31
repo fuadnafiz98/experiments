@@ -25,7 +25,6 @@ const ink = '37,40,58,255'
 async function open(page, url, label) {
   await page.goto(url)
   await status(page, 'synced')
-  await button(page, 'Demo collaborators').click()
   if (!await page.getByRole('textbox', { name: 'Message', exact: true }).isVisible()) {
     await button(page, 'Toggle room chat').click()
   }

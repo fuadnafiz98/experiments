@@ -3,11 +3,12 @@ import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { isIP } from 'node:net'
 import { tmpdir } from 'node:os'
 import { extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { gzipSync } from 'node:zlib'
-import { WebSocket, WebSocketServer } from 'ws'
+import { brotliCompressSync, gzipSync } from 'node:zlib'
+import { Sender, WebSocket, WebSocketServer } from 'ws'
 import { validNote } from '../sync/adapters/document.mjs'
 import { Rooms } from '../sync/adapters/rooms.mjs'
 import { binary, digest, gateway } from '../sync/adapters/service/gateway.mjs'
@@ -62,21 +63,6 @@ async function getSecret(dir) {
   return secret
 }
 
-async function makeCertificate() {
-  const dir = await mkdtemp(join(tmpdir(), 'pixelroom-tls-'))
-  try {
-    const keyPath = join(dir, 'key.pem')
-    const certPath = join(dir, 'cert.pem')
-    execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1',
-      '-nodes', '-days', '30', '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1',
-      '-keyout', keyPath, '-out', certPath], { stdio: 'ignore' })
-    const [key, cert] = await Promise.all([readFile(keyPath), readFile(certPath)])
-    return { key, cert }
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
-}
-
 function record(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
@@ -114,10 +100,18 @@ function validateAction(value, person, app) {
   return false
 }
 
-function validatePresence(value, person) {
+function validStroke(stroke) {
+  return record(stroke) && Object.keys(stroke).length === 2 && Number.isInteger(stroke.color) &&
+    stroke.color >= -1 && stroke.color <= 0xffffff && Array.isArray(stroke.path) &&
+    stroke.path.length > 0 && stroke.path.length <= 64 &&
+    stroke.path.every(index => Number.isInteger(index) && index >= 0 && index < 13824)
+}
+
+function validatePresence(value, person, app) {
   if (!record(value)) return false
-  const { x, y, ...identity } = value
-  return samePerson(identity, person) && ((x === null && y === null) ||
+  const { x, y, tab, stroke, ...identity } = value
+  return samePerson(identity, person) && (app === 'socket' ? typeof tab === 'string' && /^[a-f0-9]{8}$/.test(tab) : tab === undefined) &&
+    (stroke === undefined || (app === 'socket' && validStroke(stroke))) && ((x === null && y === null) ||
     (Number.isInteger(x) && x >= 0 && x < 144 && Number.isInteger(y) && y >= 0 && y < 96))
 }
 
@@ -126,7 +120,7 @@ function validateFrame(data, room, generation, person, app) {
   if (!record(frame) || frame.v !== 1 || frame.room !== room || frame.g !== generation || !generation) throw Error('Invalid envelope')
   const envelope = { v: 1, room, g: generation, op: frame.op }
   if (frame.op === 'live') {
-    if (!validatePresence(JSON.parse(decoder.decode(binary(frame.data, 2048))), person)) throw Error('Invalid presence')
+    if (!validatePresence(JSON.parse(decoder.decode(binary(frame.data, 2048))), person, app)) throw Error('Invalid presence')
     return { ...envelope, data: frame.data }
   }
   if (frame.op === 'applied' && typeof frame.next === 'string' && cursorPattern.test(frame.next)) {
@@ -150,6 +144,16 @@ function answer(res, status, body = '', headers = {}) {
   res.end(body)
 }
 
+function visitorAddress(req) {
+  const address = String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1).trim()
+  const family = isIP(address)
+  if (family !== 6) return family ? address : req.socket.remoteAddress
+  if (address.includes('.')) return address.slice(address.lastIndexOf(':') + 1)
+  const [head, tail] = address.split('%')[0].split('::').map(part => part ? part.split(':') : [])
+  const groups = tail ? [...head, ...Array(8 - head.length - tail.length).fill('0'), ...tail] : head
+  return groups.slice(0, 4).map(group => Number.parseInt(group, 16).toString(16)).join(':')
+}
+
 function rejectUpgrade(socket, status) {
   socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
 }
@@ -160,14 +164,20 @@ export async function startServer({
   dataDir = process.env.DATA_DIR ?? join(here, '.data'),
   publicOrigin = process.env.PUBLIC_ORIGIN ??
     (process.env.CODEX_PREVIEW_HOST ? `https://${process.env.CODEX_PREVIEW_HOST}` : undefined),
+  visitorLimit = Number(process.env.VISITOR_LIMIT ?? 0),
 } = {}) {
+  if (!Number.isInteger(visitorLimit) || visitorLimit < 0) throw Error('VISITOR_LIMIT must be a whole number')
+  const visitors = new Map()
   const origin = publicOrigin == null ? undefined : new URL(publicOrigin)
   if (origin && (!['http:', 'https:'].includes(origin.protocol) || origin.href !== `${origin.origin}/`)) {
     throw Error('PUBLIC_ORIGIN must be an HTTP(S) origin')
   }
   await mkdir(dataDir, { recursive: true, mode: 0o700 })
   const dist = await realpath(join(here, 'dist'))
-  const [secret, certificate] = await Promise.all([getSecret(dataDir), makeCertificate()])
+  const secret = await getSecret(dataDir)
+  const versionOf = async name => digest(Buffer.concat(await Promise.all(['js', 'css'].map(kind => readFile(join(dist, `${name}.${kind}`)))))).slice(0, 16)
+  const version = await versionOf('app')
+  const versions = { app: version, studio: await versionOf('studio') }
   const roomsDir = join(dataDir, 'rooms')
   const existing = await stat(roomsDir).then(() => true, error => {
     if (error.code === 'ENOENT') return false
@@ -175,32 +185,78 @@ export async function startServer({
   })
   const store = await Rooms.open(roomsDir, existing ? undefined : 1)
   store.supervise()
-  const upstream = gateway({ store, ...certificate, entries: [], capacity: 512, catchupBytes: 16384 })
+  const upstream = gateway({ store, entries: [], capacity: 512, catchupBytes: 16384, relayed: () => true, early: { saved } })
   const peers = new WebSocketServer({ noServer: true, maxPayload: 90000, perMessageDeflate: false })
   const credentials = new Map()
   const staticCache = new Map()
   const tokenExpiry = Date.now() + 365 * 86400 * 1000
   const syncPolicy = () => upstream.reload([...credentials.values()].map(({ entry }) => entry))
 
+  const audiences = new Map()
+  let tidy
+
+  function pack(text) {
+    return Buffer.concat(Sender.frame(Buffer.from(text), { fin: true, mask: false, opcode: 1, rsv1: false }))
+  }
+
+  function flush(audience) {
+    clearTimeout(audience.timer)
+    clearImmediate(audience.soon)
+    audience.timer = audience.soon = undefined
+    audience.flushed = performance.now()
+    const batch = audience.waiting
+    audience.waiting = []
+    if (!batch.length) return
+    const senders = new Set(batch.map(({ sender }) => sender))
+    const join = items => Buffer.concat(items.map(({ packet }) => packet))
+    const everything = join(batch)
+    const edits = batch.filter(({ sender }) => !sender)
+    const editsOnly = edits.length === batch.length ? everything : join(edits)
+    for (const [client, stream] of audience.members) {
+      if (client.readyState !== WebSocket.OPEN) continue
+      const slow = client.bufferedAmount > 4096
+      const packet = slow ? editsOnly : senders.has(client) ? join(batch.filter(({ sender }) => sender !== client)) : everything
+      if (!packet.length) continue
+      if (client.bufferedAmount + packet.length > 262144) client.terminate()
+      else stream.write(packet)
+    }
+  }
+
+  function broadcast(audience, sender, text) {
+    audience.waiting.push({ sender, packet: pack(text) })
+    if (!sender) { audience.soon ??= setImmediate(flush, audience); return }
+    if (audience.timer || audience.soon) return
+    const rest = 33 - (performance.now() - audience.flushed)
+    if (rest <= 0) flush(audience)
+    else audience.timer = setTimeout(flush, rest, audience)
+  }
+
+  function saved(topic, tag, seq, data, replayed) {
+    const audience = audiences.get(topic)
+    if (!audience || replayed) return
+    broadcast(audience, undefined, JSON.stringify({ v: 1, room: audience.room, g: audience.generation, op: 'event',
+      after: String(seq - 1n), next: String(seq), data: data.toString('base64') }))
+  }
+
   function acquire(id, room, app) {
     const key = `${app}/${id}/${room}`
     let credential = credentials.get(key)
     if (!credential) {
-      const token = randomBytes(32).toString('base64url')
-      const entry = { hash: digest(token), tenant: app === 'socket' ? 'pixelroom' : app, user: id, device: 'browser',
+      const entry = { hash: digest(randomBytes(32)), tenant: app === 'socket' ? 'pixelroom' : app, user: id, device: 'browser',
         rooms: [room], expires: tokenExpiry, write: true }
-      credential = { token, entry, connections: 0 }
+      credential = { entry, connections: 0 }
       credentials.set(key, credential)
       syncPolicy()
     }
     credential.connections++
     return {
-      token: credential.token,
+      hash: credential.entry.hash,
+      tenant: credential.entry.tenant,
       release() {
         credential.connections--
         if (!credential.connections) {
           credentials.delete(key)
-          syncPolicy()
+          tidy ??= setTimeout(() => { tidy = undefined; syncPolicy() }, 1000)
         }
       },
     }
@@ -225,6 +281,9 @@ export async function startServer({
       }
       return answer(res, 200, JSON.stringify(personFor(id)), headers)
     }
+    if (url.pathname === '/api/version' && req.method === 'GET') {
+      return answer(res, 200, JSON.stringify({ version }), { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+    }
     if (url.pathname === '/health' && req.method === 'GET') return answer(res, store.healthy ? 200 : 503)
     const path = url.pathname === '/' ? '/index.html' : url.pathname
     const contentType = mime.get(extname(path))
@@ -238,22 +297,31 @@ export async function startServer({
         throw error
       })
       if (!file?.startsWith(`${dist}${sep}`) || !(await stat(file)).isFile()) return answer(res, 404)
-      const body = await readFile(file)
-      asset = { body, gzip: body.length > 256 && /^text\//.test(contentType) ? gzipSync(body) : undefined }
+      let body = await readFile(file)
+      if (path.endsWith('.html')) {
+        body = Buffer.from(body.toString().replace(/"\/(app|studio)\.(js|css)"/g, (_, name, kind) => `"/${name}.${kind}?v=${versions[name]}"`))
+        asset = { body, br: brotliCompressSync(body), gzip: gzipSync(body) }
+      } else {
+        const [br, gzip] = await Promise.all(['br', 'gz'].map(kind => readFile(`${file}.${kind}`).catch(() => undefined)))
+        asset = { body, br, gzip }
+      }
       staticCache.set(path, asset)
     }
-    const acceptsGzip = (req.headers['accept-encoding'] ?? '').split(',').some(value => /^\s*gzip\s*$/.test(value))
-    const compressed = acceptsGzip && Boolean(asset.gzip)
-    const body = compressed ? asset.gzip : asset.body
-    const headers = { 'Content-Type': contentType, 'Content-Length': body.length, 'Cache-Control': 'no-cache',
+    const accepted = (req.headers['accept-encoding'] ?? '').split(',').map(value => value.trim())
+    const encoding = ['br', 'gzip'].find(name => asset[name] && accepted.includes(name))
+    const body = encoding ? asset[encoding] : asset.body
+    const [, named] = path.match(/^\/(app|studio)\.(?:js|css)$/) ?? []
+    const lasting = /^\/(?:chunk|notes)-[A-Z0-9]{8}\.js$/.test(path) ||
+      (named !== undefined && url.searchParams.get('v') === versions[named])
+    const headers = { 'Content-Type': contentType, 'Content-Length': body.length,
+      'Cache-Control': lasting ? 'private, max-age=31536000, immutable' : path === '/inter.woff2' ? 'private, max-age=604800' : 'no-store',
       Vary: 'Accept-Encoding' }
-    if (compressed) headers['Content-Encoding'] = 'gzip'
+    if (encoding) headers['Content-Encoding'] = encoding
     answer(res, 200, req.method === 'HEAD' ? undefined : body, headers)
   }
 
   let heartbeat
   try {
-    const privatePort = await upstream.listen()
     server.on('upgrade', (req, socket, head) => {
       socket.on('error', () => socket.destroy())
       const match = req.url.match(/^\/(socket|notes|meadow)\/([A-Za-z0-9_-]{1,64})$/)
@@ -264,42 +332,72 @@ export async function startServer({
         return rejectUpgrade(socket, '403 Forbidden')
       }
       if (peers.clients.size >= 512) return rejectUpgrade(socket, '503 Service Unavailable')
+      const visitor = visitorLimit && visitorAddress(req)
+      if (visitor) {
+        const open = visitors.get(visitor) ?? 0
+        if (open >= visitorLimit) return rejectUpgrade(socket, '429 Too Many Requests')
+        visitors.set(visitor, open + 1)
+        socket.once('close', () => {
+          const left = visitors.get(visitor) - 1
+          if (left) visitors.set(visitor, left)
+          else visitors.delete(visitor)
+        })
+      }
       peers.handleUpgrade(req, socket, head, client => {
         const [, app, room] = match
         const person = personFor(id)
-        const { token, release } = acquire(id, room, app)
-        const link = new WebSocket(`wss://127.0.0.1:${privatePort}/v1/${room}`, {
-          ca: certificate.cert, minVersion: 'TLSv1.3', headers: { Authorization: `Bearer ${token}` },
-          handshakeTimeout: 5000, perMessageDeflate: false, maxPayload: 90000,
-        })
+        const { hash, tenant, release } = acquire(id, room, app)
+        const topic = digest(JSON.stringify([tenant, room]))
+        const source = randomUUID()
+        let audience
+        let allowance = 60
+        let counted = performance.now()
         let generation
+        let link
         client.alive = true
         client.on('pong', () => { client.alive = true })
         client.on('error', () => client.terminate())
-        client.on('close', () => { link.terminate(); release() })
-        link.on('error', () => client.terminate())
-        link.on('close', code => {
-          if (client.readyState !== WebSocket.OPEN) return
-          if ([1008, 4008, 4009].includes(code)) client.close(code)
-          else client.terminate()
+        client.on('close', () => {
+          link?.terminate()
+          release()
+          audience?.members.delete(client)
+          if (audience && !audience.members.size) {
+            clearTimeout(audience.timer)
+            clearImmediate(audience.soon)
+            audiences.delete(topic)
+          }
         })
-        link.on('message', data => {
+        const reply = text => {
           if (client.readyState !== WebSocket.OPEN) return
           if (!generation) {
-            const hello = JSON.parse(data)
-            if (hello.op !== 'hello') { client.terminate(); return }
+            const { early, live, ...hello } = JSON.parse(text)
+            text = JSON.stringify(hello)
             generation = hello.g
+            audience = audiences.get(topic)
+            if (!audience) {
+              audience = { room, generation, members: new Map(), waiting: [], timer: undefined, soon: undefined, flushed: 0 }
+              audiences.set(topic, audience)
+            }
+            audience.members.set(client, socket)
           }
-          if (client.bufferedAmount + data.length > 262144) client.terminate()
-          else client.send(data, { binary: false }, error => { if (error) client.terminate() })
-        })
+          if (client.bufferedAmount + text.length > 262144) client.terminate()
+          else client.send(text, { binary: false }, error => { if (error) client.terminate() })
+        }
+        link = upstream.attach(hash, room, { reply, close: () => client.terminate() })
+        if (!link) { client.terminate(); return }
         client.on('message', (data, isBinary) => {
           try {
-            if (isBinary || link.readyState !== WebSocket.OPEN) throw Error('Socket is not ready')
-            if (link.bufferedAmount + data.length > 262144) { client.terminate(); return }
-            link.send(JSON.stringify(validateFrame(data, room, generation, person, app)), error => {
-              if (error) client.terminate()
-            })
+            if (isBinary) throw Error('Text only')
+            const frame = validateFrame(data, room, generation, person, app)
+            if (frame.op === 'live') {
+              const now = performance.now()
+              allowance = Math.min(60, allowance + (now - counted) * .03)
+              counted = now
+              if (--allowance < -120) { client.close(4008, 'rate'); return }
+              if (allowance >= 0) broadcast(audience, client, JSON.stringify({ ...frame, source }))
+              return
+            }
+            upstream.receive(link, JSON.stringify(frame))
           } catch {
             client.close(1008, 'Invalid Pixelroom frame')
           }
@@ -331,6 +429,7 @@ export async function startServer({
     close() {
       closing ??= (async () => {
         clearInterval(heartbeat)
+        clearTimeout(tidy)
         const closed = new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
         for (const client of peers.clients) client.terminate()
         peers.close()

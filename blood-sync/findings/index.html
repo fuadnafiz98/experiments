@@ -53,7 +53,7 @@ form button{font-family:inherit;font-size:16px;font-weight:700;background:var(--
 <tr><td>Delay, 10,000 people, encrypted</td><td>0.6 ms</td><td>uWebSockets.js, 0.7 ms</td><td class="y">Yes</td></tr>
 <tr><td>Same, not encrypted</td><td>0.5 ms</td><td>uWebSockets.js, 0.5 to 0.6 ms</td><td>Level</td></tr>
 </tbody></table>
-<p class="note">Our client uses more CPU than theirs: 7 to 8% of a core for 25 people, against 4 to 5% for TinyBase and 2 to 3% for Yjs.</p>
+<p class="note">Our client uses more CPU than theirs: 7 to 8% of a core for 25 people, against 4 to 5% for TinyBase and 2 to 3% for Yjs. It adds 5 KB to a web page.</p>
 
 <h2>Three ways to save</h2>
 <table><thead><tr><th style="width:31%"></th><th>Saved first (default)</th><th>Parallel save</th><th>No save</th></tr></thead><tbody>
@@ -73,7 +73,7 @@ form button{font-family:inherit;font-size:16px;font-weight:700;background:var(--
 <h2>Before customers use it</h2>
 <ul>
 <li><b>Have a person review the encryption code.</b> An AI review found eight security problems. All are fixed.</li>
-<li><b>Find the missing edits.</b> In 2 of 14 runs over the internet, some edits had not arrived when the test ended.</li>
+<li><b>Confirm why edits went missing.</b> It happened in 2 of 14 internet runs. Our router dropping quiet connections is the likely cause.</li>
 </ul>
 <p class="note foot">Delay is edit to screen, 95th percentile. Tested 30 and 31 December 2026. Compare within a table only, because workloads differ. Full data and methods are in COMPARISON.md and INSTANCE.md in the project.</p>
 </main>

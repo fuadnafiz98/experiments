@@ -17,7 +17,6 @@ try{
  const page=await browser.newPage({viewport:{width:1440,height:900}})
  await page.goto(base+'/?room='+room)
  await page.locator('button[data-status="synced"]').waitFor()
- await page.getByRole('button',{name:'Demo collaborators'}).click()
  await page.evaluate(()=>{let e=document.createElement('div');e.id='test-banner';Object.assign(e.style,{position:'fixed',zIndex:'100',bottom:'0',left:'0',right:'0',padding:'12px 24px',background:'#241939',color:'white',font:'600 16px system-ui'});document.body.append(e)})
  async function shot(label,seconds=0.25){
   await page.locator('#test-banner').evaluate((e,t)=>e.textContent=t,label)
