@@ -50,6 +50,17 @@ On one rented vCPU with 1 GB, 16 ms away, with 200 visitors in rooms of 20 makin
 | 40 | 54 ms | 70 ms | 64% | 35 + 46 MiB |
 | 60 | 145 ms | 170 ms | 63% | 39 + 46 MiB |
 
+Repeated on 1 January 2027 in three sittings of 8 to 10 second runs. The server also lost up to 13% of its CPU to other machines on the same host:
+
+| Drawing at once | Runs | Edit p95 | CPU |
+| ---: | ---: | ---: | ---: |
+| 0 | 4 | 34 to 130 ms | 34 to 38% |
+| 10 | 1 | 80 ms | 64% |
+| 20 | 2 | 67 to 96 ms | 70% |
+| 40 | 6 | 88 to 162 ms, and once 2,065 ms | 71 to 76% |
+
+The one stall of about two seconds did not return in three more runs, and its cause is unknown. On a laptop the same crowd cost the same CPU and delay before and after the fast opening of long rooms.
+
 ## Page cost
 
 Measured on 31 December 2026 in Chromium. Sizes are compressed bytes sent. The slow phone is simulated: 1.6 Mbit/s, 150 ms delay and a CPU slowed four times. Medians of three loads from a server on the same laptop.
@@ -108,6 +119,8 @@ The state is downloaded over HTTP, so it has no size limit and a slow link only 
 - Older messages need a connection unless the browser already has that piece.
 - The full history is still kept on disk.
 - `long-rooms/chat-open.mjs` and `long-rooms/notes-open.mjs` repeat the table (`HISTORY=10000,100000`, `PROFILE=long`, `SLOW=1`). `chat-history-test.mjs`, `notes-history-test.mjs` and `upgrade-test.mjs` (`OLD=<older checkout>`) check correctness.
+
+On the rented server, a room with 10,000 chat and drawing edits opened in 0.4 to 1.1 s and a note with 10,000 edits in 1.3 to 1.9 s (three runs each, Chromium). With the browser's CPU slowed 4x they took 0.8 to 1.6 s and 1.4 to 1.5 s. Someone who wrote offline while others made 2,000 edits was back in 0.8 s, and everyone had the same drawing and chat.
 
 ## Live data demo
 
