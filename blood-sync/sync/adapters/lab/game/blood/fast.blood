@@ -1,0 +1,209 @@
+namespace arena
+
+// World.view tuned by hand: AVX2 distances, a bitmap instead of a sort, and a fixed page for the output. Same bytes out.
+
+@inline(always)
+@overflow(wrap)
+priv fn put(mut page: [u8], at: u64, v: u8) -> u64 {
+    page[at] = v
+    at + 1
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn put_varint(mut page: [u8], start: u64, value: u32) -> u64 {
+    let at = start
+    let v = value
+    while v >= 128 {
+        page[at] = v.to_u8() | 128
+        at += 1
+        v >>= 7
+    }
+    page[at] = v.to_u8()
+    at + 1
+}
+
+/// The bits of a vector's result that belong to a row with `left` players to go.
+@inline(always)
+@overflow(wrap)
+fn within(m: u32, left: u64) -> u32 { if left < 8 { m & ((1 << left.to_u32()) - 1) } else { m } }
+
+/// The distance to everybody in the cells around, row after row. Whole vectors run past the end of a row and are overwritten.
+@inline(always)
+@overflow(wrap)
+fn World.measure(mut w: World, i: u64) -> u64 {
+    let grid = w.side >> CELL
+    let px = w.x[i]
+    let py = w.y[i]
+    let cx = px >> CELL
+    let cy = py >> CELL
+    let x0 = larger(cx - SEE, 0)
+    let x1 = smaller(cx + SEE, grid - 1)
+    let vx = std.simd.i32x8.splat(px)
+    let vy = std.simd.i32x8.splat(py)
+    let total: u64 = 0
+    w.rows.clear()
+    let gx: [i32] = w.gx.view_of()
+    let gy: [i32] = w.gy.view_of()
+    for y in larger(cy - SEE, 0)..=smaller(cy + SEE, grid - 1) {
+        let (a, b) = w.row(grid, y, x0, x1)
+        w.rows.push(Row { from: a, to: b })
+        let q = a
+        while q < b {
+            let dx = vx - std.simd.i32x8.load_slice(gx, q)
+            let dy = vy - std.simd.i32x8.load_slice(gy, q)
+            std.simd.i32x8.store_slice(dx * dx + dy * dy, mut w.dist, total + q - a)
+            q += 8
+        }
+        total += b - a
+    }
+    total
+}
+
+/// The first key, as distance << 32 | place in the grid, that is too far to be among the nearest 64.
+@inline(always)
+@overflow(wrap)
+priv fn World.reach(mut w: World, total: u64) -> u64 {
+    if total <= MOST { return SEE2.to_u64() << 32 }
+    let bands: [u32] = w.bands.view_of_mut()
+    let dist: [i32] = w.dist.view_of()
+    for b in 0..257 { bands[b] = 0 }
+    for d in dist[0..total] { bands[(d >> 20).to_u64() & 2047] += 1 }
+    let band: u64 = 0
+    let sum: u64 = 0
+    while band < 256 && sum + bands[band].to_u64() <= MOST {
+        sum += bands[band].to_u64()
+        band += 1
+    }
+    let want = MOST - sum
+    if band == 256 || want == 0 { return band << 52 }
+    // Only the band on the border needs an order.
+    w.edge.clear()
+    let wanted = std.simd.i32x8.splat(band.to_i32())
+    let twenty = std.simd.i32x8.splat(20)
+    let k: u64 = 0
+    for r in w.rows {
+        let q = r.from
+        while q < r.to {
+            let at = k + q - r.from
+            let m = within(std.simd.boolx8.bitmask((std.simd.i32x8.load_slice(dist, at) >> twenty) == wanted), r.to - q)
+            while m != 0 {
+                let lane = m.trailing_zeros().to_u64()
+                w.edge.push((dist[at + lane].to_u64() << 32) | (q + lane))
+                m &= m - 1
+            }
+            q += 8
+        }
+        k += r.to - r.from
+    }
+    w.edge.sort()
+    w.edge[want]
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn World.choose(mut w: World, limit: u64) {
+    let top = std.simd.i32x8.splat((limit >> 32).to_i32() + 1)
+    let k: u64 = 0
+    let dist: [i32] = w.dist.view_of()
+    let gid: [u32] = w.gid.view_of()
+    let bits: [u64] = w.bits.view_of_mut()
+    for r in w.rows {
+        let q = r.from
+        while q < r.to {
+            let at = k + q - r.from
+            let m = within(std.simd.boolx8.bitmask(std.simd.i32x8.load_slice(dist, at) < top), r.to - q)
+            while m != 0 {
+                let lane = m.trailing_zeros().to_u64()
+                m &= m - 1
+                if ((dist[at + lane].to_u64() << 32) | (q + lane)) < limit {
+                    let id = gid[q + lane].to_u64()
+                    bits[id >> 6] |= 1 << (id & 63)
+                }
+            }
+            q += 8
+        }
+        k += r.to - r.from
+    }
+}
+
+@overflow(wrap)
+pub fn World.view_fast(mut w: World, i: u64, mut client: Client, mut out: std.bytes.Bytes) {
+    let total = w.measure(i)
+    let limit = w.reach(total)
+    w.choose(limit)
+    let page: [u8] = w.page.view_of_mut()
+    page[4] = w.tick.to_u8()
+    page[5] = (w.tick >> 8).to_u8()
+    page[6] = (w.tick >> 16).to_u8()
+    page[7] = (w.tick >> 24).to_u8()
+    let at: u64 = 8
+    client.next.clear()
+    let k: u64 = 0
+    let before: u32 = 0
+    let bits: [u64] = w.bits.view_of_mut()
+    let place: [u32] = w.place.view_of()
+    let gx: [i32] = w.gx.view_of()
+    let gy: [i32] = w.gy.view_of()
+    let aim: [u8] = w.aim.view_of()
+    let hp: [i32] = w.hp.view_of()
+    let cool: [u8] = w.cool.view_of()
+    let known: [Seen] = client.known.view_of()
+    for n in 0..bits.len {
+        let word = bits[n]
+        if word == 0 { continue }
+        bits[n] = 0
+        while word != 0 {
+            let p = n * 64 + word.trailing_zeros()
+            word &= word - 1
+            let id = p.to_u32()
+            let q = place[p].to_u64()
+            while k < known.len && known[k].id < id {
+                let gone = known[k].id
+                at = put_varint(mut page, at, ((gone - before) << 2) | 2)
+                before = gone
+                k += 1
+            }
+            let now = Seen {
+                id, x: (gx[q] >> 4).to_u16(), y: (gy[q] >> 4).to_u16(), aim: aim[p],
+                state: hp[p].to_u8() | (bit(cool[p] == RELOAD) << 7),
+            }
+            client.next.push(now)
+            if k < known.len && known[k].id == id {
+                let old = known[k]
+                k += 1
+                let mask = bit(now.x != old.x) | (bit(now.y != old.y) << 1) | (bit(now.aim != old.aim) << 2) | (bit(now.state != old.state) << 3)
+                if mask == 0 { continue }
+                at = put_varint(mut page, at, (id - before) << 2)
+                before = id
+                at = put(mut page, at, mask)
+                if (mask & 1) != 0 { at = put_varint(mut page, at, zigzag(now.x.to_i32() - old.x.to_i32())) }
+                if (mask & 2) != 0 { at = put_varint(mut page, at, zigzag(now.y.to_i32() - old.y.to_i32())) }
+                if (mask & 4) != 0 { at = put(mut page, at, now.aim) }
+                if (mask & 8) != 0 { at = put(mut page, at, now.state) }
+            } else {
+                at = put_varint(mut page, at, ((id - before) << 2) | 1)
+                before = id
+                at = put(mut page, at, now.x.to_u8())
+                at = put(mut page, at, (now.x >> 8).to_u8())
+                at = put(mut page, at, now.y.to_u8())
+                at = put(mut page, at, (now.y >> 8).to_u8())
+                at = put(mut page, at, now.aim)
+                at = put(mut page, at, now.state)
+            }
+        }
+    }
+    while k < known.len {
+        let gone = known[k].id
+        at = put_varint(mut page, at, ((gone - before) << 2) | 2)
+        before = gone
+        k += 1
+    }
+    let size = (at - 4).to_u32()
+    page[0] = size.to_u8()
+    page[1] = (size >> 8).to_u8()
+    page[2] = (size >> 16).to_u8()
+    page[3] = (size >> 24).to_u8()
+    out.push_bytes(page[0..at])
+    std.mem.swap(mut client.known, mut client.next)
+}

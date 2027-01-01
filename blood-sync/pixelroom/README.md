@@ -37,7 +37,7 @@ Open pages check `/api/version` every 20 seconds, when they become visible and a
 
 ## Put it on a server
 
-`deploy/` holds a systemd unit and a Caddyfile. Caddy gets the certificate and is the only public listener. Copy `server.mjs`, `dist`, `node_modules/ws` and `../sync/adapters` with its built worker, keeping their relative paths, then set the host name in both files. Pages and API replies are sent with `no-store`. Scripts and styles with the current `?v=` and hashed chunks are cached for a year and the font for a week, only by the browser. The build writes Brotli and gzip copies beside each script and style, and the server picks one. `VISITOR_LIMIT` caps open connections per address (an IPv6 /64 counts as one). It trusts the last `X-Forwarded-For` entry, so set it only behind a proxy such as Caddy. Load tests from one address need a higher limit. If the name is on Cloudflare, use a DNS-only record so nothing is proxied or cached. The server accepts 512 connections.
+`deploy/` holds a systemd unit and a Caddyfile. Caddy gets the certificate and is the only public listener. Copy `server.mjs`, `dist`, `node_modules/ws` and `../sync/adapters` with its built worker, keeping their relative paths, then set the host name in both files. `98-blood-network.conf` is optional and makes lost packets hurt less. Pages and API replies are sent with `no-store`. Scripts and styles with the current `?v=` and hashed chunks are cached for a year and the font for a week, only by the browser. The build writes Brotli and gzip copies beside each script and style, and the server picks one. `VISITOR_LIMIT` caps open connections per address (an IPv6 /64 counts as one). It trusts the last `X-Forwarded-For` entry, so set it only behind a proxy such as Caddy. Load tests from one address need a higher limit. If the name is on Cloudflare, use a DNS-only record so nothing is proxied or cached. The server accepts 512 connections.
 
 The app calls the sync gateway in the same process. It sends each saved edit and live stroke to a room as one shared packet, and bundles live messages about 30 times a second.
 
@@ -59,7 +59,21 @@ Repeated on 1 January 2027 in three sittings of 8 to 10 second runs. The server 
 | 20 | 2 | 67 to 96 ms | 70% |
 | 40 | 6 | 88 to 162 ms, and once 2,065 ms | 71 to 76% |
 
-The one stall of about two seconds did not return in three more runs, and its cause is unknown. On a laptop the same crowd cost the same CPU and delay before and after the fast opening of long rooms.
+The stall of about two seconds came from lost network packets, see below. On a laptop the same crowd cost the same CPU and delay before and after the fast opening of long rooms.
+
+### Stalls under a crowd
+
+Now and then an edit took a second or more to arrive. Every step was timed at once until it happened again. Two visitors on the server itself, one of them through Caddy, never waited more than 150 ms, while the edits that arrived late over the internet did so in the seconds when the server was resending hundreds of lost packets. TCP holds back everything behind a lost packet and doubles its wait each time it is lost again. The losses are on the network between the server and the test laptop, where all 200 visitors shared one Wi-Fi link, so visitors on networks of their own should see this less.
+
+Plain TCP without the app or Caddy does the same. In three runs, 200 streams of 1,400 bytes every 33 ms were split between the default, cubic, and BBR at the same moment. Each half is two groups of 50 streams, with and without `tcp_thin_linear_timeouts`, which made no clear difference:
+
+| Run | Later than 400 ms, cubic | Later than 400 ms, BBR |
+| --- | ---: | ---: |
+| Evenly spread | 622 | 76 |
+| In bursts of 20 | 2,036 | 106 |
+| In bursts of 20, groups swapped | 1,538 | 222 |
+
+With lighter traffic, 400 bytes every 22 ms, both were alike (41 and 44). The server now uses BBR, set in [`deploy/98-blood-network.conf`](deploy/98-blood-network.conf). It makes stalls rarer and shorter but cannot stop packets from getting lost. In seven pairs of live runs with 200 visitors and 40 drawing, one setting after the other, BBR had fewer edits later than 400 ms in five and more in two: 5,370 against 12,292 in all. Three of those pairs also changed two other TCP settings, which are not in use now.
 
 ## Page cost
 

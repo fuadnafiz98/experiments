@@ -1,0 +1,62 @@
+namespace arena
+
+@overflow(wrap)
+priv fn hashed(before: u64, data: [u8]) -> u64 {
+    let hash = before
+    for b in data { hash = (hash ^ b.to_u64()) * 0x100000001b3 }
+    hash
+}
+
+// sim|fast <players> <grid> <ticks> [hash]: plays the bots without a network.
+priv fn sim(players: u64, grid: i32, ticks: u64, check: bool, fast: bool) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let world = World.new(players, grid)
+    let inputs: Vec<Input> = Vec.filled(players, Input {})
+    let clients: Vec<Client> = []
+    let out: Vec<std.bytes.Bytes> = []
+    for _ in 0..players {
+        clients.push(Client {})
+        out.push(std.bytes.Bytes.new())
+    }
+    let hash: u64 = 0xcbf29ce484222325
+    let bytes: u64 = 0
+    let steps: u64 = 0
+    let views: u64 = 0
+    let times: Vec<u64> = Vec.with_capacity(ticks)
+    for _ in 0..ticks {
+        for i in 0..players { inputs[i] = bot(i, world.tick) }
+        let began = std.perf.now_ns()
+        world.step(inputs)
+        let stepped = std.perf.now_ns()
+        for i in 0..players {
+            out[i].clear()
+            if fast { world.view_fast(i, mut clients[i], mut out[i]) } else { world.view(i, mut clients[i], mut out[i]) }
+        }
+        let done = std.perf.now_ns()
+        steps += stepped - began
+        views += done - stepped
+        times.push(done - began)
+        for frame in out {
+            bytes += frame.len()
+            if check { hash = hashed(hash, frame.view_of()) }
+        }
+    }
+    times.sort()
+    let kills: u64 = 0
+    for s in world.score { kills += s.to_u64() }
+    let line = std.bytes.Bytes.new()
+    line.push_str("{\"hash\":\"")
+    line.push_hex(hash, 1, .Lower)
+    line.push_str("\",\"bytes\":${bytes},\"kills\":${kills},\"stepUs\":${steps / ticks / 1000},\"viewUs\":${views / ticks / 1000},\"p50Us\":${times[ticks / 2] / 1000},\"p99Us\":${times[ticks * 99 / 100] / 1000}}\n")
+    std.sys.Stdio.write_out(line.view_of())?
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args[0] == "serve" {
+            serve(std.num.parse_u64(args[1])?, std.num.parse_u64(args[2])?, std.num.parse_u64(args[3])?.to_i32(), std.num.parse_u64(args[4])?, std.num.parse_u64(args[5])?)?
+            return
+        }
+        sim(std.num.parse_u64(args[1])?, std.num.parse_u64(args[2])?.to_i32(), std.num.parse_u64(args[3])?, args.len() > 4, args[0] == "fast")?
+    }
+}

@@ -11,6 +11,7 @@ The [fan-out edge](sync/adapters/lab/edge/INSTANCE.md) serves 10,000 connections
 On a rented server with 1 vCPU and 1 GB it [carried 10,000 simulated people](sync/adapters/lab/edge/INSTANCE.md#a-real-small-server). An optional [mode without saving](sync/adapters/lab/edge/INSTANCE.md#without-saving) runs as one small process.
 
 [Async](ASYNC.md) compares Blood's tasks with Go and Rust, and shows how storage and connection setup run beside delivery.
+[Blood against Rust](sync/adapters/lab/game/README.md) races the same multiplayer game server in both languages. Rust wins.
 [Comparison](COMPARISON.md) sets Blood Sync beside other sync systems, by features and by local measurements.
 
 ## Start locally
