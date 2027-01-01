@@ -99,15 +99,14 @@ Do these in order. Each one takes longer than the one before.
 
    The first run is slow, because it downloads assets and prepares the card.
 
-3. Render one second at full quality to learn the speed:
+3. Start one shot of the film to learn the speed:
 
    ```sh
-   python -m mini.render shot greencab --seconds 1 --quality final
+   python -m mini.render film --reel greens --quality final --only greencab
    ```
 
-   Compare it with the Mac's times below. Then delete
-   `output/frames/final/greencab`, because `shot` uses 48 samples and the film
-   uses its own numbers.
+   It prints the seconds a frame. Compare them with the Mac's times below, and
+   stop with Ctrl+C after about ten frames. The film keeps those frames.
 
 4. Render the film:
 
@@ -148,10 +147,10 @@ speed up. Nothing has been timed on an NVIDIA card yet.
   rights on Windows. Text files are read as UTF-8, because Windows assumes
   another encoding and the train sheets hold Japanese.
 
-On the Mac, a test picture still renders on Metal and joining `greens` gives
-exactly the same picture as before. **OptiX, CUDA, Linux and Windows have not
-been run with this version.** Expect the first problem, if any, in steps 1 and 2
-above.
+On the Mac, a fresh clone builds every scene of all four films, the asset
+download works, and joining `greens` gives exactly the same video picture as
+before. **OptiX, CUDA, Linux and Windows have not been run with this version.**
+Expect the first problem, if any, in steps 1 and 2 above.
 
 On every graphics card the tilt-shift lens is a material on a small pane in
 front of the camera (`Stage._portal` in `mini/stage.py`). The processor uses
@@ -173,6 +172,8 @@ still have a slow `zoom`. Remove those keys before rendering them again.
 
 1. Run the checks above and write down the seconds a frame.
 2. Render `greens` with more samples and compare it with the Mac's version.
+   Delete `output/frames/final` first, so that no frames with fewer samples
+   stay.
 3. Listen to the music. It was composed in code and only checked for gaps and
    clipping. To change it, edit `mini/verdant.py` and run `python -m
    mini.verdant`. This needs no new frames: run the film command again to join
