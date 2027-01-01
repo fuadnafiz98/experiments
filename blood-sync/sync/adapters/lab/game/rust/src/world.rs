@@ -31,7 +31,7 @@ pub struct World {
     pub side: i32, pub tick: u32, pub random: u64,
     pub x: Vec<i32>, pub y: Vec<i32>, pub vx: Vec<i32>, pub vy: Vec<i32>, pub hp: Vec<i32>, pub aim: Vec<u8>, pub cool: Vec<u8>, pub score: Vec<u32>,
     pub bullets: Vec<Bullet>,
-    pub starts: Vec<u32>, pub cells: Vec<u32>, pub gx: Vec<i32>, pub gy: Vec<i32>, pub gid: Vec<u32>, pub place: Vec<u32>,
+    pub starts: Vec<u32>, pub cells: Vec<u32>, pub gx: Vec<i32>, pub gy: Vec<i32>, pub gid: Vec<u32>,
     pub keys: Vec<u64>, pub edge: Vec<u64>, pub chosen: Vec<u64>,
 }
 
@@ -63,7 +63,7 @@ impl World {
         let side = grid << CELL;
         let mut w = World { side, tick: 0, random: 1, x: vec![0; players], y: vec![0; players], vx: vec![0; players], vy: vec![0; players],
             hp: vec![100; players], aim: vec![0; players], cool: vec![0; players], score: vec![0; players], bullets: Vec::new(),
-            starts: vec![0; (grid * grid) as usize + 1], cells: vec![0; players], gx: vec![0; players + 8], gy: vec![0; players + 8], gid: vec![0; players], place: vec![0; players],
+            starts: vec![0; (grid * grid) as usize + 1], cells: vec![0; players], gx: vec![0; players + 8], gy: vec![0; players + 8], gid: vec![0; players + 8],
             keys: vec![0; players], edge: Vec::new(), chosen: Vec::new() };
         for i in 0..players { let (x, y) = w.spot(); w.x[i] = x; w.y[i] = y }
         w
@@ -93,7 +93,7 @@ impl World {
             let q = at!(self.starts, c) - 1;
             put!(self.starts, c, q);
             let q = q as usize;
-            put!(self.gx, q, at!(self.x, i)); put!(self.gy, q, at!(self.y, i)); put!(self.gid, q, i as u32); put!(self.place, i, q as u32);
+            put!(self.gx, q, at!(self.x, i)); put!(self.gy, q, at!(self.y, i)); put!(self.gid, q, i as u32);
         }
         self.starts.copy_within(1.., 0);
         let last = self.starts.len() - 1;

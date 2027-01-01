@@ -1,4 +1,9 @@
-mod fast;
+#[cfg(feature = "unchecked")]
+#[path = "fast.rs"]
+mod tuned;
+#[cfg(not(feature = "unchecked"))]
+#[path = "safe.rs"]
+mod tuned;
 mod serve;
 mod world;
 use std::time::Instant;
@@ -11,16 +16,18 @@ fn sim(players: usize, grid: i32, ticks: usize, check: bool, fast: bool) {
     let mut clients: Vec<Client> = (0..players).map(|_| Client::default()).collect();
     let mut out: Vec<Vec<u8>> = vec![Vec::new(); players];
     let (mut hash, mut bytes, mut steps, mut views) = (0xcbf29ce484222325u64, 0u64, 0u64, 0u64);
-    let mut scratch = fast::Scratch::new(players);
+    let mut sight = tuned::Sight::new(players);
+    let mut known = vec![tuned::Known::default(); players];
     let mut times = Vec::with_capacity(ticks);
     for _ in 0..ticks {
         for i in 0..players { inputs[i] = bot(i, world.tick) }
         let began = Instant::now();
         world.step(&inputs);
         let stepped = Instant::now();
-        for i in 0..players { 
+        if fast { world.look(&mut sight) }
+        for i in 0..players {
             out[i].clear();
-            if fast { unsafe { world.view_fast(&mut scratch, i, &mut clients[i], &mut out[i]) } } else { world.view(i, &mut clients[i], &mut out[i]) }
+            if fast { unsafe { world.view_fast(&mut sight, i, &mut known[i], &mut out[i]) } } else { world.view(i, &mut clients[i], &mut out[i]) }
         }
         let done = Instant::now();
         steps += (stepped - began).as_nanos() as u64; views += (done - stepped).as_nanos() as u64;

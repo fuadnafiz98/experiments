@@ -1,5 +1,5 @@
 // serve <port> <players> <grid> <hz> <ticks>: waits for every player, then plays over TCP with io_uring on one thread.
-use crate::{fast::Scratch, world::*};
+use crate::{tuned::*, world::*};
 use io_uring::{cqueue, opcode, squeue, types, IoUring};
 use std::{os::fd::AsRawFd, sync::atomic::{AtomicU16, Ordering}, time::{Duration, Instant}};
 
@@ -41,9 +41,9 @@ pub fn serve(port: u16, players: usize, grid: i32, hz: u64, ticks: usize) {
     push(&mut ring, opcode::AcceptMulti::new(types::Fd(l.as_raw_fd())).build().user_data(ACCEPT));
 
     let mut world = World::new(players, grid);
-    let mut scratch = Scratch::new(players);
+    let mut sight = Sight::new(players);
     let mut inputs = vec![Input::default(); players];
-    let mut clients: Vec<Client> = (0..players).map(|_| Client::default()).collect();
+    let mut clients = vec![Known::default(); players];
     let mut conns: Vec<Conn> = Vec::with_capacity(players);
     let period = Duration::from_nanos(1_000_000_000 / hz);
     let mut due: Option<Instant> = None;
@@ -110,11 +110,12 @@ pub fn serve(port: u16, players: usize, grid: i32, hz: u64, ticks: usize) {
         if now < t || heard > 0 { continue }
         late.push((now - t).as_nanos() as u64);
         world.step(&inputs);
+        world.look(&mut sight);
         for i in 0..players {
             let conn = &mut conns[i];
             if conn.fd < 0 { continue }
             if conn.out.len() > FULL { skipped += 1; continue }
-            unsafe { world.view_fast(&mut scratch, i, &mut clients[i], &mut conn.out) };
+            unsafe { world.view_fast(&mut sight, i, &mut clients[i], &mut conn.out) };
             send(&mut ring, conn, i);
         }
         // The sends belong to the tick, whichever way the ring hands them over.

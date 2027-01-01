@@ -12,9 +12,12 @@ priv fn sim(players: u64, grid: i32, ticks: u64, check: bool, fast: bool) needs 
     let world = World.new(players, grid)
     let inputs: Vec<Input> = Vec.filled(players, Input {})
     let clients: Vec<Client> = []
+    let sight = Sight.new(players)
+    let known: Vec<Known> = []
     let out: Vec<std.bytes.Bytes> = []
     for _ in 0..players {
         clients.push(Client {})
+        known.push(Known {})
         out.push(std.bytes.Bytes.new())
     }
     let hash: u64 = 0xcbf29ce484222325
@@ -27,9 +30,10 @@ priv fn sim(players: u64, grid: i32, ticks: u64, check: bool, fast: bool) needs 
         let began = std.perf.now_ns()
         world.step(inputs)
         let stepped = std.perf.now_ns()
+        if fast { world.look(mut sight) }
         for i in 0..players {
             out[i].clear()
-            if fast { world.view_fast(i, mut clients[i], mut out[i]) } else { world.view(i, mut clients[i], mut out[i]) }
+            if fast { world.view_fast(mut sight, i, mut known[i], mut out[i]) } else { world.view(i, mut clients[i], mut out[i]) }
         }
         let done = std.perf.now_ns()
         steps += stepped - began

@@ -45,15 +45,7 @@ pub struct World {
     edge: Vec<u64> = []
     chosen: Vec<u64> = []
     bands: Vec<u32>
-    place: Vec<u32>
-    dist: Vec<i32>
-    bits: Vec<u64>
-    rows: Vec<Row> = []
-    page: Vec<u8>
 }
-
-@derive(Copy)
-struct Row { from: u64, to: u64 }
 
 @overflow(wrap)
 priv fn mix(seed: u64) -> u64 {
@@ -117,9 +109,8 @@ pub fn World.new(players: u64, grid: i32) -> World {
         x: Vec.filled(players, 0), y: Vec.filled(players, 0), vx: Vec.filled(players, 0), vy: Vec.filled(players, 0),
         hp: Vec.filled(players, 100), aim: Vec.filled(players, 0), cool: Vec.filled(players, 0), score: Vec.filled(players, 0),
         starts: Vec.filled(cells, 0), cells: Vec.filled(players, 0),
-        gx: Vec.filled(players + 8, 0), gy: Vec.filled(players + 8, 0), gid: Vec.filled(players, 0),
+        gx: Vec.filled(players + 8, 0), gy: Vec.filled(players + 8, 0), gid: Vec.filled(players + 8, 0),
         keys: Vec.filled(players, 0), bands: Vec.filled(2048, 0),
-        place: Vec.filled(players, 0), dist: Vec.filled(players + 16, 0), bits: Vec.filled(players / 64 + 1, 0), page: Vec.filled(2048, 0),
     }
     for i in 0..players {
         let (x, y) = w.spot()
@@ -164,7 +155,6 @@ priv fn World.sort(mut w: World) {
         w.gx[q.to_u64()] = w.x[i]
         w.gy[q.to_u64()] = w.y[i]
         w.gid[q.to_u64()] = i.to_u32()
-        w.place[i] = q
     }
     let last = w.starts.len() - 1
     w.starts.copy_within(0, 1, last)

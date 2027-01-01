@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""race.py <folder with arena-blood, arena-rust, arena-load> <rounds>: both servers in turn at 30 ticks a second.
+"""race.py <folder from build.sh> <rounds>: the servers in turn at 30 ticks a second.
 The server has core 2 to itself, the players share cores 4-11. One JSON line per run."""
 import json, os, subprocess, sys, time
 
 folder, rounds = sys.argv[1], int(sys.argv[2])
-SCENES = [("spread", 2000, 64), ("spread", 4000, 90), ("spread", 6000, 110), ("spread", 8000, 128), ("crowd", 1000, 11), ("crowd", 2000, 16), ("crowd", 4000, 23)]
+SCENES = [("spread", 2000, 64), ("spread", 4000, 90), ("spread", 6000, 110), ("crowd", 1000, 11), ("crowd", 2000, 16), ("crowd", 4000, 23)]
+ORDER = ["blood", "rust-safe", "rust"]
 TICKS, port = 150, 9400
 
 def spent(pid):
@@ -14,7 +15,7 @@ def spent(pid):
 
 for turn in range(rounds):
     for name, players, grid in SCENES:
-        for which in ("blood", "rust") if turn % 2 == 0 else ("rust", "blood"):
+        for which in ORDER[turn % 3:] + ORDER[:turn % 3]:
             port += 1
             server = subprocess.Popen(["taskset", "-c", "2", f"{folder}/arena-{which}", "serve", *map(str, (port, players, grid, 30, TICKS))], stdout=subprocess.PIPE, text=True)
             assert server.stdout.readline() == "ready\n"

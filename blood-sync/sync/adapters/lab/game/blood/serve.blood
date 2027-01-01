@@ -114,8 +114,9 @@ priv fn sent(mut ring: std.sys.Uring, mut conn: Conn, cqe: std.sys.UringCqe, slo
 fn play(mut ring: std.sys.Uring, listener: std.os.Fd, players: u64, grid: i32, hz: u64, ticks: u64) needs { std.sys.Net, std.sys.Stdio } fails { std.sys.IoError } {
     let world = World.new(players, grid)
     let inputs: Vec<Input> = Vec.filled(players, Input {})
-    let clients: Vec<Client> = []
-    for _ in 0..players { clients.push(Client {}) }
+    let sight = Sight.new(players)
+    let clients: Vec<Known> = []
+    for _ in 0..players { clients.push(Known {}) }
     let conns: Vec<Conn> = []
     let period = 1000000000 / hz
     let due: u64 = 0
@@ -168,13 +169,14 @@ fn play(mut ring: std.sys.Uring, listener: std.os.Fd, players: u64, grid: i32, h
         if due == 0 || now < due || inbound > 0 { continue }
         late.push(now - due)
         world.step(inputs)
+        world.look(mut sight)
         for i in 0..players {
             if conns[i].fd < 0 { continue }
             if conns[i].out.len() > FULL {
                 skipped += 1
                 continue
             }
-            world.view_fast(i, mut clients[i], mut conns[i].out)
+            world.view_fast(mut sight, i, mut clients[i], mut conns[i].out)
             send(mut ring, mut conns[i], i)
         }
         // The sends belong to the tick, whichever way the ring hands them over.
