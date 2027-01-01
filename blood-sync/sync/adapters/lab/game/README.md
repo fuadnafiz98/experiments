@@ -4,10 +4,10 @@ Does optimised Rust beat Blood on something harder than passing messages on? **Y
 
 | Blood takes longer than | Plain code | Tuned code | Whole server, per tick |
 | --- | ---: | ---: | ---: |
-| Rust without bounds checks | 33 to 39% | 5 to 6% | 2 to 3% |
-| Rust with bounds checks, as in Blood | 21 to 25% | level (2% slower spread out, 1% faster in a crowd) | 0 to 3% |
+| Rust without bounds checks | 33 to 39% | 4 to 6% | 3 to 5% |
+| Rust with bounds checks, as in Blood | 20 to 27% | level (1% slower spread out, 2% faster in a crowd) | 0 to 5% |
 
-On one core all of them keep 4,000 players at 30 ticks a second. At 6,000 both Rust servers stay on schedule and Blood falls 40 to 60 ms behind.
+On one core all of them keep 4,000 players at 30 ticks a second. 6,000 is the edge for all of them, and at 6,600 all fall about 200 ms behind in five seconds.
 
 ## The game
 
@@ -27,27 +27,38 @@ An arena shooter with one authoritative server. Each tick it reads everyone's in
 
 | World | Players | Server | Tick p50, ms | Tick p99, ms | Own CPU per tick, ms | All CPU per tick, ms | Late p50, ms | Shutdown, ms | Memory, MiB |
 | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| spread | 2,000 | blood | 9.2 to 9.3 | 10.1 to 13.3 | 0.73 to 0.73 | 6.3 to 6.6 | 0.0 to 0.0 | 153 to 160 | 12.0 to 12.6 |
-| spread | 2,000 | rust-safe | 9.0 to 9.1 | 10.1 to 13.2 | 0.93 to 0.93 | 6.3 to 6.5 | 0.0 to 0.0 | 6 to 15 | 12.4 to 12.6 |
-| spread | 2,000 | rust | 8.9 to 9.0 | 10.1 to 11.5 | 0.67 to 0.87 | 6.1 to 6.2 | 0.0 to 0.0 | 7 to 15 | 12.6 to 12.6 |
-| spread | 4,000 | blood | 18.7 to 18.9 | 19.6 to 27.5 | 1.67 to 1.87 | 14.1 to 14.7 | 0.0 to 0.0 | 649 to 657 | 12.6 to 12.6 |
-| spread | 4,000 | rust-safe | 18.2 to 18.4 | 19.1 to 26.5 | 1.47 to 1.60 | 13.5 to 13.8 | 0.0 to 0.0 | 7 to 18 | 12.6 to 12.6 |
-| spread | 4,000 | rust | 18.2 to 18.3 | 21.1 to 27.1 | 1.53 to 1.60 | 13.3 to 14.4 | 0.0 to 0.0 | 9 to 20 | 12.6 to 12.6 |
-| spread | 6,000 | blood | 28.2 to 28.5 | 29.8 to 30.2 | 2.27 to 2.40 | 21.5 to 21.8 | 40.5 to 61.6 | 1504 to 1562 | 13.8 to 17.1 |
-| spread | 6,000 | rust-safe | 27.5 to 27.6 | 28.1 to 29.0 | 2.27 to 2.40 | 20.4 to 20.6 | 0.0 to 0.0 | 8 to 11 | 12.6 to 14.0 |
-| spread | 6,000 | rust | 27.3 to 27.5 | 28.2 to 28.9 | 2.27 to 2.40 | 20.2 to 20.5 | 0.0 to 0.0 | 5 to 11 | 12.6 to 12.7 |
-| crowd | 1,000 | blood | 5.1 to 5.2 | 6.6 to 8.1 | 0.93 to 1.00 | 3.5 to 3.7 | 0.0 to 0.0 | 40 to 46 | 12.6 to 12.6 |
-| crowd | 1,000 | rust-safe | 5.1 to 5.2 | 7.7 to 8.2 | 1.00 to 1.27 | 3.6 to 3.7 | 0.0 to 0.0 | 11 to 17 | 12.6 to 12.6 |
-| crowd | 1,000 | rust | 5.0 to 5.1 | 5.9 to 8.2 | 1.00 to 1.07 | 3.5 to 3.6 | 0.0 to 0.0 | 9 to 16 | 12.6 to 12.6 |
-| crowd | 2,000 | blood | 10.9 to 11.0 | 12.0 to 16.6 | 2.00 to 2.20 | 8.1 to 8.5 | 0.0 to 0.0 | 155 to 167 | 12.6 to 12.6 |
-| crowd | 2,000 | rust-safe | 10.9 to 10.9 | 12.0 to 12.9 | 2.27 to 2.27 | 8.1 to 8.2 | 0.0 to 0.0 | 7 to 13 | 12.6 to 12.6 |
-| crowd | 2,000 | rust | 10.5 to 10.7 | 12.1 to 16.8 | 2.13 to 2.33 | 7.9 to 8.1 | 0.0 to 0.0 | 6 to 14 | 12.6 to 12.6 |
-| crowd | 4,000 | blood | 22.4 to 22.6 | 23.8 to 27.2 | 4.13 to 4.27 | 17.6 to 17.7 | 0.0 to 0.0 | 655 to 675 | 12.6 to 14.1 |
-| crowd | 4,000 | rust-safe | 22.1 to 22.4 | 24.3 to 34.5 | 4.73 to 5.07 | 17.3 to 17.8 | 0.0 to 0.0 | 7 to 14 | 12.6 to 13.4 |
-| crowd | 4,000 | rust | 21.7 to 22.1 | 23.5 to 32.7 | 4.33 to 4.67 | 16.8 to 17.6 | 0.0 to 0.0 | 7 to 11 | 12.6 to 13.4 |
+| spread | 2,000 | blood | 9.3 to 9.4 | 10.1 to 13.6 | 0.53 to 0.80 | 6.3 to 6.5 | 0.0 to 0.0 | 155 to 175 | 12.0 to 12.7 |
+| spread | 2,000 | rust-safe | 8.9 to 9.1 | 10.1 to 12.2 | 0.73 to 0.93 | 6.2 to 6.3 | 0.0 to 0.0 | 5 to 14 | 12.4 to 12.7 |
+| spread | 2,000 | rust | 9.0 to 9.0 | 11.0 to 12.7 | 0.80 to 0.93 | 6.1 to 6.4 | 0.0 to 0.0 | 4 to 10 | 12.6 to 12.7 |
+| spread | 4,000 | blood | 18.7 to 18.9 | 20.5 to 27.9 | 1.27 to 1.53 | 13.2 to 14.0 | 0.0 to 0.0 | 721 to 734 | 12.7 to 12.7 |
+| spread | 4,000 | rust-safe | 18.2 to 18.4 | 19.1 to 25.8 | 1.60 to 1.80 | 13.3 to 13.7 | 0.0 to 0.0 | 6 to 13 | 12.7 to 12.7 |
+| spread | 4,000 | rust | 18.1 to 18.3 | 19.4 to 19.9 | 1.40 to 1.60 | 13.1 to 13.5 | 0.0 to 0.0 | 2 to 17 | 12.7 to 12.7 |
+| spread | 6,000 | blood | 28.3 to 30.9 | 29.2 to 41.1 | 2.07 to 2.27 | 20.1 to 26.1 | 0.0 to 620.4 | 1773 to 1808 | 15.9 to 17.6 |
+| spread | 6,000 | rust-safe | 27.3 to 28.3 | 28.1 to 40.8 | 2.33 to 2.40 | 20.3 to 24.3 | 0.0 to 6.4 | 10 to 17 | 12.7 to 14.1 |
+| spread | 6,000 | rust | 27.1 to 27.4 | 28.3 to 29.4 | 2.20 to 2.33 | 20.1 to 20.3 | 0.0 to 0.0 | 7 to 12 | 12.7 to 14.1 |
+| spread | 6,600 | blood | 31.2 to 31.4 | 32.0 to 34.2 | 2.40 to 2.47 | 22.3 to 22.4 | 206.2 to 210.0 | 2210 to 2345 | 14.6 to 17.9 |
+| spread | 6,600 | rust-safe | 30.1 to 30.2 | 31.3 to 32.2 | 2.53 to 2.60 | 22.5 to 22.5 | 199.5 to 204.0 | 10 to 18 | 13.5 to 15.1 |
+| spread | 6,600 | rust | 30.0 to 30.2 | 31.1 to 31.3 | 2.40 to 2.53 | 22.3 to 22.5 | 174.0 to 211.8 | 8 to 13 | 13.6 to 15.1 |
+| crowd | 1,000 | blood | 5.2 to 5.2 | 7.7 to 8.3 | 0.80 to 0.93 | 3.5 to 3.7 | 0.0 to 0.0 | 40 to 47 | 12.7 to 12.7 |
+| crowd | 1,000 | rust-safe | 5.1 to 5.2 | 8.1 to 8.4 | 1.00 to 1.13 | 3.6 to 3.6 | 0.0 to 0.0 | 11 to 19 | 12.7 to 12.7 |
+| crowd | 1,000 | rust | 4.9 to 5.1 | 6.6 to 7.0 | 0.93 to 1.00 | 3.3 to 3.5 | 0.0 to 0.0 | 7 to 14 | 12.7 to 12.7 |
+| crowd | 2,000 | blood | 10.8 to 11.0 | 12.1 to 13.8 | 1.53 to 1.67 | 7.8 to 7.9 | 0.0 to 0.0 | 161 to 168 | 12.7 to 12.7 |
+| crowd | 2,000 | rust-safe | 10.8 to 11.3 | 12.1 to 16.2 | 2.33 to 2.93 | 8.1 to 8.7 | 0.0 to 0.0 | 6 to 11 | 12.7 to 12.7 |
+| crowd | 2,000 | rust | 10.5 to 10.7 | 13.4 to 16.4 | 2.20 to 2.27 | 7.9 to 8.4 | 0.0 to 0.0 | 5 to 18 | 12.7 to 12.7 |
+| crowd | 4,000 | blood | 22.3 to 22.7 | 23.6 to 27.1 | 3.53 to 3.80 | 16.6 to 16.9 | 0.0 to 0.0 | 715 to 735 | 12.7 to 14.1 |
+| crowd | 4,000 | rust-safe | 22.0 to 22.5 | 27.1 to 30.9 | 4.87 to 5.53 | 17.1 to 17.5 | 0.0 to 0.0 | 11 to 14 | 12.7 to 13.4 |
+| crowd | 4,000 | rust | 21.6 to 21.9 | 22.7 to 32.1 | 4.40 to 4.67 | 16.5 to 16.9 | 0.0 to 0.0 | 3 to 15 | 12.7 to 13.3 |
 
-- **Late** is how far behind schedule a typical tick started. At 6,000 Blood's tick usually fits, but work between ticks and the odd slow one put it behind. The extra time is mostly in the kernel, and why was not found.
+- **Tick and CPU** are not quite the same thing. Blood's tick includes emptying the ring's queue while it sends, which Rust does between ticks. All CPU per tick is within 2% of unchecked Rust in every scene but the smallest crowd, where it is 8% more.
+- **Late** is how far behind schedule a typical tick started.
+- **At 6,000** a tick leaves about 5 ms spare. In 11 runs each, counting eight more in [`race-6000.jsonl`](../results/game/race-6000.jsonl), the median tick started more than 100 ms late twice with Blood, once with Rust and never with safe Rust. Those runs spent up to 30% more time in the kernel, and the cause was not found. In the other runs it was at most 4 ms late with Blood and 32 ms with either Rust.
 - **Shutdown** is CPU after the last tick. Blood's `Uring.close` gets slow with many connections. It does not touch play, but it delays a restart.
+
+### Why Blood fell behind at 6,000
+
+It used to fall 7 to 60 ms behind at 6,000 in every run while Rust did not. Blood's `std.sys.Uring` has a fixed completion queue of 2,048 entries. A tick finished 6,000 sends before the server looked at that queue, so it overflowed and the kernel had to keep the rest aside, and about 1,240 receives a tick failed for lack of a buffer. Rust given a queue of 2,048 behaved the same, to the same number of failed receives. Blood's timer, which also fires on any other event, made no difference when tried in Rust.
+
+`serve.blood` now empties the queue after every 256 players. That took kernel time at 6,000 from about 19 to 18 ms a tick, as in Rust. The same change did not help Rust, whose queue has 8,192 entries, so `serve.rs` does without it. Anyone using `std.sys.Uring` with thousands of connections should do the same.
 
 ## The game alone
 
@@ -55,28 +66,28 @@ An arena shooter with one authoritative server. Each tick it reads everyone's in
 
 | World | Code | Build | Tick p50, µs | Tick p99, µs | Output |
 | --- | --- | --- | ---: | ---: | --- |
-| 64 | sim | blood | 1512 to 1529 | 1800 to 2487 | 1597fa38f51e93b6 |
-| 64 | sim | rust-safe | 1241 to 1252 | 1707 to 1834 | 1597fa38f51e93b6 |
-| 64 | sim | rust | 1135 to 1147 | 1650 to 1878 | 1597fa38f51e93b6 |
-| 64 | fast | blood | 840 to 850 | 916 to 1037 | 1597fa38f51e93b6 |
-| 64 | fast | rust-safe | 829 to 844 | 952 to 1036 | 1597fa38f51e93b6 |
-| 64 | fast | rust | 788 to 825 | 842 to 1110 | 1597fa38f51e93b6 |
-| 64 | fast | blood-pgo | 820 to 876 | 945 to 1425 | 1597fa38f51e93b6 |
-| 64 | fast | rust-pgo | 758 to 792 | 888 to 939 | 1597fa38f51e93b6 |
-| 23 | sim | blood | 4751 to 4833 | 5432 to 5586 | 6713bd435faa08b4 |
-| 23 | sim | rust-safe | 3799 to 3916 | 4729 to 4919 | 6713bd435faa08b4 |
-| 23 | sim | rust | 3434 to 3477 | 4178 to 4359 | 6713bd435faa08b4 |
-| 23 | fast | blood | 2072 to 2158 | 2354 to 3158 | 6713bd435faa08b4 |
-| 23 | fast | rust-safe | 2094 to 2206 | 2255 to 3037 | 6713bd435faa08b4 |
-| 23 | fast | rust | 1977 to 2080 | 2226 to 2329 | 6713bd435faa08b4 |
-| 23 | fast | blood-pgo | 2044 to 2058 | 2275 to 2632 | 6713bd435faa08b4 |
-| 23 | fast | rust-pgo | 1945 to 2038 | 2157 to 2365 | 6713bd435faa08b4 |
+| 64 | sim | blood | 1514 to 1562 | 1780 to 2150 | 1597fa38f51e93b6 |
+| 64 | sim | rust-safe | 1251 to 1299 | 1714 to 1950 | 1597fa38f51e93b6 |
+| 64 | sim | rust | 1141 to 1194 | 1636 to 2631 | 1597fa38f51e93b6 |
+| 64 | fast | blood | 841 to 863 | 992 to 1149 | 1597fa38f51e93b6 |
+| 64 | fast | rust-safe | 826 to 843 | 969 to 1112 | 1597fa38f51e93b6 |
+| 64 | fast | rust | 794 to 814 | 924 to 2803 | 1597fa38f51e93b6 |
+| 64 | fast | blood-pgo | 827 to 852 | 951 to 2200 | 1597fa38f51e93b6 |
+| 64 | fast | rust-pgo | 766 to 801 | 906 to 961 | 1597fa38f51e93b6 |
+| 23 | sim | blood | 4741 to 5038 | 5314 to 6016 | 6713bd435faa08b4 |
+| 23 | sim | rust-safe | 3766 to 3856 | 4738 to 4936 | 6713bd435faa08b4 |
+| 23 | sim | rust | 3455 to 3480 | 4274 to 4714 | 6713bd435faa08b4 |
+| 23 | fast | blood | 2066 to 2091 | 2367 to 2708 | 6713bd435faa08b4 |
+| 23 | fast | rust-safe | 2098 to 2135 | 2397 to 2614 | 6713bd435faa08b4 |
+| 23 | fast | rust | 1965 to 2007 | 2211 to 2420 | 6713bd435faa08b4 |
+| 23 | fast | blood-pgo | 2028 to 2374 | 2316 to 2849 | 6713bd435faa08b4 |
+| 23 | fast | rust-pgo | 1939 to 1958 | 2172 to 2553 | 6713bd435faa08b4 |
 
 ## What to take from it
 
 - **The gap is bounds checks.** With the check branches stripped from Blood's compiler output, as an experiment and not a usable build, the tuned version ran as fast as unchecked Rust. In plain code safe Rust is still well ahead, and how the compiler removes checks is the likely reason.
 - **Tuning matters more than the language.** The second round made tuned Blood about 30% faster and tuned Rust 20 to 28%. Plain code in either language is far behind tuned code in the other.
-- **Guided profiles** leave Blood 4 to 7% behind.
+- **Guided profiles** leave Blood 5 to 8% behind.
 - **Several cores** did not change the answer. In a prototype that is not in this folder, Blood's parallel loop lost to a hand-written Rust thread pool on 2 and 8 threads and tied on 10.
 - **Raw pointers did not help Blood.** A version that read and wrote everything through `std.ffi.MutPtr` was up to 44% slower than the checked one, and was dropped.
 - **What this is not:** one game on one laptop, one thread, written by one author who knows both only so well. It says nothing about safety, tooling or how quickly either is written.

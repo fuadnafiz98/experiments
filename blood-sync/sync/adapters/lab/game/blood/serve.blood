@@ -8,6 +8,7 @@ priv const SEND: u64 = 0x0800_0000_0000_0000
 priv const TIMER: u64 = 0x0400_0000_0000_0000
 priv const SLOT: u64 = 0xffff_ffff
 priv const FULL: u64 = 65536
+priv const BATCH: u64 = 256
 
 priv struct Conn {
     fd: i32 = -1
@@ -111,6 +112,35 @@ priv fn sent(mut ring: std.sys.Uring, mut conn: Conn, cqe: std.sys.UringCqe, slo
     }
 }
 
+/// Handles everything that has finished. Returns how many pieces of input there were, and lowers `armed` when the timer went off.
+priv fn reap(mut ring: std.sys.Uring, listener: std.os.Fd, players: u64, mut conns: Vec<Conn>, mut inputs: Vec<Input>, mut armed: bool) -> u64 needs { std.sys.Net } {
+    let inbound: u64 = 0
+    loop {
+        let cqe = ring.pop_cqe()
+        if !cqe.ok { break }
+        let slot = cqe.user_data & SLOT
+        if (cqe.user_data & ACCEPT) != 0 {
+            if cqe.res >= 0 && conns.len() < players {
+                let fd = std.os.from_raw(cqe.res)
+                if std.sys.Net.native_fd(fd) is .Some(native) { ring.tune_tcp(native) }
+                let _ = std.os.into_raw(move fd)
+                conns.push(Conn { fd: cqe.res })
+                receive(mut ring, cqe.res, conns.len() - 1)
+            }
+            if conns.len() < players { accept(mut ring, listener) }
+        } else if (cqe.user_data & SEND) != 0 {
+            sent(mut ring, mut conns[slot], cqe, slot)
+        } else if (cqe.user_data & TIMER) != 0 {
+            armed = false
+        } else {
+            inbound += 1
+            heard(mut ring, mut conns[slot], mut inputs[slot], cqe, slot)
+        }
+    }
+    ring.commit_cq()
+    inbound
+}
+
 fn play(mut ring: std.sys.Uring, listener: std.os.Fd, players: u64, grid: i32, hz: u64, ticks: u64) needs { std.sys.Net, std.sys.Stdio } fails { std.sys.IoError } {
     let world = World.new(players, grid)
     let inputs: Vec<Input> = Vec.filled(players, Input {})
@@ -136,34 +166,11 @@ fn play(mut ring: std.sys.Uring, listener: std.os.Fd, players: u64, grid: i32, h
             }
         }
         if ring.submit_and_wait(wait) == -std.os.EBADF { break }
-        let inbound: u64 = 0
-        loop {
-            let cqe = ring.pop_cqe()
-            if !cqe.ok { break }
-            let slot = cqe.user_data & SLOT
-            if (cqe.user_data & ACCEPT) != 0 {
-                if cqe.res >= 0 && conns.len() < players {
-                    let fd = std.os.from_raw(cqe.res)
-                    if std.sys.Net.native_fd(fd) is .Some(native) { ring.tune_tcp(native) }
-                    let _ = std.os.into_raw(move fd)
-                    conns.push(Conn { fd: cqe.res })
-                    receive(mut ring, cqe.res, conns.len() - 1)
-                    if conns.len() == players {
-                        std.sys.Stdio.write_out(b"play\n")?
-                        due = std.perf.now_ns() + period
-                    }
-                }
-                if conns.len() < players { accept(mut ring, listener) }
-            } else if (cqe.user_data & SEND) != 0 {
-                sent(mut ring, mut conns[slot], cqe, slot)
-            } else if (cqe.user_data & TIMER) != 0 {
-                armed = false
-            } else {
-                inbound += 1
-                heard(mut ring, mut conns[slot], mut inputs[slot], cqe, slot)
-            }
+        let inbound = reap(mut ring, listener, players, mut conns, mut inputs, mut armed)
+        if due == 0 && conns.len() == players {
+            std.sys.Stdio.write_out(b"play\n")?
+            due = std.perf.now_ns() + period
         }
-        ring.commit_cq()
         let now = std.perf.now_ns()
         // Every input that has arrived counts, so a tick waits until a pass brings none. A player sends one per frame.
         if due == 0 || now < due || inbound > 0 { continue }
@@ -171,6 +178,11 @@ fn play(mut ring: std.sys.Uring, listener: std.os.Fd, players: u64, grid: i32, h
         world.step(inputs)
         world.look(mut sight)
         for i in 0..players {
+            // The ring has room for 2,048 finished things. More than that overflow, and the kernel has to keep them aside.
+            if i % BATCH == 0 {
+                let _ = ring.submit_and_wait(0)
+                let _ = reap(mut ring, listener, players, mut conns, mut inputs, mut armed)
+            }
             if conns[i].fd < 0 { continue }
             if conns[i].out.len() > FULL {
                 skipped += 1

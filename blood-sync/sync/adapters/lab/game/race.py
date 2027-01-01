@@ -4,7 +4,7 @@ The server has core 2 to itself, the players share cores 4-11. One JSON line per
 import json, os, subprocess, sys, time
 
 folder, rounds = sys.argv[1], int(sys.argv[2])
-SCENES = [("spread", 2000, 64), ("spread", 4000, 90), ("spread", 6000, 110), ("crowd", 1000, 11), ("crowd", 2000, 16), ("crowd", 4000, 23)]
+SCENES = [("spread", 2000, 64), ("spread", 4000, 90), ("spread", 6000, 110), ("spread", 6600, 116), ("crowd", 1000, 11), ("crowd", 2000, 16), ("crowd", 4000, 23)]
 ORDER = ["blood", "rust-safe", "rust"]
 TICKS, port = 150, 9400
 
