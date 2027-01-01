@@ -9,10 +9,11 @@ import { extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { brotliCompressSync, gzipSync } from 'node:zlib'
 import { Sender, WebSocket, WebSocketServer } from 'ws'
-import { validNote } from '../sync/adapters/document.mjs'
+import { noteRules, validNote } from '../sync/adapters/document.mjs'
 import { Rooms } from '../sync/adapters/rooms.mjs'
 import { binary, digest, gateway } from '../sync/adapters/service/gateway.mjs'
 import { snapshots } from '../sync/adapters/service/snapshots.mjs'
+import * as drawing from './drawing-rules.mjs'
 import * as pulse from './pulse-rules.mjs'
 import { pulseSource } from './pulse-source.mjs'
 
@@ -99,7 +100,7 @@ function validateAction(value, person, app) {
   }
   if (value.kind === 'react') {
     return Object.keys(value).length === 4 && typeof value.messageId === 'string' && roomPattern.test(value.messageId) &&
-      reactions.has(value.emoji) && value.user === person.id
+      value.messageId !== '__proto__' && reactions.has(value.emoji) && value.user === person.id
   }
   return false
 }
@@ -134,7 +135,8 @@ function validateFrame(data, room, generation, person, app) {
   if (typeof frame.id !== 'string' || !roomPattern.test(frame.id)) throw Error('Invalid request ID')
   if (frame.op === 'pull' && typeof frame.after === 'string' && cursorPattern.test(frame.after)) {
     if (frame.schema !== undefined && !(typeof frame.schema === 'string' && roomPattern.test(frame.schema))) throw Error('Invalid schema')
-    return { ...envelope, id: frame.id, after: frame.after, ...frame.schema && { schema: frame.schema } }
+    if (frame.fetch !== undefined && frame.fetch !== true) throw Error('Invalid fetch')
+    return { ...envelope, id: frame.id, after: frame.after, ...frame.schema && { schema: frame.schema }, ...frame.fetch && { fetch: true } }
   }
   if (frame.op === 'push') {
     const good = edit => {
@@ -199,8 +201,21 @@ export async function startServer({
   const store = await Rooms.open(roomsDir, existing ? undefined : 1)
   store.supervise()
   const pulseTopic = digest(JSON.stringify(['pulse', 'world']))
+  // The rules of the rooms in use, by topic. The gateway only knows topics.
+  const ruled = new Map()
+  const rules = { socket: { ...drawing, reduce: drawing.change }, notes: noteRules }
+  const tenantOf = app => app === 'socket' ? 'pixelroom' : app
+  function rule(app, room) {
+    if (!rules[app]) return () => {}
+    const topic = digest(JSON.stringify([tenantOf(app), room]))
+    const entry = ruled.get(topic) ?? { rules: rules[app], count: 0 }
+    ruled.set(topic, entry)
+    entry.count++
+    return () => { if (!--entry.count) ruled.delete(topic) }
+  }
   const upstream = gateway({ store, entries: [], capacity: peopleLimit, catchupBytes: 16384, relayed: () => true, early: { saved },
-    snapshots: snapshots({ store, dir: join(dataDir, 'snapshots'), reducer: topic => topic === pulseTopic ? pulse : undefined }) })
+    snapshots: snapshots({ store, dir: join(dataDir, 'snapshots'), limit: 180000,
+      reducer: topic => topic === pulseTopic ? pulse : ruled.get(topic)?.rules }) })
   const peers = new WebSocketServer({ noServer: true, maxPayload: 90000, perMessageDeflate: false })
   const credentials = new Map()
   const staticCache = new Map()
@@ -255,7 +270,7 @@ export async function startServer({
     const key = `${app}/${id}/${room}`
     let credential = credentials.get(key)
     if (!credential) {
-      const entry = { hash: digest(randomBytes(32)), tenant: app === 'socket' ? 'pixelroom' : app, user: id, device: 'browser',
+      const entry = { hash: digest(randomBytes(32)), tenant: tenantOf(app), user: id, device: 'browser',
         rooms: [room], expires: tokenExpiry, write: true }
       credential = { entry, connections: 0, expiry: undefined }
       credentials.set(key, credential)
@@ -263,10 +278,12 @@ export async function startServer({
     }
     clearTimeout(credential.expiry)
     credential.connections++
+    const unrule = rule(app, room)
     return {
       hash: credential.entry.hash,
       tenant: credential.entry.tenant,
       release() {
+        unrule()
         if (--credential.connections) return
         // Edits already received are still saved, so the access outlives the tab for a moment.
         credential.expiry = setTimeout(() => {
@@ -300,6 +317,21 @@ export async function startServer({
       return answer(res, 200, JSON.stringify({ version }), { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
     }
     if (url.pathname === '/health' && req.method === 'GET') return answer(res, store.healthy ? 200 : 503)
+    // The state of a long room, or a piece that state left behind, for the people who may open its socket.
+    const asked = url.searchParams.has('state') && req.method === 'GET' && url.pathname.match(/^\/(socket|notes|pulse)\/([A-Za-z0-9_-]{1,64})$/)
+    if (asked) {
+      if (!readIdentity(req, secret)) return answer(res, 403)
+      const [, app, room] = asked
+      const unrule = rule(app, room)
+      try {
+        const found = await upstream.whole(tenantOf(app), room, url.searchParams.get('state'), req.headers['accept-encoding'],
+          url.searchParams.get('part') ?? undefined, url.searchParams.get('g'), url.searchParams.get('head'))
+        if (!found) return answer(res, 404, '', { 'Cache-Control': 'no-store' })
+        return answer(res, 200, found.body, { 'Content-Type': 'application/json', 'Content-Length': found.body.length,
+          'Cache-Control': found.lasting ? 'private, max-age=31536000, immutable' : 'no-store', Vary: 'Accept-Encoding',
+          ...found.encoding && { 'Content-Encoding': found.encoding } })
+      } finally { unrule() }
+    }
     const path = url.pathname === '/' ? '/index.html' : url.pathname === '/pulse' ? '/pulse.html' : url.pathname
     const contentType = mime.get(extname(path))
     if (!contentType || !/^\/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(path)) {

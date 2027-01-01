@@ -6,8 +6,11 @@ export type Options<S, A> = {
   reduce: (state: S, action: A, id: string) => S
   presence?: (value: unknown, source: string) => void
   early?: boolean
-  /** Names this reducer and its state. A server with the same name can send the state instead of a long history. */
+  /** Names this reducer and its state. A server with the same name can send the state instead of a long history.
+   * A state saved here under another name is dropped and read again. Edits waiting to be sent are kept. */
   schema?: string
+  /** Turns the state the server sent into the one this reducer uses. Without it, the state is used as it came. */
+  unpack?: (state: unknown) => S
   /** Ask the server who is in the room and for the live values it shows there. */
   stage?: boolean
 }
@@ -19,7 +22,7 @@ export type Stage = { people?: People; values: Record<string, unknown> }
 export type Status = 'connecting' | 'synced' | 'syncing' | 'offline' | 'resync' | 'denied' | 'error'
 export type Snapshot<S> = { value: S; status: Status; cursor: string; pending: number; unsaved?: number }
 type Packet<A> = { id: string; action: A }
-type Row<S, A> = { binding: string; cursor: string; state: S; outbox: Packet<A>[]; ambiguous?: string[]; recent?: string[]; held?: string[] }
+type Row<S, A> = { binding: string; cursor: string; state: S; outbox: Packet<A>[]; ambiguous?: string[]; recent?: string[]; held?: string[]; schema?: string }
 type Arrival<A> = { packet: Packet<A>; size: number; shown: boolean }
 type Early<A> = { packet: Packet<A>; size: number; born: number; seq?: bigint }
 
@@ -82,6 +85,8 @@ export function createReplica<S, A>(options: Options<S, A>) {
   }
   endpoint.pathname = endpoint.pathname.replace(/\/$/, '') + '/' + options.room
   const key = JSON.stringify([endpoint.href, options.key])
+  // The state, and the pieces it left behind, come from the same address over HTTP.
+  const whole = endpoint.href.replace(/^ws/, 'http') + '?state=' + options.schema
   const initialRow = (): Row<S, A> => ({ binding: '', cursor: '0', state: options.initial, outbox: [] })
   const listeners = new Set<() => void>()
   let row = initialRow()
@@ -242,10 +247,12 @@ export function createReplica<S, A>(options: Options<S, A>) {
     let binding = ''
     let generation = ''
     let mayLive = true
-    let pending: { op: 'pull'; id: string; after: string; schema?: string } |
+    let pending: { op: 'pull'; id: string; after: string; schema?: string; fetch?: true } |
       { op: 'push'; id: string; data: string; more?: { id: string; data: string }[] } | undefined
     let mostPushes = 1
     let schema: string | undefined
+    let mayFetch = false
+    const fetching = new AbortController()
     let dirty = true
     let firstPull = true
     // Push only while fewer than eight receipts are held. A disconnect replays the durable
@@ -282,6 +289,7 @@ export function createReplica<S, A>(options: Options<S, A>) {
     function close() {
       if (!active()) return
       connection = undefined
+      fetching.abort()
       forgetAll()
       clearTimeout(alarm)
       clearTimeout(pace)
@@ -478,7 +486,7 @@ export function createReplica<S, A>(options: Options<S, A>) {
       } else {
         dirty = false
         firstPull = false
-        pending = { op: 'pull', id: requestId(), after: row.cursor, ...schema && { schema } }
+        pending = { op: 'pull', id: requestId(), after: row.cursor, ...schema && { schema }, ...mayFetch && { fetch: true } }
         if (send(pending)) timeout()
       }
     }
@@ -505,6 +513,68 @@ export function createReplica<S, A>(options: Options<S, A>) {
       const data = encode(value, 2048)
       nextLive = performance.now() + 60
       return send({ op: 'live', data })
+    }
+
+    // Takes the state the server folded in place of the history up to `next`.
+    async function adopt(packed: unknown, next: string) {
+      const state: S = options.unpack ? options.unpack(packed) : packed as S
+      await update(record => {
+        if (record.binding !== binding) throw new Resync()
+        if (BigInt(record.cursor) < BigInt(next)) {
+          record.state = state
+          record.cursor = next
+          record.recent = []
+          // The state may already contain queued edits whose receipts were lost.
+          // Sending them again tells, so do not show them twice until then.
+          record.ambiguous = record.outbox.map(packet => packet.id)
+        }
+        retireConfirmed(record)
+        return true
+      })
+    }
+
+    // The pull stays outstanding meanwhile, so nothing else is asked and no edit is applied
+    // under the state. A slow link only makes this slow: the socket is idle and stays open.
+    async function download(after: string, head: string) {
+      let body: any
+      // However slow the link, something must arrive now and then.
+      let quiet = window.setTimeout(retryAfterDisconnect, 20000)
+      try {
+        const response = await fetch(whole + '&head=' + head, { cache: 'no-store', signal: fetching.signal })
+        if (response.status >= 500) throw Error('Unavailable')
+        if (response.ok) {
+          const reader = response.body!.getReader()
+          const chunks: Uint8Array<ArrayBuffer>[] = []
+          for (let chunk; !(chunk = await reader.read()).done;) {
+            clearTimeout(quiet)
+            quiet = window.setTimeout(retryAfterDisconnect, 20000)
+            chunks.push(chunk.value)
+          }
+          body = await new Response(new Blob(chunks)).json()
+        }
+      } catch {
+        if (active()) retryAfterDisconnect()
+        return
+      } finally {
+        clearTimeout(quiet)
+      }
+      if (!active()) return
+      try {
+        if (body && body.g !== generation) throw new Resync()
+        if (body && validSequence(body.seq) && BigInt(body.seq) > BigInt(after)) {
+          await adopt(body.state, body.seq)
+          dirty ||= BigInt(body.seq) < BigInt(head)
+        } else throw Error('No state')
+      } catch (error) {
+        if (error instanceof Resync) { if (active()) fail('resync'); return }
+        // A server without this state still has the history.
+        mayFetch = false
+        dirty = true
+      }
+      if (!active()) return
+      pending = undefined
+      publish(progress())
+      pump()
     }
 
     timeout()
@@ -596,6 +666,7 @@ export function createReplica<S, A>(options: Options<S, A>) {
         mayLive = frame.live !== false
         if (Number.isInteger(frame.batch)) mostPushes = Math.max(1, Math.min(32, frame.batch))
         if (options.schema && frame.schema === options.schema) schema = options.schema
+        mayFetch = Boolean(schema) && frame.fetch === true
         clearTimeout(alarm)
         publish('syncing')
         if (!active()) return
@@ -688,22 +759,15 @@ export function createReplica<S, A>(options: Options<S, A>) {
         return
       } else {
         const { after } = pending
+        if (frame.op === 'page' && frame.fetch === true) {
+          if (!pending.fetch || frame.after !== after || !validSequence(frame.head)) throw Error('Bad page')
+          void download(after, frame.head)
+          return
+        }
         if (frame.op === 'page' && 'state' in frame) {
           if (!pending.schema || frame.after !== after || !validSequence(frame.next) || !validSequence(frame.head) ||
               BigInt(frame.next) <= BigInt(after) || BigInt(frame.next) > BigInt(frame.head)) throw Error('Bad page')
-          await update(record => {
-            if (record.binding !== binding) throw new Resync()
-            if (BigInt(record.cursor) < BigInt(frame.next)) {
-              record.state = frame.state
-              record.cursor = frame.next
-              record.recent = []
-              // The state may already contain queued edits whose receipts were lost.
-              // Sending them again tells, so do not show them twice until then.
-              record.ambiguous = record.outbox.map(packet => packet.id)
-            }
-            retireConfirmed(record)
-            return true
-          })
+          await adopt(frame.state, frame.next)
           if (!active() || !send({ op: 'applied', next: frame.next })) return
           dirty ||= frame.next !== frame.head
           publish(progress())
@@ -771,7 +835,18 @@ export function createReplica<S, A>(options: Options<S, A>) {
             channel = new BroadcastChannel('blood-browser-v1')
             channel.onmessage = event => { if (event.data === key) void refresh() }
           }
-          await update()
+          // A state kept under another schema name has another shape, so read the room again.
+          await update(options.schema ? record => {
+            if (record.schema === options.schema) return false
+            record.schema = options.schema
+            if (record.cursor !== '0') {
+              record.state = options.initial
+              record.cursor = '0'
+              record.recent = []
+              record.ambiguous = record.outbox.map(packet => packet.id)
+            }
+            return true
+          } : undefined)
           if (stopped) return
           window.addEventListener('online', online)
           window.addEventListener('offline', offline)
@@ -847,6 +922,14 @@ export function createReplica<S, A>(options: Options<S, A>) {
       getSnapshot: () => stage,
     },
     live(value: unknown) { return connection?.live(value) ?? false },
+    /** A piece that the state left behind on the server. It never changes, so the browser may keep it. */
+    async part(name: string): Promise<unknown> {
+      const generation = row.binding && JSON.parse(row.binding)[4]
+      if (!options.schema || !generation) throw Error('Room unavailable')
+      const response = await fetch(`${whole}&g=${generation}&part=${encodeURIComponent(name)}`)
+      if (!response.ok) throw Error('Part unavailable')
+      return response.json()
+    },
     pause() {
       if (stopped || terminal) return
       paused = true

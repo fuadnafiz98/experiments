@@ -70,8 +70,31 @@ export function gateway({snapshots=null,stageEvery=100,access=()=>{},combine=fal
     const v=req.headers.authorization
     return v?.startsWith('Bearer ')?digest(v.slice(7)):''
   }
+  // Where a client that is far behind fetches the state, and the pieces the state left behind.
+  async function whole(tenant,room,schema,accept='',name,generation,head){
+    if(!snapshots||!valid(room)||!valid(schema))return
+    const topic=scoped(tenant,room),g=store.generations[store.route(topic)]
+    const accepted=accept.split(',').map(value=>value.trim().split(';')[0]),encoding=['br','gzip'].find(kind=>accepted.includes(kind))
+    if(name!==undefined){
+      if(generation!==g)return
+      const found=await snapshots.part(topic,schema,g,name,encoding)
+      return found&&{...found,lasting:true}
+    }
+    return snapshots.state(topic,schema,g,encoding,/^(0|[1-9][0-9]{0,18})$/.test(head)?BigInt(head):undefined)
+  }
+  async function serveWhole(req,res,room,query){
+    const actor=acl.get(auth(req)),params=new URLSearchParams(query)
+    if(!actor||actor.expires<=wall()||!actor.rooms.has(room)){res.writeHead(403);res.end();return}
+    const found=await whole(actor.tenant,room,params.get('state'),req.headers['accept-encoding'],params.get('part')??undefined,params.get('g'),params.get('head'))
+    if(!found){res.writeHead(404);res.end();return}
+    res.writeHead(200,{'content-type':'application/json','content-length':found.body.length,...found.encoding&&{'content-encoding':found.encoding},
+      'cache-control':found.lasting?'private, max-age=31536000, immutable':'no-store',vary:'Accept-Encoding'})
+    res.end(found.body)
+  }
   const server=https.createServer({key,cert,minVersion:'TLSv1.3',handshakeTimeout:8000,headersTimeout:10000,requestTimeout:12000},(req,res)=>{
-    if(req.url==='/metrics'&&metricsToken&&timingSafeEqual(Buffer.from(auth(req)||'0'.repeat(64)),Buffer.from(digest(metricsToken)))){
+    const asked=req.method==='GET'&&req.url.match(/^\/v1\/([A-Za-z0-9_-]{1,64})\?(state=.*)$/)
+    if(asked)serveWhole(req,res,asked[1],asked[2]).catch(()=>{counters.storageErrors++;res.headersSent?res.destroy():res.writeHead(503).end()})
+    else if(req.url==='/metrics'&&metricsToken&&timingSafeEqual(Buffer.from(auth(req)||'0'.repeat(64)),Buffer.from(digest(metricsToken)))){
       res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(stats()))
     }else if(req.url==='/ready'){
       res.writeHead(!draining&&writable()&&store.healthy!==false&&queued<limit*.9?200:503);res.end()
@@ -141,7 +164,7 @@ export function gateway({snapshots=null,stageEvery=100,access=()=>{},combine=fal
   function hello(s,extra={}){
     const schema=snapshots?.schema(s.topic)
     send(s,{op:'hello',tenant:s.actor.tenant,user:s.actor.user,device:s.actor.device,batch:mostPushes,
-      ...!(s.ws instanceof Link&&!s.ws.raw)&&{stage:true},...schema&&{schema},...early&&{early:true},...extra})
+      ...!(s.ws instanceof Link&&!s.ws.raw)&&{stage:true},...schema&&{schema,fetch:true},...early&&{early:true},...extra})
   }
   // One encoded payload per notice. Cap both retained bytes and outstanding
   // deliveries. Yield between slices to service storage replies and heartbeats.
@@ -391,16 +414,17 @@ export function gateway({snapshots=null,stageEvery=100,access=()=>{},combine=fal
     }
     if(m.op!=='pull'||typeof m.after!=='string'||! /^(0|[1-9][0-9]{0,18})$/.test(m.after))throw Error('cursor')
     if(m.schema!==undefined&&!valid(m.schema))throw Error('schema')
+    if(m.fetch!==undefined&&m.fetch!==true)throw Error('fetch')
     // Only batch requests received BEFORE dispatch. A later pull may follow
     // a new commit and must never join a read that already took its snapshot.
-    const key=JSON.stringify([s.topic,s.g,m.after,m.schema])
+    const key=JSON.stringify([s.topic,s.g,m.after,m.schema,m.fetch])
     let group=reads.get(key)
     const cost=group?1024:65549
     if(queued+cost>limit)return reject(s,m.id,'overload')
     if(!group){
       group={peers:[],cost:0}
       reads.set(key,group)
-      defer(()=>flushRead(key,group,s.topic,m.after,m.schema,s.g))
+      defer(()=>flushRead(key,group,s.topic,m.after,m.schema,s.g,m.fetch))
     }else counters.sharedPulls++
     s.busy=window
     queued+=cost
@@ -408,7 +432,7 @@ export function gateway({snapshots=null,stageEvery=100,access=()=>{},combine=fal
     group.peers.push({s,id:m.id})
     if(group.peers.length===64)reads.delete(key)
   }
-  async function flushRead(key,group,topic,after,schema,g){
+  async function flushRead(key,group,topic,after,schema,g,fetch){
     if(reads.get(key)===group)reads.delete(key)
     try{
       let frame,state
@@ -426,7 +450,11 @@ export function gateway({snapshots=null,stageEvery=100,access=()=>{},combine=fal
           deltas.push(d.toString('base64'));size+=d.length+4
         }
         frame={op:'page',after,next:String(cursor+BigInt(deltas.length)),head:String(page.head),deltas}
-        if(snapshots&&schema&&page.head-cursor>snapshots.behind){
+        // A client that can fetch gets the state over HTTP, which waits for a slow link and has no size limit.
+        // Far behind in edits, or in bytes: at least four more pages of large edits.
+        if(fetch&&snapshots&&(page.head-cursor>snapshots.behind||BigInt(deltas.length)*4n<page.head-cursor)&&snapshots.schema(topic)===schema){
+          frame={op:'page',after,next:after,head:String(page.head),deltas:[],fetch:true}
+        }else if(snapshots&&schema&&page.head-cursor>snapshots.behind){
           const snapshot=await snapshots.read(topic,schema,g,page.head).catch(()=>{snapshots.counters.snapshotErrors++})
           if(snapshot&&snapshot.seq>cursor+BigInt(deltas.length)){
             state=snapshot.text
@@ -441,7 +469,8 @@ export function gateway({snapshots=null,stageEvery=100,access=()=>{},combine=fal
       const body=JSON.stringify(envelope(group.peers[0].s,frame)).slice(1,-1)+(state===undefined?'}':`,"state":${state}}`)
       for(const {s,id} of group.peers){
         if(!authorized(s))continue
-        s.page=frame.next;s.pageAt=wall()
+        // There is nothing to apply in a reply that only says where the state is.
+        if(!frame.fetch){s.page=frame.next;s.pageAt=wall()}
         counters.pulled++
         try{send(s,Buffer.from(`{"id":${JSON.stringify(id)},${body}`))}catch{s.ws.terminate()}
       }
@@ -522,7 +551,7 @@ export function gateway({snapshots=null,stageEvery=100,access=()=>{},combine=fal
     }
   },100)
   return {
-    server:listener,stats,attach,receive,
+    server:listener,stats,attach,receive,whole,
     // Show values to everyone in a room now. They are not stored.
     stage(tenant,room,values){
       const topic=scoped(tenant,room)

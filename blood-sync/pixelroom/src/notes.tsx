@@ -1,13 +1,14 @@
 import { useState, useLayoutEffect, useRef, useEffect } from 'react'
 import { Users, Download, Undo2, Redo2, FileText } from 'lucide-react'
 import * as Y from '../../sync/adapters/node_modules/yjs'
+import { noteRules, noteSeed } from '../../sync/adapters/document.mjs'
 import { createReplica } from '../../browser/src/index'
 import { useReplica } from '../../browser/src/react'
 import { createArtwork, WIDTH, HEIGHT } from './art'
 import type { Props } from './studio'
 import type { Person } from './types'
 
-const seed='Meet at the trailhead at 7 am. Follow the river through the pines until the path opens onto the lake.\n\nWhat to bring\n•  A sketchbook and a soft pencil\n•  A picnic for the dock\n•  A warm layer for sunset\n\nField observations\n'
+const seed=noteSeed
 function initial(){
   const doc=new Y.Doc()
   doc.clientID=1
@@ -41,7 +42,7 @@ export default function Notes({me,room,control}:Props){
     Y.applyUpdate(doc,base)
     const undo=new Y.UndoManager(text,{trackedOrigins:new Set(['input'])})
     const replica=createReplica<Uint8Array,{update:string}>({
-      endpoint:'/notes',room,key:me.id+'-v1',initial:base,
+      endpoint:'/notes',room,key:me.id+'-v1',initial:base,schema:noteRules.schema,unpack:state=>decode(state as string),
       reduce:(state,a)=>Y.mergeUpdates([state,decode(a.update)]),
       presence:value=>{
         const visitor=value as Person

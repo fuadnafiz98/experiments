@@ -6,8 +6,11 @@ export type Options<S, A> = {
     reduce: (state: S, action: A, id: string) => S;
     presence?: (value: unknown, source: string) => void;
     early?: boolean;
-    /** Names this reducer and its state. A server with the same name can send the state instead of a long history. */
+    /** Names this reducer and its state. A server with the same name can send the state instead of a long history.
+     * A state saved here under another name is dropped and read again. Edits waiting to be sent are kept. */
     schema?: string;
+    /** Turns the state the server sent into the one this reducer uses. Without it, the state is used as it came. */
+    unpack?: (state: unknown) => S;
     /** Ask the server who is in the room and for the live values it shows there. */
     stage?: boolean;
 };
@@ -42,6 +45,8 @@ export declare function createReplica<S, A>(options: Options<S, A>): {
         getSnapshot: () => Stage;
     };
     live(value: unknown): boolean;
+    /** A piece that the state left behind on the server. It never changes, so the browser may keep it. */
+    part(name: string): Promise<unknown>;
     pause(): void;
     resume(): void;
     stop(): void;

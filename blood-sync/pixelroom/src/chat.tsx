@@ -1,18 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { FormEvent } from 'react'
+import { part as partSize, seeds, withLate } from '../drawing-rules.mjs'
 import type { Action, Message, Person } from './types'
 import './chat.css'
 
-const mina: Person = { id: 'demo-mina', name: 'Mina', color: '#b174ed', avatar: 1 }
-const theo: Person = { id: 'demo-theo', name: 'Theo', color: '#f1a05a', avatar: 2 }
-const demoTime = (minutes: number) => new Date().setHours(14, minutes, 0, 0)
+const demoMinutes = [41, 42, 42, 43]
 
-export const seedMessages: Message[] = [
-  { id: 'demo-1', author: mina, text: 'I gave the cabin a little red roof. What do you think? 🏡', time: demoTime(41), reactions: { '❤️': [theo.id] } },
-  { id: 'demo-2', author: theo, text: 'Love it. I’m adding a few pines along the lake.', time: demoTime(42), reactions: {} },
-  { id: 'demo-3', author: theo, text: 'The mountains look so good reflected in the water!', time: demoTime(42), reactions: {} },
-  { id: 'demo-4', author: mina, text: 'A few birds over the peaks and we’re there. 🐦', time: demoTime(43), reactions: { '✨': [theo.id] } },
-]
+export const seedMessages: Message[] = seeds.map((message, index) => ({ ...message, time: new Date().setHours(14, demoMinutes[index], 0, 0) }) as Message)
 
 const emojiChoices = ['❤️', '👍', '✨', '🎨', '😂', '🔥']
 const maxLength = 500
@@ -20,7 +14,10 @@ const maxLength = 500
 type ChatProps = {
   me: Person
   subscribe: (listener: () => void) => () => void
-  messages: () => Message[]
+  /** The latest messages, how many older ones left the room's state, and the reactions those got since. */
+  room: () => { messages: Message[]; gone: number; late: Record<string, Record<string, string[]>> }
+  /** Fetches one part of the older messages. */
+  part: (name: string) => Promise<unknown>
   send: (action: Action) => Promise<string>
   close: () => void
 }
@@ -57,7 +54,7 @@ const shadows = sprites.map(sprite => sprite.rows.flatMap((row, y) => Array.from
 })).join(','))
 
 function Avatar({ author }: { author: Person }) {
-  const index = author.id === mina.id ? 0 : author.id === theo.id ? 1 : Math.abs(Math.trunc(author.avatar)) % sprites.length || 0
+  const index = author.id === 'demo-mina' ? 0 : author.id === 'demo-theo' ? 1 : Math.abs(Math.trunc(author.avatar)) % sprites.length || 0
   return <span className="pr-chat-avatar" aria-hidden="true" style={{ backgroundColor: sprites[index].background }}>
     <span style={{ boxShadow: shadows[index] }} />
   </span>
@@ -73,15 +70,41 @@ function EmojiPicker({ choose }: { choose: (emoji: string) => void }) {
   </div>
 }
 
-export function Chat({ me, subscribe, messages: read, send, close }: ChatProps) {
-  const last = useRef<Message[]>([])
-  const messages = useSyncExternalStore(subscribe, useCallback(() => {
+const seedTimes = new Map(seedMessages.map(({ id, time }) => [id, time]))
+
+export function Chat({ me, subscribe, room: read, part, send, close }: ChatProps) {
+  const last = useRef<ReturnType<ChatProps['room']>>({ messages: [], gone: 0, late: {} })
+  const { messages, gone = 0, late = {} } = useSyncExternalStore(subscribe, useCallback(() => {
     const next = read()
     const { current } = last
-    if (next.length !== current.length || next.some((message, i) => message !== current[i])) last.current = next
+    if (next.gone !== current.gone || next.late !== current.late || next.messages.length !== current.messages.length ||
+      next.messages.some((message, i) => message !== current.messages[i])) last.current = next
     return last.current
   }, [read]))
   const [limit, setLimit] = useState(60)
+  // Older messages arrive in parts, newest first, and only as far back as somebody asked to see.
+  const [parts, setParts] = useState(() => new Map<number, Message[]>())
+  const asked = useRef(new Set<number>())
+  const [retry, setRetry] = useState(0)
+  const count = gone / partSize
+  const first = Math.max(0, count - Math.ceil(Math.max(0, limit - messages.length) / partSize))
+  useEffect(() => {
+    for (let n = count - 1; n >= first; n--) {
+      if (asked.current.has(n)) continue
+      asked.current.add(n)
+      part(String(n)).then(value => {
+        const found = (value as Message[]).map(message => seedTimes.has(message.id) ? { ...message, time: seedTimes.get(message.id)! } : message)
+        setParts(current => new Map(current).set(n, found))
+      }, () => {
+        asked.current.delete(n)
+        setError('Couldn’t load earlier messages. Try again.')
+      })
+    }
+  }, [count, first, part, retry])
+  let oldest = count
+  const older: Message[][] = []
+  while (oldest > first && parts.has(oldest - 1)) older.unshift(parts.get(--oldest)!.map(message => withLate(message, late) as Message))
+  const all = oldest < count ? [...older.flat(), ...messages] : messages
   const [draft, setDraft] = useState('')
   const [picker, setPicker] = useState('')
   const [sending, setSending] = useState(false)
@@ -130,7 +153,7 @@ export function Chat({ me, subscribe, messages: read, send, close }: ChatProps) 
     send({ kind: 'react', messageId, emoji, user: me.id }).catch(() => setError('Couldn’t add reaction. Try again.'))
   }
 
-  const visible = messages.slice(-limit)
+  const visible = all.slice(-limit)
   return <section className="pr-chat" aria-label="Room chat" onKeyDown={({ key }) => { if (key === 'Escape') setPicker('') }}>
     <header className="pr-chat-header">
       <span className="pr-chat-header-icon"><Icon name="chat" size={19} /></span>
@@ -140,7 +163,11 @@ export function Chat({ me, subscribe, messages: read, send, close }: ChatProps) 
     <div className="pr-chat-log" role="log" aria-label="Room messages" ref={log} onScroll={({ currentTarget: el }) => {
       following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
     }}>
-      {messages.length > limit && <button className="pr-chat-earlier" type="button" onClick={() => setLimit(count => count + 60)}>Show earlier messages</button>}
+      {(all.length > limit || oldest > 0) && <button className="pr-chat-earlier" type="button" onClick={() => {
+        setError('')
+        setRetry(tries => tries + 1)
+        if (all.length >= limit) setLimit(shown => shown + 60)
+      }}>Show earlier messages</button>}
       {visible.flatMap((message, index) => {
         const previous = visible[index - 1]
         const demo = message.id.startsWith('demo-')

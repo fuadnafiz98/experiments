@@ -1,8 +1,8 @@
 {
   "../browser/dist/index.js": {
-    "raw": 14992,
-    "gzip": 6057,
-    "brotli": 5549
+    "raw": 16337,
+    "gzip": 6563,
+    "brotli": 5980
   },
   "../browser/dist/react.js": {
     "raw": 196,
@@ -10,9 +10,9 @@
     "brotli": 120
   },
   "dist/app.js": {
-    "raw": 320411,
-    "gzip": 104808,
-    "brotli": 89861
+    "raw": 324281,
+    "gzip": 106338,
+    "brotli": 91131
   },
   "dist/app.css": {
     "raw": 17886,
@@ -21,8 +21,8 @@
   },
   "dist/studio.js": {
     "raw": 250603,
-    "gzip": 77942,
-    "brotli": 67091
+    "gzip": 77943,
+    "brotli": 67026
   },
   "dist/studio.css": {
     "raw": 5066,
@@ -30,9 +30,9 @@
     "brotli": 1709
   },
   "dist/pulse.js": {
-    "raw": 20881,
-    "gzip": 8805,
-    "brotli": 7989
+    "raw": 22225,
+    "gzip": 9315,
+    "brotli": 8434
   },
   "dist/pulse.css": {
     "raw": 3873,

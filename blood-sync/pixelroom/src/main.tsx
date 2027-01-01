@@ -9,6 +9,7 @@ import {
 import { createReplica } from '../../browser/src/index'
 import { useReplica } from '../../browser/src/react'
 import type { Options, Status } from '../../browser/src/index'
+import { over, reduce, schema } from '../drawing-rules.mjs'
 import { createArtwork, HEIGHT, WIDTH } from './art'
 import { Chat, seedMessages } from './chat'
 import { drawLine, flood, raster } from './painting'
@@ -16,7 +17,7 @@ import type { Cell, Point } from './painting'
 import type { Action, Message, Person } from './types'
 import './styles.css'
 
-type RoomState = { pixels: Int32Array; messages: Message[] }
+type RoomState = { pixels: Int32Array; messages: Message[]; gone: number; late: Record<string, Record<string, string[]>> }
 type Stroke = { color: number; path: number[] }
 type Presence = Person & { tab: string; x: number | null; y: number | null; stroke?: Stroke }
 type Visitor = Presence & { seen: number }
@@ -50,36 +51,10 @@ const tab = Array.from(crypto.getRandomValues(new Uint8Array(4)), byte => byte.t
 const inviteRoom = query.get('room')
 const room = inviteRoom && /^[-_a-zA-Z0-9]{1,64}$/.test(inviteRoom) ? inviteRoom : 'cabin'
 const projectName = room === 'cabin' ? 'Lakeside Cabin' : room.replace(/[-_]+/g, ' ')
-const initial: RoomState = { pixels: createArtwork(), messages: seedMessages }
+const initial: RoomState = { pixels: createArtwork(), messages: seedMessages, gone: 0, late: {} }
 const script = document.querySelector<HTMLScriptElement>('script[src*="/app.js?v="]')
 const version = script && new URL(script.src).searchParams.get('v')
 document.title = 'Pixelroom · ' + projectName
-
-function reduce(state: RoomState, action: Action, id: string): RoomState {
-  switch (action.kind) {
-    case 'draw': {
-      const pixels = state.pixels.slice()
-      for (let i = 0; i < action.pixels.length; i += 2) pixels[action.pixels[i]] = action.pixels[i + 1]
-      return { ...state, pixels }
-    }
-    case 'chat': {
-      const message = { ...action.message, id }
-      return { ...state, messages: [...state.messages, message] }
-    }
-    case 'react': {
-      const messages = state.messages.map(message => {
-        if (message.id !== action.messageId) return message
-        const users = message.reactions[action.emoji] ?? []
-        const membership = users.includes(action.user)
-          ? users.filter(user => user !== action.user)
-          : [...users, action.user]
-        return { ...message, reactions: { ...message.reactions, [action.emoji]: membership } }
-      })
-      return { ...state, messages }
-    }
-  }
-  return state
-}
 
 function store(me: Person) {
   let visitors: Visitor[] = []
@@ -125,7 +100,9 @@ function store(me: Person) {
       publish()
     })
   }
-  const replica = createReplica<RoomState,Action>({ endpoint:'/socket', room, key:me.id, initial, reduce, presence })
+  const replica = createReplica<RoomState,Action>({ endpoint:'/socket', room, key:me.id, initial, presence, schema,
+    reduce: (state, action, id) => reduce(state, action, id) as RoomState,
+    unpack: value => over(initial, value as Parameters<typeof over>[1]) as RoomState })
   return {
     replica,
     subscribe(fn: () => void) {
@@ -199,8 +176,8 @@ function Cursor({ visitor, demo = false }: { visitor: Visitor; demo?: boolean })
 }
 
 function ChatHost({ me, replica, close }: { me: Person; replica: Session['replica']; close: () => void }) {
-  const messages = useCallback(() => replica.getSnapshot().value.messages, [replica])
-  return <div className="room-chat-host"><Chat me={me} subscribe={replica.subscribe} messages={messages} send={replica.send} close={close} /></div>
+  const state = useCallback(() => replica.getSnapshot().value, [replica])
+  return <div className="room-chat-host"><Chat me={me} subscribe={replica.subscribe} room={state} part={replica.part} send={replica.send} close={close} /></div>
 }
 
 function useFit(scene: RefObject<HTMLDivElement | null>) {

@@ -52,8 +52,12 @@ import { snapshots } from '../sync/adapters/service/snapshots.mjs'
 gateway({ ...options, snapshots: snapshots({ store, dir, reducer: topic => ({ schema: 'totals-1', initial, reduce }) }) })
 ```
 
-- The state must be plain JSON, at most 128 KiB, and `initial` and `reduce` must be the same on both sides. Change the name whenever either changes. A client with another name replays the edits as before.
-- The server sends a snapshot only when a client is more than 256 edits behind and the missing edits do not fit in one page.
+- If the state is not plain JSON, give the server `pack` and `unpack`, and the client `unpack`. The server may also have `begin()`, which makes a state of its own that its `reduce` can change in place. `pixelroom/drawing-rules.mjs` shows all of them.
+- A server that says `fetch` in its hello gives the state over HTTP, at the socket's address with `?state=<schema>`. It is compressed, has no size limit, and a slow link only makes it slow. The page that serves the socket must answer that request, with `gateway.whole()`. Without it the state comes in one socket message of at most 128 KiB (`limit`, up to about 180,000 bytes), and a larger room replays its edits as before.
+- A state can leave old pieces behind, so that it stays small however long the room lives. The server's `reduce` gets `put(name, value)` as its fourth argument and the rules say with `parted(state, name)` which pieces exist. A piece never changes. `replica.part(name)` fetches one, and the browser keeps it. `pixelroom/drawing-rules.mjs` keeps the latest chat messages this way and leaves the older ones in pieces of 128.
+- A state saved in the browser under another `schema` name is dropped and read again. Edits waiting to be sent are kept.
+- `initial` and `reduce` must be the same on both sides. Change the name whenever either changes. A client with another name replays the edits as before.
+- The server sends a snapshot only when a client is more than 256 edits behind and the missing edits do not fit in one page. Over HTTP also when the missing edits need more than four pages.
 - Queued edits that may already be in the snapshot are hidden until the server confirms them, so none is counted twice.
 - Snapshots shorten joining. The server still keeps the full history on disk.
 

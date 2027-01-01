@@ -80,6 +80,35 @@ After the browser build, run `node weak-link.mjs` from this directory. Pass a pa
 
 The included comparison can be repeated with `node weak-link.mjs comparison/browser-before.js`. One paired run in `comparison/weak-link.json` took 12.68 seconds to recover with 0.1.0 and 8.94 seconds with 0.1.1. Both clients applied all eight edits once. The updated client opened three sockets including initial connection, outage recovery and lost-receipt recovery. The original opened six. This single synthetic run does not estimate tail latency or CPU and RAM at scale.
 
+## Opening long drawings
+
+Someone who is more than 256 edits behind gets the finished drawing and chat from the server instead of every past edit. The server and the browser share the rules in `drawing-rules.mjs`. Measured in the real app on one laptop, one run each, with the same pixels and chat shown before and after:
+
+| Past edits | Before | After | Received before | Received after |
+|---:|---:|---:|---:|---:|
+| 300 | 1.0 s | 0.2 s | 138 KB | 20 KB |
+| 2,000 | 5.4 s | 0.2 s | 935 KB | 26 KB |
+| 10,000 | 26.0 s | 0.2 s | 4,646 KB | 52 KB |
+
+- `node drawing-limits.mjs` repeats the table. `node drawing-test.mjs` checks offline work, newcomers, a stalled download and a server restart. `node --test drawing-rules.test.mjs` checks the rules.
+
+## Long chats and notes
+
+The state is downloaded over HTTP, so it has no size limit and a slow link only makes it slower. A room's state holds its latest 64 to 191 messages. Older ones leave in pieces of 128 that never change, and the browser fetches a piece when someone scrolls back. Notes send the finished document. Times until synced in Chromium on one laptop, single runs, second visitor:
+
+| Room | Before | After | After, CPU slowed 4x |
+|---|---:|---:|---:|
+| Chat, 10,000 messages | 19.9 s | 0.2 s | 0.7 s |
+| Chat, 100,000 messages | not run | 0.2 s (first visitor 0.7 s) | 0.7 s |
+| Chat, 10,000 messages of about 500 characters | not run | 0.5 s | 2.0 s |
+| Notes, 10,000 edits | 26.0 s | 0.5 s | 0.8 s |
+| Notes, 50,000 edits | 547 s | 0.5 s | 1.0 s |
+
+- A reaction to a message that has left the state is kept in the state, about 90 bytes each. Many of them make the room slower to open.
+- Older messages need a connection unless the browser already has that piece.
+- The full history is still kept on disk.
+- `long-rooms/chat-open.mjs` and `long-rooms/notes-open.mjs` repeat the table (`HISTORY=10000,100000`, `PROFILE=long`, `SLOW=1`). `chat-history-test.mjs`, `notes-history-test.mjs` and `upgrade-test.mjs` (`OLD=<older checkout>`) check correctness.
+
 ## Live data demo
 
 `/pulse` shows Wikipedia being edited right now, how many people are watching, and four counters anyone can tap. It uses the public Wikimedia feed, read only while someone has the page open. `PULSE_FEED=500` replaces it with 500 made-up edits a second, and `PULSE_FEED=off` turns it off.
