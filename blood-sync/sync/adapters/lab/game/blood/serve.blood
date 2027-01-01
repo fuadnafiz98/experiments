@@ -1,198 +1,92 @@
 namespace arena
 
-// serve <port> <players> <grid> <hz> <ticks>: waits for every player, then plays over TCP with io_uring on one thread.
+// serve <port> <players> <grid> <hz> <ticks>: waits for every player, then plays over TCP on one thread.
+// Every tick reads what each player has sent, plays, and writes to each player. Nothing happens in between.
 // The same design as ../rust/src/serve.rs.
 
-priv const ACCEPT: u64 = 0x1000_0000_0000_0000
-priv const SEND: u64 = 0x0800_0000_0000_0000
-priv const TIMER: u64 = 0x0400_0000_0000_0000
-priv const SLOT: u64 = 0xffff_ffff
+/// The most a player may have waiting before they miss a frame.
 priv const FULL: u64 = 65536
-priv const BATCH: u64 = 256
+priv const READ: u64 = 1020
+/// Linux sends what we have received along with the next frame, as long as that goes out within 40 ms. Once it does not,
+/// Linux acknowledges every input on its own. That costs about 13 ms a tick with 6,000 players, which keeps a slow server slow.
+priv const SLOW: u64 = 36000000
+priv const TCP_QUICKACK: i32 = 12
 
 priv struct Conn {
-    fd: i32 = -1
+    fd: std.os.Fd
+    open: bool = true
     rest: std.bytes.Bytes = std.bytes.Bytes.new()
     out: std.bytes.Bytes = std.bytes.Bytes.new()
-    from: u64 = 0
-    sending: bool = false
 }
 
-priv fn take(mut slot: std.bytes.Bytes) -> std.bytes.Bytes {
-    let taken = move slot
-    slot = std.bytes.Bytes.new()
-    taken
-}
-
-priv fn accept(mut ring: std.sys.Uring, listener: std.os.Fd) needs { std.sys.Net } {
-    if std.sys.Net.native_fd(listener) is .Some(native) {
-        if !ring.push_accept(native, ACCEPT) {
-            let _ = ring.submit_and_wait(0)
-            assert ring.push_accept(native, ACCEPT)
+/// The last whole input that has arrived.
+priv fn hear(mut conn: Conn, mut input: Input) needs { std.sys.Net } {
+    while conn.open {
+        let size = std.sys.Net.recv_upto(conn.fd, mut conn.rest, READ) catch {
+            std.sys.IoError { kind, .. } => {
+                if kind != .WouldBlock { conn.open = false }
+                return
+            }
         }
+        if size == 0 { conn.open = false }
+        let whole = conn.rest.len() & ~3
+        if whole > 0 {
+            let b = conn.rest.view_of()
+            input = Input { dx: b[whole - 4].to_i8(), dy: b[whole - 3].to_i8(), aim: b[whole - 2], fire: b[whole - 1] }
+            conn.rest.consume(whole)
+        }
+        if size < READ { return }
     }
 }
 
-priv fn receive(mut ring: std.sys.Uring, raw: i32, slot: u64) needs { std.sys.Net } {
-    let fd = std.os.from_raw(raw)
-    if std.sys.Net.native_fd(fd) is .Some(native) {
-        if !ring.push_recv_mshot(native, slot) {
-            let _ = ring.submit_and_wait(0)
-            assert ring.push_recv_mshot(native, slot)
-        }
-    }
-    let _ = std.os.into_raw(move fd)
-}
-
-priv fn push(mut ring: std.sys.Uring, raw: i32, move data: std.bytes.Bytes, from: u64, slot: u64) needs { std.sys.Net } {
-    let fd = std.os.from_raw(raw)
-    if std.sys.Net.native_fd(fd) is .Some(native) {
-        match ring.push_send(native, move data, from, SEND | slot) {
-            .Queued => ()
-            .Empty { .. } => ()
-            .Full { buf } => {
-                let _ = ring.submit_and_wait(0)
-                assert ring.push_send(native, move buf, from, SEND | slot) is .Queued
+/// Writes what fits. The rest goes out with the next tick.
+priv fn tell(mut conn: Conn) needs { std.sys.Net } {
+    let from: u64 = 0
+    while from < conn.out.len() {
+        from += std.sys.Net.send_from(conn.fd, conn.out, from) catch {
+            std.sys.IoError { kind, .. } => {
+                if kind != .WouldBlock { conn.open = false }
+                break
             }
         }
     }
-    let _ = std.os.into_raw(move fd)
+    conn.out.consume(from)
 }
 
-priv fn send(mut ring: std.sys.Uring, mut conn: Conn, slot: u64) needs { std.sys.Net } {
-    if conn.sending || conn.out.len() == 0 || conn.fd < 0 { return }
-    conn.sending = true
-    conn.from = 0
-    push(mut ring, conn.fd, take(mut conn.out), 0, slot)
-}
-
-priv fn heard(mut ring: std.sys.Uring, mut conn: Conn, mut input: Input, cqe: std.sys.UringCqe, slot: u64) needs { std.sys.Net } {
-    if cqe.res <= 0 {
-        if cqe.res == -std.os.ENOBUFS {
-            receive(mut ring, conn.fd, slot)
-        } else if conn.fd >= 0 {
-            std.sys.Net.close_quiet(std.os.from_raw(conn.fd))
-            conn.fd = -1
-        }
-        return
-    }
-    let bid = (cqe.flags >> 16).to_u16()
-    ring.copy_buf_into(bid, cqe.res.to_u32(), mut conn.rest)
-    ring.recycle_buf(bid)
-    let whole = conn.rest.len() & ~3
-    if whole > 0 {
-        let b = conn.rest.view_of()
-        input = Input { dx: b[whole - 4].to_i8(), dy: b[whole - 3].to_i8(), aim: b[whole - 2], fire: b[whole - 1] }
-        if whole == conn.rest.len() {
-            conn.rest.clear()
-        } else {
-            let rest = std.bytes.Bytes.new()
-            rest.push_bytes(conn.rest.view_of()[whole..])
-            conn.rest = move rest
-        }
-    }
-    if (cqe.flags & std.sys.URING_CQE_F_MORE) == 0 { receive(mut ring, conn.fd, slot) }
-}
-
-priv fn sent(mut ring: std.sys.Uring, mut conn: Conn, cqe: std.sys.UringCqe, slot: u64) needs { std.sys.Net } {
-    let data = ring.take_send_buf()
-    conn.sending = false
-    if cqe.res <= 0 || conn.fd < 0 { return }
-    conn.from += cqe.res.to_u64()
-    if conn.from < data.len() {
-        conn.sending = true
-        push(mut ring, conn.fd, move data, conn.from, slot)
-        return
-    }
-    if conn.out.len() == 0 {
-        data.clear()
-        conn.out = move data
-    } else {
-        send(mut ring, mut conn, slot)
-    }
-}
-
-/// Handles everything that has finished. Returns how many pieces of input there were, and lowers `armed` when the timer went off.
-priv fn reap(mut ring: std.sys.Uring, listener: std.os.Fd, players: u64, mut conns: Vec<Conn>, mut inputs: Vec<Input>, mut armed: bool) -> u64 needs { std.sys.Net } {
-    let inbound: u64 = 0
-    loop {
-        let cqe = ring.pop_cqe()
-        if !cqe.ok { break }
-        let slot = cqe.user_data & SLOT
-        if (cqe.user_data & ACCEPT) != 0 {
-            if cqe.res >= 0 && conns.len() < players {
-                let fd = std.os.from_raw(cqe.res)
-                if std.sys.Net.native_fd(fd) is .Some(native) { ring.tune_tcp(native) }
-                let _ = std.os.into_raw(move fd)
-                conns.push(Conn { fd: cqe.res })
-                receive(mut ring, cqe.res, conns.len() - 1)
-            }
-            if conns.len() < players { accept(mut ring, listener) }
-        } else if (cqe.user_data & SEND) != 0 {
-            sent(mut ring, mut conns[slot], cqe, slot)
-        } else if (cqe.user_data & TIMER) != 0 {
-            armed = false
-        } else {
-            inbound += 1
-            heard(mut ring, mut conns[slot], mut inputs[slot], cqe, slot)
-        }
-    }
-    ring.commit_cq()
-    inbound
-}
-
-fn play(mut ring: std.sys.Uring, listener: std.os.Fd, players: u64, grid: i32, hz: u64, ticks: u64) needs { std.sys.Net, std.sys.Stdio } fails { std.sys.IoError } {
+fn play(listener: std.os.Fd, mut conns: Vec<Conn>, players: u64, grid: i32, hz: u64, ticks: u64) needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.os.Libc } fails { std.sys.IoError } {
     let world = World.new(players, grid)
-    let inputs: Vec<Input> = Vec.filled(players, Input {})
     let sight = Sight.new(players)
+    let inputs: Vec<Input> = Vec.filled(players, Input {})
     let clients: Vec<Known> = []
     for _ in 0..players { clients.push(Known {}) }
-    let conns: Vec<Conn> = []
+    std.sys.Stdio.write_out(b"ready\n")?
+    for _ in 0..players { conns.push(Conn { fd: std.sys.Net.accept_nonblocking(listener)? }) }
+    std.sys.Stdio.write_out(b"play\n")?
+
     let period = 1000000000 / hz
-    let due: u64 = 0
-    let armed = false
+    let due = std.perf.now_ns() + period
     let work: Vec<u64> = Vec.with_capacity(ticks)
     let late: Vec<u64> = Vec.with_capacity(ticks)
     let skipped: u64 = 0
-    for _ in 0..4 { accept(mut ring, listener) }
-    std.sys.Stdio.write_out(b"ready\n")?
-    while work.len() < ticks {
-        let wait: u32 = 1
-        if due > 0 {
-            let now = std.perf.now_ns()
-            // Waiting for one event, even for no time at all, is what makes the kernel hand over what has arrived.
-            if !armed {
-                if ring.push_timeout(if due > now { due - now } else { 1 }, TIMER) { armed = true } else { wait = 0 }
-            }
-        }
-        if ring.submit_and_wait(wait) == -std.os.EBADF { break }
-        let inbound = reap(mut ring, listener, players, mut conns, mut inputs, mut armed)
-        if due == 0 && conns.len() == players {
-            std.sys.Stdio.write_out(b"play\n")?
-            due = std.perf.now_ns() + period
-        }
+    let last = due
+    for _ in 0..ticks {
+        let before = std.perf.now_ns()
+        if before < due { std.time.sleep(std.time.nanos(due - before)) }
         let now = std.perf.now_ns()
-        // Every input that has arrived counts, so a tick waits until a pass brings none. A player sends one per frame.
-        if due == 0 || now < due || inbound > 0 { continue }
-        late.push(now - due)
+        late.push(if now > due { now - due } else { 0 })
+        // After a slow tick, ask for acknowledgements to go along with the frames again.
+        if now > last + SLOW {
+            for conn in conns { let _ = std.os.set_option(conn.fd, std.os.IPPROTO_TCP, TCP_QUICKACK, 0) ?? () }
+        }
+        last = now
+        for i in 0..players { hear(mut conns[i], mut inputs[i]) }
         world.step(inputs)
         world.look(mut sight)
         for i in 0..players {
-            // The ring has room for 2,048 finished things. More than that overflow, and the kernel has to keep them aside.
-            if i % BATCH == 0 {
-                let _ = ring.submit_and_wait(0)
-                let _ = reap(mut ring, listener, players, mut conns, mut inputs, mut armed)
-            }
-            if conns[i].fd < 0 { continue }
-            if conns[i].out.len() > FULL {
-                skipped += 1
-                continue
-            }
-            world.view_fast(mut sight, i, mut clients[i], mut conns[i].out)
-            send(mut ring, mut conns[i], i)
+            if !conns[i].open { continue }
+            if conns[i].out.len() > FULL { skipped += 1 } else { world.view_fast(mut sight, i, mut clients[i], mut conns[i].out) }
+            tell(mut conns[i])
         }
-        // The sends belong to the tick, whichever way the ring hands them over.
-        let _ = ring.submit_and_wait(0)
         work.push(std.perf.now_ns() - now)
         due += period
     }
@@ -203,19 +97,11 @@ fn play(mut ring: std.sys.Uring, listener: std.os.Fd, players: u64, grid: i32, h
     std.sys.Stdio.write_out(line.view_of())?
 }
 
-fn serve(port: u64, players: u64, grid: i32, hz: u64, ticks: u64) needs { std.sys.Net, std.sys.Stdio } fails { std.sys.IoError } {
+fn serve(port: u64, players: u64, grid: i32, hz: u64, ticks: u64) needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.os.Libc } fails { std.sys.IoError } {
     let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(port.to_u16()), std.sys.ListenOptions { backlog: 1024 })?
     defer std.sys.Net.close_quiet(move listener)
-    let opened: Option<std.sys.Uring> = match std.sys.Net.native_fd(listener) {
-        .Some(native) => std.sys.Uring.open(native)
-        .None => .None
-    }
-    match move opened {
-        .Some(ring) => {
-            let played = (try play(mut ring, listener, players, grid, hz, ticks))
-            ring.close()
-            played?
-        }
-        .None => fail std.sys.io(.Invalid, "io_uring is not available")
-    }
+    let conns: Vec<Conn> = []
+    let played = (try play(listener, mut conns, players, grid, hz, ticks))
+    for conn in move conns { std.sys.Net.close_quiet(conn.fd) }
+    played?
 }

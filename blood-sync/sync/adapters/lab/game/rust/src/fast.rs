@@ -1,223 +1,193 @@
-// World::view tuned by hand, same bytes out, without any checks. Once a tick, `look` packs what every player looks like into one word.
-// A view measures everybody around into padded slots, so that every later pass is one flat loop. It marks who is seen now and who
-// was seen before in two bitmaps by id and walks their union once. The usual record, somebody still there who moved a little,
-// is put together in a register without a branch that depends on the data and written with one store.
+// World::view tuned by hand, same bytes out, in safe code. ../blood/fast.blood does the same.
+// Once a tick, `look` packs what every player looks like into one word. A view measures everybody around into padded slots,
+// so that every later pass is one flat loop. It marks who is seen now and who was seen before in two bitmaps by id and walks
+// their union once. Loops go over whole chunks and fixed arrays, so that the compiler can prove most bounds checks away.
 use crate::world::*;
-use std::arch::x86_64::*;
+use wide::i32x8;
 
-/// The most players there can be: ids fit in 14 bits, so a word of the bitmaps is named by one byte.
 pub const ROOM: usize = 16384;
+const SLOTS: usize = 32768;
 const FAR: i32 = 0x7fff_ffff;
-/// For every mask: where y, aim and state go in the record, in bits, and how many bytes the record has.
-const PLACE: [u32; 16] = { let mut t = [0u32; 16]; let mut m = 0u32; while m < 16 {
-    let (x, y, a) = (m & 1, m >> 1 & 1, m >> 2 & 1);
-    t[m as usize] = (8 + 8 * x) | (if a != 0 { 8 + 8 * (x + y) } else { 40 }) << 8 | (if m >> 3 != 0 { 8 + 8 * (x + y + a) } else { 40 }) << 16 | (1 + m.count_ones()) << 24;
-    m += 1 } t };
+const PLACE: [u32; 16] = [0x1282808, 0x2282810, 0x2282808, 0x3282810, 0x2280808, 0x3281010, 0x3281008, 0x4281810, 0x2082808, 0x3102810, 0x3102808, 0x4182810, 0x3100808, 0x4181010, 0x4181008, 0x5201810];
+
 pub struct Sight {
-    vis: Vec<u64>, dist: Vec<i32>, place: Vec<u32>, who: Vec<u32>, pass: Vec<u64>, bands: Vec<u32>, edge: Vec<u64>,
-    now: Vec<u64>, old: Vec<u64>, sum: Vec<u64>,
-    wid: [u8; 2 * MOST + 8], wnow: [u64; 2 * MOST + 8], wold: [u64; 2 * MOST + 8],
-    vals: [u64; MOST + 8], page: [u8; 2048],
+    vis: Box<[u64; ROOM]>, dist: Box<[i32; SLOTS]>, slot: Box<[i32; SLOTS]>, who: Box<[u32; SLOTS]>, edge: Vec<u64>,
+    pass: [u8; 4104], bands: [u32; 2048], now: [u64; 256], old: [u64; 256], sum: [u64; 4],
+    wid: [u8; 256], wnow: [u64; 256], wold: [u64; 256], vals: [u64; 128], page: [u8; 4096],
 }
 #[derive(Clone)]
-pub struct Known { words: usize, wid: [u8; MOST], bits: [u64; MOST], vals: [u64; MOST + 1] }
-impl Default for Known { fn default() -> Known { Known { words: 0, wid: [0; MOST], bits: [0; MOST], vals: [0; MOST + 1] } } }
+pub struct Known { words: usize, wid: [u8; 64], bits: [u64; 64], vals: [u64; 65] }
+impl Default for Known { fn default() -> Known { Known { words: 0, wid: [0; 64], bits: [0; 64], vals: [0; 65] } } }
 
+fn boxed<T: Copy, const N: usize>(v: T) -> Box<[T; N]> { vec![v; N].into_boxed_slice().try_into().ok().unwrap() }
 impl Sight {
     pub fn new(players: usize) -> Sight {
         assert!(players <= ROOM);
-        let words = players / 64 + 2;
-        Sight { vis: vec![0; players + 1], dist: vec![0; players + 88], place: vec![0; players + 88], who: vec![0; players + 88], pass: vec![0; players / 64 + 4], bands: vec![0; 2048], edge: Vec::new(),
-            now: vec![0; words], old: vec![0; words], sum: vec![0; words / 64 + 1],
-            wid: [0; 2 * MOST + 8], wnow: [0; 2 * MOST + 8], wold: [0; 2 * MOST + 8],
-            vals: [0; MOST + 8], page: [0; 2048] }
+        Sight { vis: boxed(0), dist: boxed(0), slot: boxed(0), who: boxed(0), edge: Vec::new(), pass: [0; 4104], bands: [0; 2048], now: [0; 256], old: [0; 256], sum: [0; 4],
+            wid: [0; 256], wnow: [0; 256], wold: [0; 256], vals: [0; 128], page: [0; 4096] }
     }
 }
 
-struct Pen(*mut u8);
-impl Pen {
+#[inline(always)]
+fn put(page: &mut [u8; 4096], at: usize, v: u8) -> usize { page[at] = v; at + 1 }
+#[inline(always)]
+fn put_varint(page: &mut [u8; 4096], mut at: usize, mut v: u32) -> usize { while v >= 128 { page[at] = v as u8 | 128; at += 1; v >>= 7 } page[at] = v as u8; at + 1 }
+#[inline(always)]
+fn put_word(page: &mut [u8; 4096], at: usize, v: u64) { page[at..at + 8].copy_from_slice(&v.to_le_bytes()) }
+
+impl Sight {
+    /// The first key, as distance << 32 | place in the grid, that is too far to be among the nearest 64.
     #[inline(always)]
-    unsafe fn byte(&mut self, b: u8) { *self.0 = b; self.0 = self.0.add(1) }
-    #[inline(always)]
-    unsafe fn varint(&mut self, mut v: u32) { while v >= 128 { self.byte(v as u8 | 128); v >>= 7 } self.byte(v as u8) }
+    fn reach(&mut self, slots: usize) -> u64 {
+        let (dist, _) = self.dist[..slots].as_chunks::<8>();
+        self.bands[..257].fill(0);
+        self.bands[2047] = 0;
+        for d in dist.as_flattened() { self.bands[(d >> 20) as usize & 2047] += 1 }
+        let (mut band, mut sum) = (0usize, 0usize);
+        while band < 256 && sum + self.bands[band] as usize <= MOST { sum += self.bands[band] as usize; band += 1 }
+        let want = MOST - sum;
+        if band == 256 || want == 0 { return (band as u64) << 52 }
+        // Only the band on the border needs an order.
+        self.edge.clear();
+        let wanted = i32x8::splat(band as i32);
+        for (j, d) in dist.iter().enumerate() {
+            let mut m = (i32x8::from_array(*d) >> 20i32).simd_eq(wanted).to_bitmask();
+            while m != 0 { let lane = m.trailing_zeros() as usize & 7; self.edge.push((d[lane] as u64) << 32 | self.slot[j * 8 + lane] as u64); m &= m - 1 }
+        }
+        self.edge.sort_unstable();
+        self.edge[want]
+    }
 }
 
 impl World {
-    /// What every player looks like this tick: x, y, aim and state in one word. Call after `step`.
     pub fn look(&self, s: &mut Sight) {
         let n = self.x.len();
+        let (gid, gx, gy) = (&self.gid[..n], &self.gx[..n], &self.gy[..n]);
         for q in 0..n {
-            unsafe {
-                let p = *self.gid.get_unchecked(q) as usize;
-                let state = *self.hp.get_unchecked(p) as u8 | ((*self.cool.get_unchecked(p) == RELOAD) as u8) << 7;
-                *s.vis.get_unchecked_mut(p) = ((*self.gx.get_unchecked(q) >> 4) as u16 as u64) | ((*self.gy.get_unchecked(q) >> 4) as u16 as u64) << 16
-                    | (*self.aim.get_unchecked(p) as u64) << 32 | (state as u64) << 40;
-            }
+            let p = gid[q] as usize;
+            let state = self.hp[p] as u8 | ((self.cool[p] == RELOAD) as u8) << 7;
+            s.vis[p & (ROOM - 1)] = ((gx[q] >> 4) as u16 as u64) | ((gy[q] >> 4) as u16 as u64) << 16 | (self.aim[p] as u64) << 32 | (state as u64) << 40;
         }
     }
 
-    #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt,popcnt")]
-    pub unsafe fn view_fast(&self, s: &mut Sight, i: usize, client: &mut Known, out: &mut Vec<u8>) {
+    pub fn view_fast(&self, s: &mut Sight, i: usize, client: &mut Known, out: &mut Vec<u8>) {
         let grid = self.side >> CELL;
-        let (px, py) = (*self.x.get_unchecked(i), *self.y.get_unchecked(i));
+        let (px, py) = (self.x[i], self.y[i]);
         let (cx, cy) = (px >> CELL, py >> CELL);
         let (x0, x1) = ((cx - SEE).max(0), (cx + SEE).min(grid - 1));
-        let (gx, gy, gid, dist, place, who, bands) = (self.gx.as_ptr(), self.gy.as_ptr(), self.gid.as_ptr(), s.dist.as_mut_ptr(), s.place.as_mut_ptr(), s.who.as_mut_ptr(), s.bands.as_mut_ptr());
-        let (vx, vy) = (_mm256_set1_epi32(px), _mm256_set1_epi32(py));
-        let (lanes, far, eight) = (_mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7), _mm256_set1_epi32(FAR), _mm256_set1_epi32(8));
-        // The distance to everybody in the cells around, row after row. A row fills whole vectors; what is past its end is far away.
+        let (vx, vy, far, eight) = (i32x8::splat(px), i32x8::splat(py), i32x8::splat(FAR), i32x8::splat(8));
         let (mut slots, mut total) = (0, 0);
         for y in (cy - SEE).max(0)..=(cy + SEE).min(grid - 1) {
             let (a, b) = self.row(grid, y, x0, x1);
-            let mut q = a;
-            let mut at = _mm256_add_epi32(_mm256_set1_epi32(a as i32), lanes);
-            let end = _mm256_set1_epi32(b as i32);
-            while q < b {
-                let dx = _mm256_sub_epi32(vx, _mm256_loadu_si256(gx.add(q) as *const _));
-                let dy = _mm256_sub_epi32(vy, _mm256_loadu_si256(gy.add(q) as *const _));
-                let d = _mm256_add_epi32(_mm256_mullo_epi32(dx, dx), _mm256_mullo_epi32(dy, dy));
-                _mm256_storeu_si256(dist.add(slots) as *mut _, _mm256_blendv_epi8(far, d, _mm256_cmpgt_epi32(end, at)));
-                _mm256_storeu_si256(place.add(slots) as *mut _, at);
-                _mm256_storeu_si256(who.add(slots) as *mut _, _mm256_loadu_si256(gid.add(q) as *const _));
-                at = _mm256_add_epi32(at, eight);
-                q += 8; slots += 8;
+            let size = (b - a + 7) & !7;
+            let (gx, gy, gid) = (self.gx[a..a + size].as_chunks::<8>().0, self.gy[a..a + size].as_chunks::<8>().0, self.gid[a..a + size].as_chunks::<8>().0);
+            let (dist, slot, who) = (s.dist[slots..slots + size].as_chunks_mut::<8>().0, s.slot[slots..slots + size].as_chunks_mut::<8>().0, s.who[slots..slots + size].as_chunks_mut::<8>().0);
+            let mut at = i32x8::splat(a as i32) + i32x8::from_array([0, 1, 2, 3, 4, 5, 6, 7]);
+            let end = i32x8::splat(b as i32);
+            for (((gx, gy), gid), ((dist, slot), who)) in gx.iter().zip(gy).zip(gid).zip(dist.iter_mut().zip(slot).zip(who)) {
+                let (dx, dy) = (vx - i32x8::from_array(*gx), vy - i32x8::from_array(*gy));
+                *dist = end.simd_gt(at).select(dx * dx + dy * dy, far).to_array();
+                *slot = at.to_array();
+                *who = *gid;
+                at += eight;
             }
+            slots += size;
             total += b - a;
         }
-        let mut limit = (SEE2 as u64) << 32;
-        if total > MOST {
-            std::ptr::write_bytes(bands, 0, 257);
-            *bands.add(2047) = 0;
-            for k in 0..slots { *bands.add((*dist.add(k) >> 20) as usize) += 1 }
-            let (mut band, mut sum) = (0usize, 0u32);
-            while band < 256 && sum + *bands.add(band) <= MOST as u32 { sum += *bands.add(band); band += 1 }
-            let want = MOST - sum as usize;
-            limit = (band as u64) << 52;
-            if band < 256 && want > 0 {
-                // Only the band on the border needs an order.
-                s.edge.clear();
-                let wanted = _mm256_set1_epi32(band as i32);
-                let mut k = 0;
-                while k < slots {
-                    let d = _mm256_loadu_si256(dist.add(k) as *const _);
-                    let mut m = _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpeq_epi32(_mm256_srai_epi32(d, 20), wanted))) as u32;
-                    while m != 0 { let t = k + m.trailing_zeros() as usize; s.edge.push((*dist.add(t) as u64) << 32 | *place.add(t) as u64); m &= m - 1 }
-                    k += 8;
-                }
-                s.edge.sort_unstable();
-                limit = *s.edge.get_unchecked(want);
-            }
-        }
+        let limit = if total > MOST { s.reach(slots) } else { (SEE2 as u64) << 32 };
         // Who is near enough, as one bit a slot.
-        let pass = s.pass.as_mut_ptr() as *mut u8;
-        let top = _mm256_set1_epi32((limit >> 32) as i32 + 1);
-        *(pass.add(slots / 8 & !7) as *mut u64) = 0;
-        let (mut k, mut left) = (0, 0);
-        while k < slots {
-            let m = _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(top, _mm256_loadu_si256(dist.add(k) as *const _)))) as u32;
-            *pass.add(k / 8) = m as u8;
+        let top = i32x8::splat((limit >> 32) as i32 + 1);
+        let last = slots / 8 & 4088;
+        s.pass[last..last + 8].fill(0);
+        let mut left = 0;
+        for (j, d) in s.dist[..slots].as_chunks::<8>().0.iter().enumerate() {
+            let m = top.simd_gt(i32x8::from_array(*d)).to_bitmask();
+            s.pass[j & 4095] = m as u8;
             left += m.count_ones();
-            k += 8;
         }
         // Who is seen now, as bits by id. `sum` has a bit for every word that is not empty.
-        let (now, sum, pass) = (s.now.as_mut_ptr(), s.sum.as_mut_ptr(), s.pass.as_ptr());
-        let (mut word, mut m) = (0, *pass);
+        let word_at = |pass: &[u8; 4104], w: usize| u64::from_le_bytes(pass[(w & 511) * 8..(w & 511) * 8 + 8].try_into().unwrap());
+        let (mut word, mut m) = (0, word_at(&s.pass, 0));
         while left > 0 {
-            while m == 0 { word += 1; m = *pass.add(word) }
-            let t = word * 64 + m.trailing_zeros() as usize;
+            while m == 0 { word += 1; m = word_at(&s.pass, word) }
+            let t = (word * 64 + m.trailing_zeros() as usize) & (SLOTS - 1);
             m &= m - 1; left -= 1;
-            let q = *place.add(t) as usize;
-            let near = (((*dist.add(t) as u64) << 32 | q as u64) < limit) as u64;
-            let id = *who.add(t) as usize;
-            *now.add(id >> 6) |= near << (id & 63); *sum.add(id >> 12) |= near << (id >> 6 & 63);
+            let near = (((s.dist[t] as u64) << 32 | s.slot[t] as u64) < limit) as u64;
+            let id = s.who[t] as usize & (ROOM - 1);
+            s.now[id >> 6] |= near << (id & 63); s.sum[id >> 12] |= near << (id >> 6 & 63);
         }
         self.tell(s, client, out);
     }
 
     #[inline(never)]
-    #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt,popcnt")]
-    unsafe fn tell(&self, s: &mut Sight, client: &mut Known, out: &mut Vec<u8>) {
-        let (now, old, sum) = (s.now.as_mut_ptr(), s.old.as_mut_ptr(), s.sum.as_mut_ptr());
-        // Who was seen last time, a word at a time.
-        for j in 0..client.words {
-            let w = *client.wid.get_unchecked(j) as usize;
-            *old.add(w) = *client.bits.get_unchecked(j); *sum.add(w >> 6) |= 1 << (w & 63);
+    fn tell(&self, s: &mut Sight, client: &mut Known, out: &mut Vec<u8>) {
+        for j in 0..client.words.min(64) {
+            let w = client.wid[j] as usize;
+            s.old[w] = client.bits[j]; s.sum[w >> 6] |= 1 << (w & 63);
         }
-        // The words that are not empty, in order, taken out and wiped, and one empty word to stop at.
-        // Those with somebody seen now are what the client remembers for next time.
-        let (mut words, mut kept) = (0, 0);
-        for g in 0..s.sum.len() {
-            let mut m = *sum.add(g);
-            *sum.add(g) = 0;
+        let (mut words, mut kept) = (0usize, 0usize);
+        for g in 0..4 {
+            let mut m = std::mem::take(&mut s.sum[g]);
             while m != 0 {
-                let w = g * 64 + m.trailing_zeros() as usize; m &= m - 1;
-                let (n, o) = (*now.add(w), *old.add(w));
-                *now.add(w) = 0; *old.add(w) = 0;
-                *s.wid.get_unchecked_mut(words) = w as u8; *s.wnow.get_unchecked_mut(words) = n; *s.wold.get_unchecked_mut(words) = o;
+                let w = (g * 64 + m.trailing_zeros() as usize) & 255; m &= m - 1;
+                let (n, o) = (std::mem::take(&mut s.now[w]), std::mem::take(&mut s.old[w]));
+                s.wid[words & 255] = w as u8; s.wnow[words & 255] = n; s.wold[words & 255] = o;
                 words += 1;
-                if n != 0 { *client.wid.get_unchecked_mut(kept) = w as u8; *client.bits.get_unchecked_mut(kept) = n; kept += 1 }
+                if n != 0 { client.wid[kept & 63] = w as u8; client.bits[kept & 63] = n; kept += 1 }
             }
         }
-        *s.wnow.get_unchecked_mut(words) = 0; *s.wold.get_unchecked_mut(words) = 0;
+        s.wnow[words & 255] = 0; s.wold[words & 255] = 0;
         client.words = kept;
-        let base = s.page.as_mut_ptr();
-        (base.add(4) as *mut u32).write_unaligned(self.tick);
-        let mut pen = Pen(base.add(8));
-        let vis = s.vis.as_ptr();
-        let (mut made, mut seen, mut before, mut at) = (0usize, 0usize, 0u32, 0usize);
+        // No more than 128 words can have somebody in them; saying so lets the loop below go unchecked.
+        let words = words.min(254);
+        s.page[4..8].copy_from_slice(&self.tick.to_le_bytes());
+        let (mut at, mut made, mut seen, mut before, mut cur) = (8usize, 0usize, 0usize, 0u32, 0usize);
         let mut u = s.wnow[0] | s.wold[0];
-        while at < words {
-            // The word after this one is fetched ahead, so that going on to it does not wait for memory.
-            let (word, n, o) = (*s.wid.get_unchecked(at), *s.wnow.get_unchecked(at), *s.wold.get_unchecked(at));
-            let after = *s.wnow.get_unchecked(at + 1) | *s.wold.get_unchecked(at + 1);
-            let bit = u.trailing_zeros();
-            let id = (word as u32) << 6 | bit;
+        while cur < words {
+            let (n, o, after) = (s.wnow[cur], s.wold[cur], s.wnow[cur + 1] | s.wold[cur + 1]);
+            let bit = u.trailing_zeros() & 63;
+            let id = (s.wid[cur] as u32) << 6 | bit;
             let (isnow, isold) = (n >> bit & 1, o >> bit & 1);
-            u &= u - 1;
-            let (v, w) = (*vis.add(id as usize), *client.vals.get_unchecked(seen));
-            *s.vals.get_unchecked_mut(made) = v;
+            u &= u.wrapping_sub(1);
+            let (v, w) = (s.vis[id as usize], client.vals[(seen & 127).min(64)]);
+            s.vals[made & 127] = v;
             made += isnow as usize; seen += isold as usize;
             let head = id.wrapping_sub(before) << 2;
             if isnow & isold != 0 {
                 let d = v ^ w;
                 let zx = zigzag((v & 0xffff) as i32 - (w & 0xffff) as i32) as u64;
                 let zy = zigzag((v >> 16 & 0xffff) as i32 - (w >> 16 & 0xffff) as i32) as u64;
-                let (turned, changed) = ((d >> 32 & 0xff != 0) as u64, (d >> 40 & 0xff != 0) as u64);
-                let mask = (zx != 0) as u64 | ((zy != 0) as u64) << 1 | turned << 2 | changed << 3;
+                let mask = (zx != 0) as u64 | ((zy != 0) as u64) << 1 | ((d >> 32 & 0xff != 0) as u64) << 2 | ((d >> 40 & 0xff != 0) as u64) << 3;
                 if mask != 0 {
                     before = id;
                     if (head as u64 | zx << 7 | zy << 7) < 1 << 14 {
-                        // One or two bytes of id, the mask, and a byte for each thing that changed: seven bytes at most.
                         let long = (head >= 128) as u64;
-                        // What did not change goes past the end of the record, where the next record overwrites it.
-                        let t = *PLACE.get_unchecked(mask as usize) as u64;
+                        let t = PLACE[mask as usize & 15] as u64;
                         let rec = mask | zx << 8 | zy << (t & 63) | (v >> 32 & 0xff) << (t >> 8 & 63) | (v >> 40 & 0xff) << (t >> 16 & 63);
                         let start = (head as u64 & 0x7f) | (0x80 | (head as u64 >> 7) << 8) & long.wrapping_neg();
-                        (pen.0 as *mut u64).write_unaligned(start | rec << (8 + 8 * long));
-                        pen.0 = pen.0.add((1 + long + (t >> 24)) as usize);
+                        put_word(&mut s.page, at & 2047, start | rec << (8 + 8 * long));
+                        at += (1 + long + (t >> 24)) as usize;
                     } else {
-                        pen.varint(head);
-                        pen.byte(mask as u8);
-                        if mask & 1 != 0 { pen.varint(zx as u32) }
-                        if mask & 2 != 0 { pen.varint(zy as u32) }
-                        if mask & 4 != 0 { pen.byte((v >> 32) as u8) }
-                        if mask & 8 != 0 { pen.byte((v >> 40) as u8) }
+                        at = put_varint(&mut s.page, at, head);
+                        at = put(&mut s.page, at, mask as u8);
+                        if mask & 1 != 0 { at = put_varint(&mut s.page, at, zx as u32) }
+                        if mask & 2 != 0 { at = put_varint(&mut s.page, at, zy as u32) }
+                        if mask & 4 != 0 { at = put(&mut s.page, at, (v >> 32) as u8) }
+                        if mask & 8 != 0 { at = put(&mut s.page, at, (v >> 40) as u8) }
                     }
                 }
             } else if isnow != 0 {
-                pen.varint(head | 1); before = id;
-                (pen.0 as *mut u64).write_unaligned(v); pen.0 = pen.0.add(6);
+                at = put_varint(&mut s.page, at, head | 1); before = id;
+                put_word(&mut s.page, at & 2047, v); at += 6;
             } else {
-                pen.varint(head | 2); before = id;
+                at = put_varint(&mut s.page, at, head | 2); before = id;
             }
-            // On to the next word when this one is used up.
             let done = u == 0;
             u = std::hint::select_unpredictable(done, after, u);
-            at += done as usize;
+            cur += done as usize;
         }
-        std::ptr::copy_nonoverlapping(s.vals.as_ptr(), client.vals.as_mut_ptr(), MOST);
-        let size = pen.0.offset_from(base) as usize;
-        (base as *mut u32).write_unaligned(size as u32 - 4);
-        out.extend_from_slice(s.page.get_unchecked(..size));
+        client.vals[..64].copy_from_slice(&s.vals[..64]);
+        s.page[..4].copy_from_slice(&(at as u32 - 4).to_le_bytes());
+        out.extend_from_slice(&s.page[..at]);
     }
 }

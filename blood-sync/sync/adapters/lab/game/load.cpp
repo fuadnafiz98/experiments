@@ -49,9 +49,11 @@ int main(int argc,char**argv){
   for(int t=0;t<threads;t++)pool.emplace_back([&,t]{
     Result&r=results[t];int ep=epoll_create1(0),left=0;std::vector<u8> buf(1<<18);
     for(int i=t;i<n;i+=threads){epoll_event e{EPOLLIN,{.u32=u32(i)}};epoll_ctl(ep,EPOLL_CTL_ADD,all[i].fd,&e);left++;}
-    epoll_event ev[256];
+    std::vector<epoll_event> ready(4096);auto ev=ready.data();
     while(left>0){
-      int got=epoll_wait(ep,ev,256,5000);if(got<=0)break;
+      // Once a millisecond, so that the server does not pay for waking a player on every frame, which it would not do over a network.
+      usleep(1000);
+      int got=epoll_wait(ep,ev,4096,5000);if(got<=0)break;
       for(int k=0;k<got;k++){
         Player&p=all[ev[k].data.u32];ssize_t m=recv(p.fd,buf.data(),buf.size(),0);
         if(m<=0){epoll_ctl(ep,EPOLL_CTL_DEL,p.fd,nullptr);left--;continue;}

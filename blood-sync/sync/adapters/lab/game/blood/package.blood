@@ -1,1 +1,1 @@
-Package { name: "arena", entry: "arena.main", caps: [.Clock, .Env, .Net, .Stdio] }
+Package { name: "arena", entry: "arena.main", caps: [.Clock, .Env, .Net, .Stdio], ffi: Ffi {} }

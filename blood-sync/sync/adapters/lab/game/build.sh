@@ -15,10 +15,9 @@ llvm-profdata merge -o "$to/profile/blood.data" "$to"/profile/blood-*.raw
 blood build --release --lto full --pgo use="$to/profile/blood.data" arena.main -o "$to/arena-blood-pgo"
 
 cd ../rust
-rust() { RUSTFLAGS="-C target-cpu=native $1" cargo build --release -q $2; cp "$CARGO_TARGET_DIR/release/arena" "$to/$3"; }
-rust "" "" arena-rust-safe
-rust "" "--features unchecked" arena-rust
-rust "-Cprofile-generate=$to/profile" "--features unchecked" profile/rust
+rust() { RUSTFLAGS="-C target-cpu=native $1" cargo build --release -q; cp "$CARGO_TARGET_DIR/release/arena" "$to/$2"; }
+rust "" arena-rust
+rust "-Cprofile-generate=$to/profile" profile/rust
 for world in 23 64; do LLVM_PROFILE_FILE="$to/profile/rust-$world.raw" "$to/profile/rust" fast 2000 $world 100; done
 "$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/llvm-profdata" merge -o "$to/profile/rust.data" "$to"/profile/rust-*.raw
-rust "-Cprofile-use=$to/profile/rust.data" "--features unchecked" arena-rust-pgo
+rust "-Cprofile-use=$to/profile/rust.data" arena-rust-pgo

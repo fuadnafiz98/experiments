@@ -55,7 +55,7 @@ priv fn sim(players: u64, grid: i32, ticks: u64, check: bool, fast: bool) needs 
 }
 
 pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow } {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let args = std.os.args()
         if args[0] == "serve" {
             serve(std.num.parse_u64(args[1])?, std.num.parse_u64(args[2])?, std.num.parse_u64(args[3])?.to_i32(), std.num.parse_u64(args[4])?, std.num.parse_u64(args[5])?)?
