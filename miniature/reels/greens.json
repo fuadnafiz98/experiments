@@ -1,0 +1,12 @@
+{
+  "rate": 24,
+  "sound": "sound/greens.m4a",
+  "dissolve": 1.25,
+  "shots": [
+    {"scene": "greencurve", "seconds": 5.75, "start": 0.0, "samples": 20},
+    {"scene": "greencab", "seconds": 7.0, "start": 0.0, "samples": 14},
+    {"scene": "greenseat", "seconds": 5.0, "start": 0.0, "samples": 14},
+    {"scene": "greenflank", "seconds": 5.5, "start": 0.0, "samples": 12, "soft": 10},
+    {"scene": "greenleave", "seconds": 6.0, "start": 0.0, "samples": 12, "soft": 10}
+  ]
+}

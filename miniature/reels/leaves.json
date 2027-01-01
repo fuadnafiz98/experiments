@@ -1,0 +1,9 @@
+{
+  "rate": 24,
+  "sound": "sound/leaves.m4a",
+  "dissolve": 0.5,
+  "shots": [
+    {"scene": "leaftunnel", "seconds": 5.25, "start": 0.0, "samples": 14, "zoom": {"from": 1.0, "to": 1.05, "at": [0.5, 0.5]}},
+    {"scene": "greenway", "seconds": 5.25, "start": 0.0, "samples": 14, "zoom": {"from": 1.04, "to": 1.0, "at": [0.46, 0.55]}}
+  ]
+}

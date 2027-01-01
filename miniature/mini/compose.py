@@ -19,7 +19,8 @@ import numpy as np
 
 from . import assets, materials, rolling
 from .geometry import Part, Path, noise2, place, terrain, text
-from .kit import buildings, homes, nature, people, rail, site, street, vehicles
+from .kit import birds, buildings, homes, nature, people, rail, site, street, vehicles
+from .kit.people import stroll
 from .stage import Finish, Lens
 
 FOLDER = File(__file__).resolve().parent.parent / "scenes"
@@ -83,9 +84,10 @@ class Scene:
     def _light(self, sheet):
         sky = sheet.get("sky", {})
         if "photo" in sky:
-            self.stage.sky_photo(sky["photo"], sky.get("strength", 1.0), sky.get("turn", 0.0), sky.get("size", "2k"), sky.get("seen", 1.0))
+            self.stage.sky_photo(sky["photo"], sky.get("strength", 1.0), sky.get("turn", 0.0), sky.get("size", "2k"), sky.get("seen", 1.0), sky.get("brightest", 4.0))
         elif sky:
             self.stage.sky(sky["top"], sky["horizon"], sky.get("strength", 1.0), seen=sky.get("seen", 1.0))
+        self.stage.air, self.stage.mirror = sheet.get("air"), sheet.get("mirror", False)
         if "sun" in sheet:
             self.stage.sun(**sheet["sun"])
 
@@ -208,8 +210,8 @@ def grass(s, area, count, height, width=0.02, colors=("#a98f60", "#dcc490", "#f6
 
 
 @piece
-def scatter(s, plant, area, count=1, size=(0.7, 1.3), sink=0.05, z=0.0, patches=0.0, patch=5.0, flat=False, seed=0):
-    """Copies of a plant or rock. patches gathers them into natural groups."""
+def scatter(s, plant, area, count=1, size=(0.7, 1.3), sink=0.05, z=0.0, patches=0.0, patch=5.0, flat=False, seed=0, wind=0.0):
+    """Copies of a plant or rock. patches gathers them into natural groups, wind sways them by some degrees."""
     q = s.spots(area, count, z)
     if patches:
         n = noise2(q[:, 0] / patch + 40, q[:, 1] / patch, seed + 9)
@@ -217,15 +219,19 @@ def scatter(s, plant, area, count=1, size=(0.7, 1.3), sink=0.05, z=0.0, patches=
     if flat:
         nature.scatter_flat(s.plant(plant), q, scale=tuple(size), seed=seed)
     else:
-        nature.scatter(s.plant(plant), q, tuple(size), seed, sink)
+        for made in nature.scatter(s.plant(plant), q, tuple(size), seed, sink):
+            if wind:
+                s.stage.sway(made, wind)
 
 
 @piece
-def plant(s, plant, at, size=1.0, turn=None, which=None):
+def plant(s, plant, at, size=1.0, turn=None, which=None, wind=0.0):
     """One plant or model at a place."""
     meshes = s.plant(plant)
     mesh = meshes[s.rng.integers(len(meshes)) if which is None else which]
-    place(mesh, tuple(s.spot(at)), s.rng.uniform(0, 360) if turn is None else turn, size)
+    made = place(mesh, tuple(s.spot(at)), s.rng.uniform(0, 360) if turn is None else turn, size)
+    if wind:
+        s.stage.sway(made, wind)
 
 
 @piece
@@ -262,13 +268,18 @@ def track(s, line, reach=None, lift=0.0, **options):
 
 
 @piece
-def train(s, train, line, front, speed=8.0, lift=0.0, reverse=False, changes=None, brake=None):
-    """A train from the trains folder with its nose at front. brake makes it stop there after that many seconds."""
+def train(s, train, line, front, speed=8.0, lift=0.0, reverse=False, changes=None, brake=None, lamps=()):
+    """A train from the trains folder with its nose at front. brake makes it stop there after that many seconds.
+
+    lamps lights lamps on the first car, each with a place from its middle, a color, a power and a size.
+    """
     path = s.line(line)
     start = s.near(path, front)
-    for offset, turned, body, extra in rolling.train(train, **(changes or {})):
+    for k, (offset, turned, body, extra) in enumerate(rolling.train(train, **(changes or {}))):
         parts = [place(m, (0, 0, 0)) for m in (body, extra) if m is not None]
         s.trains += parts
+        for item in lamps if k == 0 else ():
+            s.stage.lamp(obj=parts[0], **item)
         for obj in parts:
 
             def motion(t, offset=offset, turned=turned):
@@ -520,25 +531,39 @@ def ledge(s, edge, depth, drop, top, face):
 
 
 @piece
-def kit(s, thing, at, turn=0.0, scale=1.0, along=None, **options):
-    """A ready-made thing from the kit, such as pole, cone, cabin, shed, block or car."""
+def kit(s, thing, at, turn=0.0, scale=1.0, along=None, speed=0.0, **options):
+    """A ready-made thing from the kit, such as pole, cone, cabin, shed, block or car. speed drives it forwards."""
     turn += s.facing(along, at)
     for module in (site, street, buildings, vehicles, people, nature):
         if hasattr(module, thing):
             made = getattr(module, thing)(**{k: frozen(v) for k, v in options.items()})
             mesh = made.mesh() if hasattr(made, "vertices") and isinstance(made, Part) else made
-            place(mesh, tuple(s.spot(at)), turn, scale)
+            home = s.spot(at)
+            obj = place(mesh, tuple(home), turn, scale)
+            if speed:
+                way = np.array([math.cos(math.radians(turn)), math.sin(math.radians(turn)), 0.0])
+                s.stage.move(obj, lambda t: (tuple(home + way * speed * t), turn))
             return
     raise ValueError(f"The kit has no {thing}")
 
 
 @piece
 def crowd(s, at, seed=0, turn=None):
-    """People standing at places."""
-    folk = people.crowd(min(12, len(at)))
-    for k, q in enumerate(at):
-        made = folk[k % len(folk)]
-        place(made.mesh() if isinstance(made, Part) else made, tuple(s.spot(q)), s.rng.uniform(0, 360) if turn is None else turn + s.rng.normal(0, 25))
+    """People at places. Some walk up and down, the others stand and talk."""
+    people.gather(s.stage, [s.spot(q) for q in at], seed, turn)
+
+
+@piece
+def walk(s, people, speed=1.3):
+    """People walking. Each has at, toward and optionally speed and seed, and is at the first place at time 0."""
+    for k, item in enumerate(people):
+        stroll(s.stage, s.spot(item["at"]), s.spot(item["toward"]), item.get("speed", speed), item.get("seed", k))
+
+
+@piece
+def flock(s, at, toward, kind_of="egret", **options):
+    """Birds flying from one place towards another. See mini.kit.birds."""
+    birds.flock(s.stage, s.spot(at), s.spot(toward), kind=kind_of, **options)
 
 
 @piece
@@ -581,12 +606,14 @@ def glow(s, at, color, watts, size=1.0, gloss=True):
 
 
 def sheet(name):
-    """Read a scene sheet. like names a sheet to start from, and also adds items to it."""
-    found = json.loads((FOLDER / f"{name}.json").read_text())
+    """Read a scene sheet. like names a sheet to start from. without drops its items of
+    the named kinds or things, and also adds items to it."""
+    found = json.loads((FOLDER / f"{name}.json").read_text(encoding="utf-8"))
     if "like" not in found:
         return found
     base = sheet(found.pop("like"))
-    extra = found.pop("also", [])
+    extra, gone = found.pop("also", []), found.pop("without", [])
+    base["add"] = [q for q in base["add"] if q["kind"] not in gone and q.get("thing") not in gone]
     for key, value in found.items():
         base[key] = {**base[key], **value} if isinstance(value, dict) and isinstance(base.get(key), dict) else value
     base["add"] = base["add"] + extra
@@ -607,7 +634,7 @@ def build(name, stage):
         except TypeError as problem:
             raise ValueError(f"Item {number}, {kind}: {problem}") from problem
         PIECES[kind](s, **options)
-    if "rush" in plan:
+    if plan.get("rush"):
         stage.pose(plan["rush"].get("time", 0.0))
         stage.rush(plan["rush"]["way"], s.trains)
         stage.movers.clear()

@@ -5,7 +5,7 @@
   "lens": {"eye": [47.4, -101.6, 87.6], "turn": -25, "down": 38, "field": 26, "aperture": 2.5, "ring": 0.3,
     "blur": [[[545, 550], -50], [[545, 1320], 0], [[545, 1700], 19]]},
   "sky": {"photo": "kloofendal_48d_partly_cloudy_puresky", "strength": 0.8, "turn": 60},
-  "sun": {"azimuth": 318, "height": 47, "strength": 4.6, "color": "#ffe0b4", "softness": 1.2},
+  "sun": {"azimuth": 318, "height": 47, "strength": 8.5, "color": "#ffe0b4", "softness": 1.2},
   "finish": {"exposure": -0.05, "warmth": -0.015, "roll": 0.5, "contrast": 1.55, "saturation": 1.22, "clarity": 0.2, "vignette": 0.18, "sharpen": 0.4},
   "materials": {
     "slab": {"photo": "concrete_floor_02", "size": 7, "brightness": 1.3, "tint": "#a09384", "tint_amount": 0.55, "stain": 0.55, "bump": 0.3},
@@ -124,12 +124,6 @@
     {"kind": "canopy", "note": "right roof", "along": "first", "thick": 0.6, "top": "roof skin", "edge": "rust", "post": "black steel", "area": [[584, 1290], [735, 1301], [800, 1196], [905, 1096], [1080, 905], [1200, 770], [1200, 660], [1080, 792], [1000, 792], [880, 922], [760, 1062], [690, 1150]], "posts": [[655, 1262], [735, 1262], [790, 1185], [890, 1080], [1000, 965]]},
     {"kind": "canopy", "note": "near roof", "top": "roof skin", "edge": "rust", "post": "black steel", "height": 3.6, "area": [[-60, 1580], [55, 1562], [176, 1577], [102, 1706], [-60, 1700]], "posts": [[90, 1640]]},
     {"kind": "canopy", "note": "far roof", "top": "roof skin", "edge": "rust", "height": 4.6, "area": [[870, 700], [1045, 705], [1085, 585], [900, 590]], "posts": [[900, 680], [1040, 680]]},
-    {"kind": "patch", "area": [[266, 1203], [292, 1176], [326, 1165], [366, 1184], [330, 1188], [298, 1204]], "z": 3.94, "material": "tar sheet", "wobble": 0.35, "step": 0.18, "thick": 0.05, "seed": 1},
-    {"kind": "patch", "area": [[-4, 1328], [46, 1318], [54, 1334], [12, 1345]], "z": 3.94, "material": "tar sheet", "wobble": 0.3, "step": 0.18, "thick": 0.05, "seed": 2},
-    {"kind": "patch", "area": [[742, 1240], [752, 1226], [770, 1227], [764, 1243]], "z": 3.94, "material": "#2a3350", "wobble": 0.2, "step": 0.12, "thick": 0.05, "seed": 4},
-    {"kind": "patch", "area": [[672, 1226], [684, 1218], [694, 1222], [682, 1230]], "z": 3.94, "material": "tar sheet", "wobble": 0.12, "step": 0.1, "seed": 5},
-    {"kind": "patch", "area": [[640, 850], [690, 795], [712, 800], [660, 856]], "z": 3.94, "material": "tar sheet", "wobble": 0.3, "step": 0.2, "seed": 6},
-    {"kind": "patch", "area": [[820, 1062], [838, 1050], [848, 1058], [830, 1068]], "z": 3.94, "material": "tar sheet", "wobble": 0.15, "step": 0.1, "seed": 7},
     {"kind": "parts", "items": "roof stub", "at": [377, 1158, 3.93], "along": "first"},
     {"kind": "parts", "items": "roof stub", "at": [524, 1016, 3.93], "along": "first"},
     {"kind": "parts", "items": "roof stub", "at": [722, 1202, 3.93], "along": "first"},
@@ -138,8 +132,8 @@
     {"kind": "parts", "items": "roof stub", "at": [960, 926, 3.93], "along": "first"},
     {"kind": "parts", "note": "red post through the roof", "at": [92, 1322, 3.93], "items": [["cylinder", {"radius": 0.13, "length": 1.5, "at": [0, 0, 0.75], "material": "red oxide"}], ["cylinder", {"radius": 0.2, "length": 0.12, "at": [0, 0, 0.06], "material": "#c9c0ae"}]]},
 
-    {"kind": "train", "train": "hiroden_800", "line": "first", "front": [492, 1342], "speed": 5.5, "brake": 3.0, "reverse": true, "lift": 0.045},
-    {"kind": "traffic", "line": "lane", "speed": 7, "cars": [{"at": [1150, 1340], "color": "#e4e4e0"}, {"at": [1330, 1040], "color": "#8f1c14"}]},
+    {"kind": "train", "train": "hiroden_800", "line": "first", "front": [492, 1342], "speed": 5.5, "brake": 3.0, "reverse": true, "lift": 0.045, "lamps": [{"at": [6.64, 0.86, 1.13], "color": "#fff1d6", "power": 14, "size": 0.15}, {"at": [6.64, -0.86, 1.13], "color": "#fff1d6", "power": 14, "size": 0.15}]},
+    {"kind": "traffic", "line": "lane", "speed": 7, "cars": [{"at": [1150, 1340], "color": "#e4e4e0"}, {"at": [1330, 1040], "color": "#8f1c14"}, {"at": [1440, 860], "color": "#2f5f8f", "tall": true}, {"at": [980, 1650], "color": "#d8a23a", "taxi": true}]},
     {"kind": "wires", "line": "first", "height": 5.6, "sag": 0.12, "spacing": 16},
     {"kind": "wires", "line": "second", "height": 5.6, "sag": 0.12, "spacing": 16},
 
@@ -168,7 +162,7 @@
     {"kind": "fence", "note": "railing on the green roof", "line": "hall rail", "height": 1.5, "bars": 0.35, "color": "#6b655c", "radius": 0.05},
     {"kind": "fence", "line": "island edge", "height": 1.0, "bars": 0, "rails": 2, "color": "#b9641c", "radius": 0.045, "z": 0.15},
 
-    {"kind": "parts", "note": "red bin", "scale": 1.27, "at": [342, 1512, 0.05], "along": "second", "items": [["pill", {"size": [1.7, 1.0, 1.0], "at": [0, 0, 0.5], "material": "#4d1812", "radius": 0.06}], ["pill", {"size": [1.8, 1.1, 0.08], "at": [0, 0, 1.03], "material": "#64221a", "radius": 0.03}]]},
+    {"kind": "parts", "note": "red bin", "scale": 1.27, "at": [215, 1362, 0.2], "along": "second", "items": [["pill", {"size": [1.7, 1.0, 1.0], "at": [0, 0, 0.5], "material": "#4d1812", "radius": 0.06}], ["pill", {"size": [1.8, 1.1, 0.08], "at": [0, 0, 1.03], "material": "#64221a", "radius": 0.03}]]},
     {"kind": "parts", "items": "bench", "scale": 1.27, "at": [392, 1474, 0.05], "along": "second", "turn": 180},
     {"kind": "parts", "items": "bench", "scale": 1.27, "at": [424, 1452, 0.05], "along": "second", "turn": 180},
     {"kind": "parts", "items": "bench", "scale": 1.27, "at": [322, 1310, 0.2], "along": "first"},
@@ -200,18 +194,21 @@
 
     {"kind": "ground", "area": [[430, 650], [1080, 560], [1300, 420], [1300, 700], [900, 720], [560, 760]], "material": "yard", "top": 0.01},
     {"kind": "ground", "area": [[400, 470], [1300, 470], [1300, 330], [400, 330]], "material": "#1d1b20", "top": 0.02},
-    {"kind": "kit", "note": "yellow bus", "thing": "railcar", "at": [545, 590], "turn": 172, "length": 5.5, "width": 2.6, "height": 3.1, "floor": 0.4, "body": "#e08a10", "roof": "#e09a20", "windows": 5, "doors": 1, "wheels": false, "units": 1, "unit": "#e0a030"},
-    {"kind": "kit", "thing": "car", "at": [760, 590], "turn": 155, "color": "#2a3040"},
-    {"kind": "kit", "thing": "car", "at": [700, 640], "turn": 155, "color": "#d8d8d4"},
-    {"kind": "kit", "thing": "car", "at": [850, 660], "turn": 155, "color": "#d8a23a"},
-    {"kind": "kit", "thing": "car", "at": [560, 480], "turn": 155, "color": "#c9c4d0"},
-    {"kind": "kit", "thing": "car", "at": [690, 475], "turn": 155, "color": "#b9b4c0"},
+    {"kind": "kit", "note": "yellow bus", "thing": "railcar", "at": [545, 590], "turn": 172, "length": 5.5, "width": 2.6, "height": 3.1, "floor": 0.4, "body": "#e08a10", "roof": "#e09a20", "windows": 5, "doors": 1, "wheels": false, "units": 1, "unit": "#e0a030", "speed": 1.6},
+    {"kind": "kit", "thing": "car", "at": [760, 590], "turn": 155, "color": "#2a3040", "speed": 2.2},
+    {"kind": "kit", "thing": "car", "at": [700, 640], "turn": 155, "color": "#d8d8d4", "speed": 2.6},
+    {"kind": "kit", "thing": "car", "at": [850, 660], "turn": 155, "color": "#d8a23a", "speed": 2.4},
+    {"kind": "kit", "thing": "car", "at": [560, 480], "turn": 155, "color": "#c9c4d0", "speed": 3.0},
+    {"kind": "kit", "thing": "car", "at": [690, 475], "turn": 155, "color": "#b9b4c0", "speed": 3.0},
     {"kind": "parts", "note": "pale tower on the left", "at": [150, 455, 9], "turn": 25, "items": [["slab", {"x0": -14, "x1": 6.5, "y0": 7, "y1": 31, "z0": -9, "z1": 95, "material": "beige", "bevel": 0.1}], ["slab", {"x0": -43, "x1": -14, "y0": 5.4, "y1": 31, "z0": -9, "z1": 95, "material": "dark beige", "bevel": 0.1}]]},
     {"kind": "parts", "note": "navy tower", "at": [800, 440], "turn": 25, "items": [["slab", {"x0": -30, "x1": 30, "y0": 5, "y1": 30, "z0": 0, "z1": 6.5, "material": "#191b22", "bevel": 0.1}], ["slab", {"x0": -30, "x1": 30, "y0": 4.6, "y1": 30, "z0": 6.5, "z1": 110, "material": "navy", "bevel": 0.1}], ["box", {"size": [70, 0.3, 0.7], "at": [0, 4.5, 9.5], "material": "#2f3f5b"}], ["box", {"size": [70, 0.3, 0.7], "at": [0, 4.5, 12.5], "material": "#2f3f5b"}], ["box", {"size": [70, 0.3, 0.7], "at": [0, 4.5, 15.5], "material": "#2f3f5b"}], ["box", {"size": [70, 0.3, 0.7], "at": [0, 4.5, 18.5], "material": "#2f3f5b"}], ["box", {"size": [70, 0.3, 0.7], "at": [0, 4.5, 21.5], "material": "#2f3f5b"}], ["box", {"size": [10, 0.4, 2.2], "at": [-12, 4.4, 4.4], "material": "#3d2a22"}], ["box", {"size": [6, 0.4, 2.2], "at": [4, 4.4, 4.4], "material": "#4a3a26"}], ["box", {"size": [6, 0.4, 2.0], "at": [15, 4.4, 4.4], "material": "#372226"}]]},
 
-    {"kind": "scatter", "plant": "hedge", "area": [[828, 1385], [846, 1372], [838, 1470], [800, 1560], [752, 1650], [722, 1716], [702, 1716], [770, 1600], [812, 1500]], "count": 16, "size": [0.45, 0.9], "z": 0.15, "seed": 3},
-    {"kind": "scatter", "plant": "weeds", "area": [[840, 1340], [866, 1330], [850, 1460], [770, 1630], [700, 1750], [690, 1740], [800, 1550]], "count": 120, "size": [0.4, 1.0], "z": 0.1, "seed": 4},
-    {"kind": "scatter", "plant": "hedge", "area": [[690, 1760], [740, 1650], [700, 1650], [640, 1770]], "count": 6, "size": [0.6, 1.0], "seed": 6},
-    {"kind": "ledge", "note": "white window ledge near the lens", "edge": [[135, 1748], [1200, 1905]], "depth": 99, "drop": 34, "top": "#cfcdc7", "face": "#8d8a84"}
+    {"kind": "scatter", "plant": "hedge", "area": [[828, 1385], [846, 1372], [838, 1470], [800, 1560], [752, 1650], [722, 1716], [702, 1716], [770, 1600], [812, 1500]], "count": 16, "size": [0.45, 0.9], "z": 0.15, "seed": 3, "wind": 1.0},
+    {"kind": "scatter", "plant": "weeds", "area": [[840, 1340], [866, 1330], [850, 1460], [770, 1630], [700, 1750], [690, 1740], [800, 1550]], "count": 120, "size": [0.4, 1.0], "z": 0.1, "seed": 4, "wind": 2.5},
+    {"kind": "scatter", "plant": "hedge", "area": [[690, 1760], [740, 1650], [700, 1650], [640, 1770]], "count": 6, "size": [0.6, 1.0], "seed": 6, "wind": 1.0},
+    {"kind": "ledge", "note": "white window ledge near the lens", "edge": [[135, 1748], [1200, 1905]], "depth": 99, "drop": 34, "top": "#cfcdc7", "face": "#8d8a84"},
+    {"kind": "train", "train": "hiroden_800", "line": "second", "front": [260, 1590], "speed": 5, "reverse": true, "lift": 0.045},
+    {"kind": "flock", "note": "pigeons", "at": {"x": 520, "y": 1250, "z": 9}, "toward": {"x": 760, "y": 1000, "z": 10}, "kind_of": "pigeon", "count": 9, "speed": 8, "spread": 2.4, "size": 1.5, "seed": 2},
+    {"kind": "walk", "people": [{"at": [250, 1372, 0.2], "toward": [120, 1430, 0.2], "seed": 41}, {"at": [100, 1440, 0.2], "toward": [260, 1366, 0.2], "seed": 42}, {"at": [180, 1400, 0.2], "toward": [60, 1450, 0.2], "speed": 1.6, "seed": 43}, {"at": [800, 1330, 0.2], "toward": [740, 1450, 0.2], "seed": 44}, {"at": [745, 1420, 0.2], "toward": [810, 1300, 0.2], "speed": 1.5, "seed": 45}, {"at": [830, 1240, 0.2], "toward": [900, 1130, 0.2], "seed": 46}]}
   ]
 }

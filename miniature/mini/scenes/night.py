@@ -5,12 +5,13 @@ The layout is traced from a reference picture in 1080 x 1920 pixels, like the tr
 
 import math
 
+import bpy
 import numpy as np
 
 from .. import rolling
 from ..geometry import Part, Path, place
 from ..kit import people, site, street, vehicles
-from ..materials import enamel, light, photo, wet_road
+from ..materials import clear_pane, enamel, light, photo, wet_road
 from ..stage import Finish, Lens
 
 RED, AMBER, WHITE, CYAN = "#ff2408", "#ff9a2a", "#fff3dc", "#9fe6ff"
@@ -163,7 +164,7 @@ def build(stage):
         for side in (-1, 1):
             if back:
                 stage.lamp((-2.24, side * 0.6, 0.84), "#ff4a14" if y > 1240 else RED, power, 0.3, obj)
-                stage.lamp((-2.24, side * 0.5, 0.82), "#ffc02a" if blink else "#ff3a10", power * (0.9 if blink else 0.6), 0.17, obj)
+                stage.lamp((-2.24, side * 0.5, 0.82), "#ffc02a" if blink else "#ff3a10", power * (0.9 if blink else 0.6), 0.17, obj, (x % 97) / 97 if blink else None)
             else:
                 stage.lamp((2.24, side * 0.58, 0.68), "#f1ecff", power * 2.2, 0.24, obj)
         if back:
@@ -179,15 +180,17 @@ def build(stage):
     ahead = 97
     for x, y, tall, blink in ((8, 1016, False, False), (45, 1034, True, True), (66, 1078, False, True), (4, 1072, True, False), (20, 1130, False, False), (122, 1146, False, True), (120, 1206, True, True), (10, 1200, True, False), (64, 1318, False, False), (230, 1334, False, False)):
         drive(x, y, ahead + rng.uniform(-3, 3), tall=tall, blink=blink, color="#e6e4de" if y > 1140 else None, speed=4.5)
-    ahead_car = drive(405, 1515, 100, color="#ececea", power=7, speed=4.5)
-    drive(306, 1690, 95, color="#e4e6e8", tall=True, power=11, speed=4.5)
-    drive(812, 2010, 100, color="#e9e9e6", power=12, speed=4.5)
-    stage.lamp((-2.1, 0.86, 0.95), "#ff8a1e", 9, 0.4, ahead_car)
+    ahead_car = drive(405, 1515, 100, color="#ececea", power=22, speed=4.5)
+    drive(306, 1690, 95, color="#e4e6e8", tall=True, power=30, speed=4.5)
+    drive(812, 2010, 100, color="#e9e9e6", power=30, speed=4.5)
+    drive(560, 2420, 98, color="#b9bcc0", power=30, speed=6.0)
+    drive(980, 2900, 100, color="#7d2018", tall=True, power=30, speed=4.5)
+    stage.lamp((-2.1, 0.86, 0.95), "#ff8a1e", 24, 0.3, ahead_car, 0.1)
     for x, y, blink, taxi, tall, tone in ((268, 932, False, False, True, "#7d2018"), (300, 956, True, False, True, "#7d2018"), (340, 984, False, False, False, "#8d8f90"), (380, 1012, True, True, False, "#2a2c31"), (425, 1044, False, False, False, "#d9d9d6"), (478, 1084, True, True, False, "#5a2018"), (545, 1138, True, False, False, "#efefec")):
         near = int(np.argmin(np.linalg.norm(barrier.points[:, :2] - at(x, y)[:2], axis=1)))
         drive(x, y, barrier.pose(barrier.distance[near], 6.0)[1] + 180, where=at, power=15, blink=blink, taxi=taxi, tall=tall, color=tone, speed=1.6)
     for x, y, back in ((885, 1150, False), (1035, 1155, False), (940, 1196, False), (1066, 1216, False), (1050, 1120, True)):
-        drive(x, y, -70 if not back else 100, back, where=at, power=20)
+        drive(x, y, -70 if not back else 100, back, where=at, power=20, speed=1.8 if back else -1.8)
 
     def tram(name, light_inside):
         made = rolling.train(name, interior={"light": light_inside, "people": 8}, finish={"rain": 0.5, "sign": 24.0, "tint": "#d3dad8", "dirt": 0.3}, lamp_power=4.0)
@@ -204,7 +207,7 @@ def build(stage):
         track = Path([tuple((b - way * 60)[:2]), tuple((a + way * 120)[:2])], smooth=False)
         route.append(track)
         start = 60 + float(np.linalg.norm(a - b))
-        speed = 2.5 if car is right_tram else 0.0
+        speed = 2.5 if car is right_tram else 1.1
         for offset, turned, obj in car:
 
             def motion(t, offset=offset, turned=turned, track=track, start=start, speed=speed):
@@ -248,9 +251,13 @@ def build(stage):
     hoarding.object()
     for x, y, watts in ((690, 1050, 190), (745, 1090, 260), (560, 1060, 90)):
         stage.glow(tuple(np.array(at(x, y)) + (-0.6, -1.4, 1.3)), "#ff7a1e", watts, 0.4)
-    base, upper = vehicles.excavator(78, -32, -30, "#f08a12")
     spot = at(752, 965)
-    place(base.mesh(), spot, 75, 0.62), place(upper.mesh(), spot, 75, 0.62)
+    place(vehicles.excavator(78, -32, -30, "#f08a12")[0].mesh(), spot, 75, 0.62)
+    digs = []
+    for k in range(120):
+        a = 2 * math.pi * k / 120
+        digs.append(vehicles.excavator(66 + 14 * math.sin(a), -46 + 20 * math.sin(a - 0.9), -45 + 35 * math.sin(a - 1.6), "#f08a12")[1].mesh())
+    stage.act(lambda t: (spot, 75 + 38 * math.sin(2 * math.pi * t / 7 + 0.6)), digs, lambda t: t / 5, 0.62)
     stage.glow((spot[0] - 3, spot[1] - 6, 6), "#ffd9a0", 700, 0.6)
 
     poles = Part("poles")
@@ -326,11 +333,19 @@ def build(stage):
     balls = [(45, 58, WHITE, 300), (28, 52, CYAN, 160), (95, 55, "#c9d4d8", 60), (60, 150, "#ff8a1e", 110), (0, 245, "#ff8a1e", 110), (30, 245, "#ff8a1e", 60), (85, 243, WHITE, 90), (108, 243, WHITE, 120), (160, 245, "#ff8a1e", 80), (195, 245, "#ff8a1e", 90), (300, 275, "#e4ecff", 170), (326, 275, WHITE, 200), (352, 275, "#dfe8ff", 150), (468, 262, "#ff7a14", 150), (100, 340, "#c9c4bc", 26), (112, 385, "#c9c4bc", 34), (0, 345, "#e8f0ea", 70), (0, 465, WHITE, 60), (87, 467, WHITE, 60), (448, 448, "#e4f0f4", 160), (328, 470, "#ff7a1c", 90), (300, 445, "#ff8a2a", 60), (465, 435, "#ff6a10", 110), (390, 522, "#e8b88a", 90), (725, 582, "#e8c9a0", 90), (778, 575, "#ff8a1e", 140), (828, 572, "#ffa02a", 170), (870, 565, "#e8761e", 110), (722, 252, "#ffb04a", 130), (755, 258, "#ffb85a", 130), (775, 262, "#ffa23a", 90)]
     for x, y, color, power in balls:
         stage.lamp(up(x, y, d - 8), color, min(power, 130) * 0.04, 1.6)
+    for x, y, deep, color, power, speed in ((330, 668, 236, "#fff1d2", 22, 9), (520, 668, 236, "#fff1d2", 22, 9), (760, 668, 236, "#fff1d2", 22, 9), (420, 682, 233, RED, 18, -8), (610, 682, 233, RED, 18, -8), (850, 682, 233, "#ff6a2a", 18, -8), (250, 632, 300, "#ffd9a0", 26, 6), (640, 632, 300, "#e4f0ff", 26, 6)):
+        home = np.array(up(x, y, deep))
+        far_car = bpy.data.objects.new("far car", None)
+        stage.scene.collection.objects.link(far_car)
+        stage.move(far_car, lambda t, home=home, speed=speed: (tuple(home + (speed * t, 0, 0)), 0.0))
+        stage.lamp((0, 0, 0), color, power, 0.5, far_car)
+    for x, y, color, late in ((498, 150, "#ff3010", 0.1), (706, 74, "#ff3010", 0.6), (285, 122, "#ff3010", 0.35)):
+        stage.lamp(up(x, y, d - 8), color, 5, 1.2, None, late)
     street_lights = [(20, 548, "#fff6cf"), (50, 555, WHITE), (78, 560, WHITE), (30, 572, "#e8ffff"), (110, 572, WHITE), (148, 572, "#dffcff"), (34, 620, "#e4ecf4"), (88, 620, "#d8ccb8"), (240, 622, WHITE), (245, 638, "#fff2dc"), (216, 712, "#dfe4e4"), (300, 602, "#cffcff"), (325, 588, "#dffcff"), (350, 590, WHITE), (375, 590, "#dffcff"), (400, 602, "#cffcff"), (318, 632, "#bff4ff"), (345, 632, "#bff4ff"), (430, 652, "#ffd23a"), (455, 652, "#ffd84a"), (472, 635, "#cfeaff"), (478, 668, "#cfeaff"), (520, 652, "#ffe04a"), (552, 652, "#ffd23a"), (582, 652, "#ffd84a"), (505, 632, "#f4ffe0"), (608, 632, "#fff8d0"), (648, 652, "#ffd02a"), (700, 645, "#cff4ff"), (745, 650, "#ffe88a"), (800, 645, "#f0ff9a"), (835, 648, "#fff2b0"), (862, 668, "#fff8d8")]
     for x, y, color in street_lights:
         stage.lamp(up(x, y, 258), color, rng.uniform(2.0, 5.0), 1.1)
 
-    shop = Part("shops")
+    shop, windows = Part("shops"), []
     a, b = np.array(at(868, 985)), np.array(at(1200, 1075))
     heading = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
     long = float(np.linalg.norm(b - a))
@@ -343,15 +358,20 @@ def build(stage):
         for z in (6.4, 10.6):
             shop.slab(-0.25, long + 6, -0.3, 0.1, z, z + 0.5, enamel("#a19c98", 0.4, 0.3), 0.03)
         for k, x in enumerate(np.arange(0.9, long + 4, 2.3)):
-            shop.box((2.0, 0.1, 2.8), (x + 0.6, 0.72, 1.7), light(["#5fd8ff", "#7fe4ff", "#ffe2b0", "#ffd9a0", "#fff0d0", "#ffcf90"][k % 6], [2.6, 2.2, 1.2, 0.8, 1.6, 1.0][k % 6]), 0.02)
+            shop.box((2.0, 0.02, 2.8), (x + 0.6, 0.5, 1.7), clear_pane(gloss=0.35), 0)
+            shop.box((2.0, 0.06, 0.16), (x + 0.6, 0.62, 3.2), light(["#5fd8ff", "#ffe2b0", "#fff0d0"][k % 3], 6.0), 0.01)
+            windows.append((x + 0.6, ("shelves", "cafe", "shelves", "laundry", "cafe", "screen")[k % 6], k))
             shop.box((0.1, 0.2, 3.4), (x - 0.5, 0.65, 1.7), dark, 0.01)
     shop.object()
     turn = math.radians(heading)
+    for u, kind, k in windows:
+        spot = a + np.array([math.cos(turn) * u - math.sin(turn) * 0.72, math.sin(turn) * u + math.cos(turn) * 0.72, 1.7])
+        place(street.interior(2.0, 2.8, kind, k, 3.0), tuple(spot), heading)
     for u, w, h, words, back, ink, power in ((3.0, 4.6, 1.15, "SALON", "#1a0503", "#ff2a10", 9.0), (long * 0.72, 5.0, 1.05, "HC CAFE", "#0c0d12", "#f4f6ff", 7.0)):
         spot = a + np.array([math.cos(turn) * u + math.sin(turn) * 0.7, math.sin(turn) * u - math.cos(turn) * 0.7, 4.1])
         place(street.sign(w, h, words, back, ink, power), tuple(spot), heading)
     c = a + (b - a) * 0.2
-    stage.glow(tuple(c + (0, -2.5, 2.2)), "#66d8ff", 420, 1.0)
+    stage.glow(tuple(c + (0, -2.5, 2.2)), "#66d8ff", 420, 1.0, False)
     board = Part("white sign")
     panel(866, 590, 988, 668, 118, light("#f1fff8", 3.2), 0.5, board)
     panel(860, 584, 994, 674, 118.6, dark, 0.8, board)
@@ -359,9 +379,9 @@ def build(stage):
     board.object()
 
     walkers = ((652, 905), (690, 915), (720, 902), (905, 1005), (930, 1012), (850, 1015), (880, 1020), (1000, 1035), (1040, 1050), (640, 940), (905, 1040), (965, 1050), (1010, 1075), (225, 865))
-    folk = people.crowd(8)
-    for k, (x, y) in enumerate(walkers):
-        place(folk[k % len(folk)], at(x, y), rng.uniform(0, 360))
+    for k, (x, y, u, v) in enumerate(((880, 1006, 1040, 1046), (1060, 1062, 900, 1020), (930, 1030, 1070, 1068), (1020, 1040, 860, 1000), (850, 1024, 960, 1056), (700, 920, 660, 960), (640, 930, 720, 915))):
+        people.stroll(stage, at(x, y), at(u, v), (1.4, 1.2, 1.6, 1.3, 1.1, 1.2, 1.4)[k], k + 20)
+    people.gather(stage, [at(x, y) for x, y in walkers], 60, height=lambda x, y: rise(y))
     for x, y in ((40, 965), (66, 975), (95, 990)):
         site.cone().object(tuple(low(x, y)), 0)
     clutter = Part("site clutter")
@@ -371,14 +391,15 @@ def build(stage):
         clutter.box(tuple(size), tuple(np.array(at(x, y)) + (0, 0, size[2] / 2)), enamel(["#2a2c30", "#5a5c60", "#1f3f7a", "#8a8c8e", "#7a3a24"][rng.integers(5)], 0.4, 0.5), 0.05, (0, 0, rng.uniform(0, 180)))
     clutter.object()
     for x, y, color, watts, high in ((820, 1350, "#eef0f6", 2000, 12), (980, 1200, "#efeaff", 1400, 11), (620, 1400, "#eef0f6", 300, 10), (900, 1550, "#eef0f6", 1300, 10), (200, 1600, "#eef0f6", 420, 8), (760, 1260, "#f0f0f6", 5200, 11), (640, 1150, "#f0f0f6", 900, 9), (960, 1480, "#f0f0f6", 4200, 9), (120, 950, "#ff8a5a", 900, 8), (500, 850, "#f1e8e2", 700, 14), (470, 1010, "#eef0f6", 620, 8), (330, 960, "#eef0f6", 900, 8), (170, 1130, "#ff5a26", 420, 2.2), (300, 1230, "#ff5a26", 330, 2.0), (90, 1070, "#ff5a26", 420, 2.2), (240, 1180, "#ff6a30", 380, 2.2)):
-        stage.glow(tuple(np.array(low(x, y) if x < 450 else at(x, y)) + (0, 0, high)), color, watts, 1.2, high < 5)
+        fill = 0.45 if high > 5 else 1.0
+        stage.glow(tuple(np.array(low(x, y) if x < 450 else at(x, y)) + (0, 0, high)), color, watts * fill, 1.2, high < 5)
     for u, watts, color in ((0.3, 5200, "#ffd2b0"), (1.0, 4200, "#ffb890"), (1.8, 2600, "#ff8a50"), (2.6, 1700, "#ff6a34"), (3.5, 1200, "#ff6a34"), (4.4, 1000, "#ffc8a0")):
         k = int(u)
         c, b = crown[k] * (1 - u + k) + crown[k + 1] * (u - k), foot[k] * (1 - u + k) + foot[k + 1] * (u - k)
         stage.glow(tuple((c + b) / 2 + (-9.5, -8.0, 1.5)), color, watts, 1.0, False)
-    stage.glow((-6, 24, 15), "#e9ecf4", 1500, 3.0, False)
+    stage.glow((-6, 24, 15), "#e9ecf4", 700, 3.0, False)
     for x, y, watts in ((560, 1420, 700), (760, 1620, 700), (980, 1830, 600)):
-        stage.glow(tuple(low(x, y, 3.2) + (-2.5, -3.0, 0)), "#efeceb", watts, 1.2, False)
+        stage.glow(tuple(low(x, y, 3.2) + (-2.5, -3.0, 0)), "#efeceb", watts * 0.4, 1.2, False)
     for x, y, watts in ((600, 470, 6000), (120, 420, 9000)):
         stage.glow(up(x, y, 150), "#efe6dc", watts, 6.0, False)
     wall_way = np.array([math.sin(turn), -math.cos(turn), 0])

@@ -82,6 +82,7 @@ class Part:
         self.smooth = []
         self.materials = []
         self.count = 0
+        self.skins = []
         self.stack = [np.eye(4)]
 
     @contextmanager
@@ -259,15 +260,24 @@ class Part:
 
     def mesh(self):
         """Create the Blender mesh."""
-        return mesh_from_arrays(self.name, np.concatenate(self.vertices), self.faces, self.materials, self.face_materials, self.smooth)
+        uv = None
+        if self.skins:
+            starts = np.r_[0, np.cumsum([len(f) for f in self.faces])]
+            uv = np.zeros((starts[-1], 2), np.float32)
+            for face, corners in self.skins:
+                uv[starts[face] : starts[face] + len(corners)] = corners
+        return mesh_from_arrays(self.name, np.concatenate(self.vertices), self.faces, self.materials, self.face_materials, self.smooth, uv)
 
     def object(self, at=(0, 0, 0), heading=0.0):
         """Create and link a Blender object."""
         return place(self.mesh(), at, heading)
 
 
-def mesh_from_arrays(name, vertices, faces, materials, face_materials=None, smooth=False):
-    """Create a mesh quickly from an array of vertices and a list or array of faces."""
+def mesh_from_arrays(name, vertices, faces, materials, face_materials=None, smooth=False, uv=None):
+    """Create a mesh quickly from an array of vertices and a list or array of faces.
+
+    uv gives every corner of every face its place in a picture.
+    """
     mesh = bpy.data.meshes.new(name)
     mesh.vertices.add(len(vertices))
     mesh.vertices.foreach_set("co", np.asarray(vertices, np.float32).ravel())
@@ -285,6 +295,8 @@ def mesh_from_arrays(name, vertices, faces, materials, face_materials=None, smoo
         mesh.materials.append(material)
     if face_materials is not None:
         mesh.polygons.foreach_set("material_index", np.asarray(face_materials, np.int32))
+    if uv is not None:
+        mesh.uv_layers.new(name="UVMap").uv.foreach_set("vector", np.asarray(uv, np.float32).ravel())
     mesh.update(calc_edges=True)
     flags = np.broadcast_to(np.asarray(smooth, bool), (len(sizes),))
     mesh.polygons.foreach_set("use_smooth", flags.copy())

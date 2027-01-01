@@ -25,7 +25,7 @@ def _get(url, path):
 
 def files(name):
     """Return the file list of an asset."""
-    return json.loads(_get(API + name, CACHE / "index" / f"{name}.json").read_text())
+    return json.loads(_get(API + name, CACHE / "index" / f"{name}.json").read_text(encoding="utf-8"))
 
 
 def texture(name, size="2k"):

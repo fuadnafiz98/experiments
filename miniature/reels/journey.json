@@ -1,0 +1,12 @@
+{
+  "rate": 24,
+  "sound": "sound/journey.m4a",
+  "dissolve": 0.5,
+  "shots": [
+    {"scene": "grove", "seconds": 5.5, "start": 0.0, "samples": 14, "zoom": {"from": 1.0, "to": 1.05, "at": [0.5, 0.5]}},
+    {"scene": "clearing", "seconds": 6.0, "start": -5.2083333, "samples": 24, "dissolve": 0.8},
+    {"scene": "plumcurve", "seconds": 6.0, "start": 0.0, "samples": 24, "zoom": {"from": 1.0, "to": 1.04, "at": [0.5, 0.45]}, "dissolve": 0.8},
+    {"scene": "vetchfield", "seconds": 6.0, "start": 0.0, "samples": 24, "zoom": {"from": 1.04, "to": 1.0, "at": [0.5, 0.45]}, "dissolve": 1.0, "match": {"before": [0.646, 0.102], "after": [0.573, 0.166], "meet": [0.646, 0.102], "sizes": [1.0, 1.135], "frames": 36}},
+    {"scene": "fujistation", "seconds": 8.0, "start": 0.0, "samples": 24, "zoom": {"from": 1.0, "to": 1.05, "at": [0.5, 0.5]}, "dissolve": 1.0, "match": {"before": [0.568, 0.175], "after": [0.425, 0.136], "meet": [0.497, 0.156], "sizes": [1.17, 1.17], "frames": 36}}
+  ]
+}

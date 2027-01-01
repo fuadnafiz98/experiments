@@ -27,7 +27,7 @@ FACES = ("left", "right", "front", "rear", "roof")
 
 def spec(name):
     """Read a spec sheet."""
-    return json.loads((FOLDER / f"{name}.json").read_text())
+    return json.loads((FOLDER / f"{name}.json").read_text(encoding="utf-8"))
 
 
 def names():
@@ -725,14 +725,13 @@ def _seats(p, car):
         p.pill((0.1, 0.45, 0.6), (desk - 0.98, 0, floor + 0.9), dark, 0.03)
     crowd = room.get("people", 0)
     if crowd:
-        from .kit.people import person
+        from .kit import citizens
 
         for k in range(crowd):
             driver = k == 0 and front > 0.9
-            who = person(k + 40, "stand", bag=False)
-            spot = (half - front * 0.62, 0.0) if driver else (rng.uniform(a + 0.4, b - 0.4), rng.uniform(-inner * 0.6, inner * 0.6))
+            spot = (half - front * 0.62, room.get("driver", 0.0)) if driver else (rng.uniform(a + 0.4, b - 0.4), rng.uniform(-inner * 0.6, inner * 0.6))
             with p.at((spot[0], spot[1], floor), (0, 0, 0 if driver else rng.uniform(0, 360)), 0.97 if not driver else 0.86):
-                p.merge(who)
+                citizens.stand_in(p, k + 1, int(rng.integers(citizens.REST_FRAMES)))
 
 
 def _touch(tree, at, size):

@@ -188,9 +188,11 @@ def spread(x0, x1, y0, y1, count, seed=0, height=None, keep=None):
 def scatter(meshes, points, scale=(0.75, 1.25), seed=0, sink=0.0):
     """Place copies of meshes at points with random turns and sizes."""
     rng = np.random.default_rng(seed)
+    made = []
     for at in points:
         size = rng.uniform(*scale)
-        place(meshes[rng.integers(len(meshes))], (at[0], at[1], at[2] - sink), rng.uniform(0, 360), size)
+        made.append(place(meshes[rng.integers(len(meshes))], (at[0], at[1], at[2] - sink), rng.uniform(0, 360), size))
+    return made
 
 
 def scatter_flat(meshes, points, **options):

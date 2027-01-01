@@ -37,10 +37,7 @@ def main():
     eye = (x + d * math.cos(a) * math.cos(h), y + d * math.sin(a) * math.cos(h), z + d * math.sin(h))
     stage.lens = Lens(eye=eye, target=(x, y, z), focus=(x, y, z), field=options.field, aperture=0.02)
     stage.finish = Finish(exposure=0.2, contrast=1.2)
-    renderer = Renderer(stage, "preview")
-    renderer.width, renderer.height = 960, 720
-    stage.mount(960, 720)
-    stage.scene.render.resolution_x, stage.scene.render.resolution_y = 960, 720
+    renderer = Renderer(stage, "preview", size=(960, 720))
     path = Path(options.output) if options.output else OUTPUT / "closeups" / f"{name}.png"
     renderer.save(renderer.still(0, options.samples), path)
     print(path)

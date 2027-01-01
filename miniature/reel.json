@@ -1,21 +1,60 @@
 {
   "rate": 24,
-  "sound": "sound/railway.m4a",
+  "sound": "sound/film.m4a",
   "shots": [
     {
       "scene": "railcar",
-      "seconds": 3.3333,
-      "start": -2.0
+      "seconds": 5.5,
+      "start": -3.2,
+      "zoom": {
+        "from": 1.0,
+        "to": 1.06,
+        "at": [
+          0.62,
+          0.62
+        ]
+      },
+      "samples": 32
     },
     {
       "scene": "tram",
-      "seconds": 3.3333,
-      "start": 0.2
+      "seconds": 5.0,
+      "start": -1.6,
+      "zoom": {
+        "from": 1.06,
+        "to": 1.0,
+        "at": [
+          0.45,
+          0.65
+        ]
+      },
+      "samples": 32
     },
     {
       "scene": "night",
-      "seconds": 3.3334,
-      "start": -1.4
+      "seconds": 5.0,
+      "start": -2.5,
+      "zoom": {
+        "from": 1.0,
+        "to": 1.06,
+        "at": [
+          0.4,
+          0.55
+        ]
+      }
+    },
+    {
+      "scene": "arrival",
+      "seconds": 4.5,
+      "start": 0.0,
+      "zoom": {
+        "from": 1.0,
+        "to": 1.05,
+        "at": [
+          0.45,
+          0.5
+        ]
+      }
     }
   ]
 }

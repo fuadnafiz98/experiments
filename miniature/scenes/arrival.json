@@ -1,0 +1,17 @@
+{
+  "about": "Tram 808 rolls down the wet shopping street and stops in front of the lens.",
+  "like": "night_tram",
+  "rush": null,
+  "mirror": true,
+  "without": ["car", "train"],
+  "lines": {
+    "toward": {"smooth": false, "through": [[-140, -4.2], [40, -4.2]]},
+    "away": {"smooth": false, "through": [[60, 5.9], [-140, 5.9]]}
+  },
+  "also": [
+    {"kind": "train", "train": "hiroden_800", "line": "track", "front": 140, "speed": 6.4, "brake": 3.6, "lift": 0.012, "changes": {"interior": {"light": 9, "people": 9}, "finish": {"rain": 0.9, "dirt": 0.1}, "lamp_power": 14}},
+    {"kind": "traffic", "line": "toward", "speed": 3, "cars": [{"at": [-34, -4.2], "color": "#2f5f8f", "lamps": ["#fff3dc", 18.0], "tail": ["#ff2408", 3.0], "tall": true}]},
+    {"kind": "traffic", "line": "away", "speed": 6.5, "cars": [{"at": [-2, 5.9], "color": "#c9ccce", "lamps": ["#fff3dc", 5.0], "tail": ["#ff2408", 14.0]}, {"at": [14, 5.9], "color": "#7d2018", "lamps": ["#fff3dc", 5.0], "tail": ["#ff2408", 14.0]}, {"at": [-20, 5.9], "color": "#30323a", "lamps": ["#fff3dc", 5.0], "tail": ["#ff2408", 14.0], "tall": true}]},
+    {"kind": "walk", "people": [{"at": [-7, 8.7, 0.16], "toward": [-30, 8.7, 0.16], "seed": 51}, {"at": [-20, 8.2, 0.16], "toward": [0, 8.2, 0.16], "speed": 1.5, "seed": 52}, {"at": [-14, 9.1, 0.16], "toward": [10, 9.1, 0.16], "seed": 53}, {"at": [-11, 8.4, 0.16], "toward": [-30, 8.4, 0.16], "speed": 1.1, "seed": 54}]}
+  ]
+}

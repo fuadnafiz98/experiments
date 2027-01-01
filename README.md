@@ -22,9 +22,11 @@ Play with a blooming orchid, a fluttering butterfly and a drifting jellyfish. Ad
 
 ## [Miniature](miniature/)
 
-Build small worlds in 3D and photograph them through a simulated tilt-shift lens, so they look like model railways. Scenes and trains are plain data sheets, so new ones can be added without code.
+Build small worlds in 3D and photograph them through a simulated tilt-shift lens, so they look like model railways. Scenes and trains are plain data sheets, so new ones can be added without code. It also makes short films with sound, such as a railcar ride through a green wood or to Mount Fuji.
 
 ![Three rendered scenes: a tram terminal, a night city with blurred lights, and an orange railcar beside winter fields](docs/screenshots/miniature.jpg)
+
+![Five film frames: a railcar on a green curve, the view behind its driver, the train among leaves, and two scenes with Mount Fuji](docs/screenshots/miniature-films.jpg)
 
 ## [WAG Coding Workspace](wag-coding-workspace/)
 

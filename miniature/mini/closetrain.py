@@ -76,10 +76,7 @@ def main():
     eye = (x + d * math.cos(a) * math.cos(h), y + d * math.sin(a) * math.cos(h), z + d * math.sin(h))
     stage.lens = Lens(eye=eye, target=(x, y, z), focus=(x, y, z), field=options.field, aperture=0.01)
     stage.finish = Finish(exposure=0.1, contrast=1.1)
-    renderer = Renderer(stage, "preview")
-    renderer.width, renderer.height = options.size
-    stage.mount(*options.size)
-    stage.scene.render.resolution_x, stage.scene.render.resolution_y = options.size
+    renderer = Renderer(stage, "preview", size=options.size)
     path = Path(options.output) if options.output else OUTPUT / "trains" / f"{options.train}.png"
     renderer.save(renderer.still(0, options.samples), path)
     print(path)
