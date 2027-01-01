@@ -1,4 +1,5 @@
 import {admission} from './admission.mjs'
+import {Stage} from './stage.mjs'
 import https from 'node:https'
 import {createHash,timingSafeEqual,randomUUID} from 'node:crypto'
 import {once} from 'node:events'
@@ -25,14 +26,18 @@ export function binary(s,max=65536){
   return b
 }
 class Link{
-  constructor(reply,close,links){this.reply=reply;this.shut=close;this.links=links;this.readyState=WebSocket.OPEN;this.session=null}
+  constructor(reply,close,links,raw){this.raw=raw;this.reply=reply;this.shut=close;this.links=links;this.readyState=WebSocket.OPEN;this.session=null}
   get bufferedAmount(){return 0}
   send(text,options,done){if(this.readyState===WebSocket.OPEN)this.reply(text);done?.()}
-  detach(){this.readyState=WebSocket.CLOSED;this.links.delete(this.session)}
+  detach(){
+    if(this.readyState===WebSocket.CLOSED)return
+    this.readyState=WebSocket.CLOSED;this.links.delete(this.session);this.gone?.(this.session)
+  }
   terminate(){if(this.readyState===WebSocket.OPEN){this.detach();this.shut()}}
   close(){this.terminate()}
 }
-export function gateway({access=()=>{},combine=false,packed=false,gather=false,linger=0,window=1,relayed=()=>false,early=null,store,key,cert,entries,metricsToken,trace=()=>{},limit=16*1024*1024,capacity=12000,scheduler,catchupBytes=4096,writable=()=>true,telemetry=()=>({})}){
+const mostPushes=32
+export function gateway({snapshots=null,stageEvery=100,access=()=>{},combine=false,packed=false,gather=false,linger=0,window=1,relayed=()=>false,early=null,store,key,cert,entries,metricsToken,trace=()=>{},limit=16*1024*1024,capacity=12000,scheduler,catchupBytes=4096,writable=()=>true,telemetry=()=>({})}){
   if(!Number.isInteger(catchupBytes)||catchupBytes<4096||catchupBytes>16384)throw Error('invalid catch-up page size')
   if(!Number.isInteger(window)||window<1||window>32)throw Error('invalid push window')
   if(!Number.isFinite(linger)||linger<0||linger>50||(linger&&!gather))throw Error('invalid linger')
@@ -45,6 +50,7 @@ export function gateway({access=()=>{},combine=false,packed=false,gather=false,l
   const flying=new Set(),topics=new Map(),groups=new Map(),active=new Set(),links=new Set()
   const tenants=new Map(),buckets=Array.from({length:150},()=>new Set())
   let slot=0,noticeBytes=0,noticePeers=0
+  const stages=new Map()
   const pendingFrames=new Map(),notices=[],reads=new Map()
   const counters={opened:0,denied:0,revoked:0,offered:0,admitted:0,committed:0,replayed:0,
     rejected:0,conflicts:0,slow:0,pulled:0,storeReads:0,sharedPulls:0,applied:0,combined:0,notified:0,shown:0,withdrawn:0,hookErrors:0,storageErrors:0,sharedCommits:0,noticeOverflow:0,
@@ -56,7 +62,8 @@ export function gateway({access=()=>{},combine=false,packed=false,gather=false,l
     for(const job of active)oldest=Math.max(oldest,performance.now()-job.start)
     let oldestPageMs=0
     for(const ws of wss.clients)if(ws.session?.page)oldestPageMs=Math.max(oldestPageMs,wall()-ws.session.pageAt)
-    return {showing:showing.size,...telemetry(),...gate.stats(),noticeBytes,noticePeers,heartbeatPeers:buckets.reduce((n,b)=>n+b.size,0),oldestPageMs,...counters,connections:wss.clients.size+links.size,queued,output,waiting,oldestMs:Math.round(oldest),
+    const shown=[...stages.values()]
+    return {...snapshots?.counters,stages:stages.size,stageFrames:shown.reduce((n,s)=>n+s.frames,0),stageSkipped:shown.reduce((n,s)=>n+s.skipped,0),showing:showing.size,...telemetry(),...gate.stats(),noticeBytes,noticePeers,heartbeatPeers:buckets.reduce((n,b)=>n+b.size,0),oldestPageMs,...counters,connections:wss.clients.size+links.size,queued,output,waiting,oldestMs:Math.round(oldest),
       rss:process.memoryUsage().rss,commitMs:bounds.map((n,i)=>[String(n),times[i]])}
   }
   function auth(req){
@@ -104,6 +111,37 @@ export function gateway({access=()=>{},combine=false,packed=false,gather=false,l
     if(wire)s.stream.write(wire,done)
     else s.ws.send(text,{binary:false},done)
     return true
+  }
+  function stageOf(topic,room,g){
+    let stage=stages.get(topic)
+    if(!stage){
+      stage=new Stage({every:stageEvery,frame:msg=>JSON.stringify({v:1,room,g,...msg}),
+        wrap:text=>Buffer.concat(Sender.frame(Buffer.from(text),{fin:true,mask:false,opcode:1,rsv1:false}))})
+      stages.set(topic,stage)
+    }
+    return stage
+  }
+  function enter(s){stageOf(s.topic,s.room,s.g).join(s.actor.user)}
+  function leave(s){
+    const stage=stages.get(s.topic)
+    stage.leave(s.actor.user,s.member)
+    if(stage.idle){stage.stop();stages.delete(s.topic)}
+  }
+  function watch(s){
+    if(s.member)return
+    const raw=s.ws instanceof Link?s.ws.raw:{buffered:()=>s.ws.bufferedAmount,write:packet=>s.stream.write(packet)}
+    if(!raw)return
+    s.member={write(packet){
+      if(!authorized(s)||raw.buffered()>65536)return false
+      raw.write(packet);counters.sentBytes+=packet.length
+      return true
+    }}
+    stages.get(s.topic).watch(s.member)
+  }
+  function hello(s,extra={}){
+    const schema=snapshots?.schema(s.topic)
+    send(s,{op:'hello',tenant:s.actor.tenant,user:s.actor.user,device:s.actor.device,batch:mostPushes,
+      ...!(s.ws instanceof Link&&!s.ws.raw)&&{stage:true},...schema&&{schema},...early&&{early:true},...extra})
   }
   // One encoded payload per notice. Cap both retained bytes and outstanding
   // deliveries. Yield between slices to service storage replies and heartbeats.
@@ -165,7 +203,20 @@ export function gateway({access=()=>{},combine=false,packed=false,gather=false,l
   function reject(s,id,error){
     counters.rejected++
     if(error==='overload')counters.overload++
+    if(s.batch?.id===id){
+      s.batch.error=error==='conflict'||error==='forbidden'?error:s.batch.error??error
+      settleBatch(s);return
+    }
     send(s,{op:'error',id,error})
+  }
+  // One answer covers a whole batch. After a refusal the client sends all of it
+  // again, and the edits already saved come back with their old numbers.
+  function settleBatch(s){
+    const batch=s.batch
+    if(--batch.left)return
+    s.batch=null
+    if(batch.error){send(s,{op:'error',id:batch.id,error:batch.error});return}
+    send(s,{op:'acks',id:batch.id,seqs:batch.seqs})
   }
   function hook(name,...args){
     try{early[name]?.(...args)}catch{counters.hookErrors++;return false}
@@ -209,6 +260,7 @@ export function gateway({access=()=>{},combine=false,packed=false,gather=false,l
   async function commit(jobs,depth=0){
     const batch=[]
     for(const j of jobs){
+      if(j.place!==undefined&&j.s.batch?.error){finish(j);reject(j.s,j.id,j.s.batch.error);continue}
       if((j.tag===undefined?authorized(j.s):allowed(j.s))&&j.s.actor.write)batch.push(j)
       else finish(j)
     }
@@ -247,7 +299,8 @@ export function gateway({access=()=>{},combine=false,packed=false,gather=false,l
       counters[ack.replayed?'replayed':'committed']++
       trace({trace:j.trace,stage:'committed',ms:elapsed,replayed:ack.replayed})
       finish(j,ack)
-      send(j.s,{op:'ack',id:j.id,seq:String(ack.seq),replayed:ack.replayed})
+      if(j.place===undefined)send(j.s,{op:'ack',id:j.id,seq:String(ack.seq),replayed:ack.replayed})
+      else{j.s.batch.seqs[j.place]=String(ack.seq);settleBatch(j.s)}
       if(!ack.replayed){
         const {topic}=j.s
         const msg=fresh.get(topic)
@@ -271,14 +324,15 @@ export function gateway({access=()=>{},combine=false,packed=false,gather=false,l
       if(gather){flying.delete(bucket);if(groups.has(bucket))defer(()=>flush(bucket))}
     }
   }
-  function enqueue(s,id,data){
+  function enqueue(s,id,data,place){
+    const answer=place===undefined?id:s.batch.id
     counters.offered++
-    if(!writable())return reject(s,id,'unavailable')
+    if(!writable())return reject(s,answer,'unavailable')
     const cost=data.length+384
     const usage=(tenants.get(s.actor.tenant)??0)+cost
-    if(noticeBytes>3145728||noticePeers>49152||queued+cost>limit||waiting>=12000||usage>4*1024*1024)return reject(s,id,'overload')
+    if(noticeBytes>3145728||noticePeers>49152||queued+cost>limit||waiting>=12000||usage>4*1024*1024)return reject(s,answer,'overload')
     tenants.set(s.actor.tenant,usage)
-    const job={s,id,data,cost,key:scoped(s.actor.user,s.actor.device,id),trace:randomUUID(),start:performance.now()}
+    const job={s,id:answer,place,data,cost,key:scoped(s.actor.user,s.actor.device,id),trace:randomUUID(),start:performance.now()}
     queued+=cost;waiting++;s.busy++;active.add(job);counters.admitted++
     trace({trace:job.trace,stage:'admitted'})
     show(job)
@@ -314,23 +368,39 @@ export function gateway({access=()=>{},combine=false,packed=false,gather=false,l
       const data=binary(m.data,2048)
       fanout(s,{op:'live',source:s.source,data:data.toString('base64')},true);return
     }
+    if(m.op==='watch'){watch(s);return}
     if(!valid(m.id))throw Error('id')
     if(s.page||s.busy>=(m.op==='push'?window:1))return reject(s,m.id,'busy')
     if(m.op==='push'){
       if(!s.actor.write)return reject(s,m.id,'forbidden')
-      enqueue(s,m.id,binary(m.data));return
+      if(m.more===undefined){enqueue(s,m.id,binary(m.data));return}
+      if(!Array.isArray(m.more)||!m.more.length||m.more.length>=mostPushes||s.busy)throw Error('batch')
+      const edits=[m,...m.more].map(edit=>{
+        if(!valid(edit?.id))throw Error('id')
+        return [edit.id,binary(edit.data)]
+      })
+      if(new Set(edits.map(([id])=>id)).size!==edits.length)throw Error('id')
+      s.tokens-=edits.length/32
+      s.batch={id:m.id,left:edits.length,seqs:[],error:undefined}
+      // Once one edit is refused, the later ones must not be saved ahead of it.
+      for(const [place,[id,data]] of edits.entries()){
+        if(s.batch.error)reject(s,m.id,s.batch.error)
+        else enqueue(s,id,data,place)
+      }
+      return
     }
     if(m.op!=='pull'||typeof m.after!=='string'||! /^(0|[1-9][0-9]{0,18})$/.test(m.after))throw Error('cursor')
+    if(m.schema!==undefined&&!valid(m.schema))throw Error('schema')
     // Only batch requests received BEFORE dispatch. A later pull may follow
     // a new commit and must never join a read that already took its snapshot.
-    const key=JSON.stringify([s.topic,s.g,m.after])
+    const key=JSON.stringify([s.topic,s.g,m.after,m.schema])
     let group=reads.get(key)
     const cost=group?1024:65549
     if(queued+cost>limit)return reject(s,m.id,'overload')
     if(!group){
       group={peers:[],cost:0}
       reads.set(key,group)
-      defer(()=>flushRead(key,group,s.topic,m.after))
+      defer(()=>flushRead(key,group,s.topic,m.after,m.schema,s.g))
     }else counters.sharedPulls++
     s.busy=window
     queued+=cost
@@ -338,10 +408,10 @@ export function gateway({access=()=>{},combine=false,packed=false,gather=false,l
     group.peers.push({s,id:m.id})
     if(group.peers.length===64)reads.delete(key)
   }
-  async function flushRead(key,group,topic,after){
+  async function flushRead(key,group,topic,after,schema,g){
     if(reads.get(key)===group)reads.delete(key)
     try{
-      let frame
+      let frame,state
       try{
         counters.storeReads++
         const cursor=BigInt(after),page=await store.pull(topic,cursor,catchupBytes+16)
@@ -356,12 +426,19 @@ export function gateway({access=()=>{},combine=false,packed=false,gather=false,l
           deltas.push(d.toString('base64'));size+=d.length+4
         }
         frame={op:'page',after,next:String(cursor+BigInt(deltas.length)),head:String(page.head),deltas}
+        if(snapshots&&schema&&page.head-cursor>snapshots.behind){
+          const snapshot=await snapshots.read(topic,schema,g,page.head).catch(()=>{snapshots.counters.snapshotErrors++})
+          if(snapshot&&snapshot.seq>cursor+BigInt(deltas.length)){
+            state=snapshot.text
+            frame={op:'page',after,next:String(snapshot.seq),head:String(page.head>snapshot.seq?page.head:snapshot.seq),deltas:[]}
+          }
+        }
       }catch(e){
         counters.storageErrors++
         for(const {s,id} of group.peers)if(authorized(s))reject(s,id,e.message==='cursor ahead'?'resync':'unavailable')
         return
       }
-      const body=JSON.stringify(envelope(group.peers[0].s,frame)).slice(1)
+      const body=JSON.stringify(envelope(group.peers[0].s,frame)).slice(1,-1)+(state===undefined?'}':`,"state":${state}}`)
       for(const {s,id} of group.peers){
         if(!authorized(s))continue
         s.page=frame.next;s.pageAt=wall()
@@ -381,6 +458,7 @@ export function gateway({access=()=>{},combine=false,packed=false,gather=false,l
     buckets[s.ordinal%buckets.length].delete(this)
     if(peers.delete(s))peers.early?.delete(s)
     if(!peers.size)topics.delete(s.topic)
+    leave(s)
   }
   function message(buf,isBinary){
     try{
@@ -408,19 +486,20 @@ export function gateway({access=()=>{},combine=false,packed=false,gather=false,l
       ws.on('error',broken)
       ws.on('close',drop)
       ws.on('message',message)
-      send(s,{op:'hello',tenant:actor.tenant,user:actor.user,device:actor.device,...early&&{early:true}})
+      enter(s);hello(s)
     })
   })
   function stale(s){return !authorized(s)||(s.page&&wall()-s.pageAt>30000)}
-  function attach(hash,room,{reply,close}){
+  function attach(hash,room,{reply,close,raw}){
     const actor=acl.get(hash)
     if(draining||links.size>=capacity||!actor||actor.expires<=wall()||!actor.rooms.has(room))return null
     const topic=scoped(actor.tenant,room),route=store.route(topic)
     if(!relayed(topic))throw Error('the edge does not deliver this topic')
-    const ws=new Link(reply,close,links)
+    const ws=new Link(reply,close,links,raw)
     const s={ws,stream:null,hash,actor,room,topic,route,g:store.generations[route],alive:true,busy:0,tokens:60,last:wall(),source:''}
     ws.session=s;links.add(s);counters.opened++
-    send(s,{op:'hello',tenant:actor.tenant,user:actor.user,device:actor.device,...early&&{early:true},live:false})
+    ws.gone=leave;enter(s)
+    hello(s,{live:false})
     return ws
   }
   function receive(link,text){
@@ -444,7 +523,25 @@ export function gateway({access=()=>{},combine=false,packed=false,gather=false,l
   },100)
   return {
     server:listener,stats,attach,receive,
+    // Show values to everyone in a room now. They are not stored.
+    stage(tenant,room,values){
+      const topic=scoped(tenant,room)
+      stageOf(topic,room,store.generations[store.route(topic)]).set(values)
+    },
+    people(tenant,room){return stages.get(scoped(tenant,room))?.people()??{connections:0,users:0,joined:0,left:0}},
     async listen(port=0,host='127.0.0.1'){listener.listen(port,host);await once(listener,'listening');return listener.address().port},
+    // Add or remove one credential without going through all of them.
+    grant(entry){
+      const [[hash,actor]]=policy([entry])
+      if(acl.has(hash))throw Error('bad access policy')
+      acl.set(hash,actor);access(hash,actor)
+    },
+    revoke(hash){
+      if(!acl.delete(hash))return
+      access(hash,null)
+      for(const ws of wss.clients)if(ws.session?.hash===hash){counters.revoked++;ws.terminate()}
+      for(const s of links)if(s.hash===hash){counters.revoked++;s.ws.terminate()}
+    },
     reload(entries){
       const next=policy(entries)
       for(const [hash,a] of next){
@@ -461,6 +558,7 @@ export function gateway({access=()=>{},combine=false,packed=false,gather=false,l
     },
     async stop(){
       draining=true;cancel(beat)
+      for(const stage of stages.values())stage.stop()
       gate.stop()
       const until=Date.now()+5000
       while((queued||output||noticeBytes)&&Date.now()<until)await new Promise(r=>setTimeout(r,10))

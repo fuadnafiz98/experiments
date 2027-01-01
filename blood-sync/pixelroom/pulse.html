@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="Wikipedia being edited right now, with everyone who is watching." />
+    <title>Wikipedia, right now</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%23257de0' stroke-width='3' d='M1 13h6l3-8 5 14 3-6h5'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/pulse.css" />
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>Wikipedia, right now</h1>
+        <p id="about">Connecting…</p>
+      </div>
+      <p id="status" role="status">Connecting</p>
+    </header>
+    <main>
+      <section class="wide">
+        <div class="figures">
+          <p><b id="total">–</b> edits since <span id="since">we started counting</span></p>
+          <p><b id="rate">–</b> a second</p>
+        </div>
+        <figure>
+          <figcaption>Edits each second, last minute</figcaption>
+          <div id="plot"><svg id="line" role="img" aria-label="Edits each second"></svg><output id="tip" hidden></output></div>
+        </figure>
+      </section>
+      <section>
+        <h2><b id="people">–</b> <span id="noun">people here</span></h2>
+        <canvas id="crowd" aria-hidden="true"></canvas>
+        <p class="note" id="moves"></p>
+      </section>
+      <section>
+        <h2>What should Wikipedia have more of?</h2>
+        <div id="votes"></div>
+        <p class="note" id="saved">Tap as fast as you like. Every tap is saved.</p>
+      </section>
+      <section>
+        <h2>Busiest sites, last minute</h2>
+        <ol id="sites"></ol>
+      </section>
+      <section>
+        <h2>Latest articles edited</h2>
+        <ol id="feed"></ol>
+      </section>
+    </main>
+    <script type="module" src="/pulse.js"></script>
+  </body>
+</html>

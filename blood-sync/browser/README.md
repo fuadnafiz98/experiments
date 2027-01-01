@@ -2,7 +2,7 @@
 
 `@blood-sync/browser` is a dependency-free browser module for an ordered stream of JSON actions. Your application supplies a deterministic reducer and an initial value. The client stores each room's materialized state, sequence cursor and pending writes together in IndexedDB.
 
-The module is 13.5 KB, or 5.0 KB with Brotli, and adds about 0.15 MiB of memory to an empty page.
+The module is 15.0 KB, or 5.5 KB with Brotli, and adds about 0.15 MiB of memory to an empty page.
 
 ## Use the client
 
@@ -39,6 +39,49 @@ replica.stop()
 - `live(value)` sends an optional ephemeral JSON frame if the connected socket can accept it. Its return value indicates local acceptance. Supply `presence(value, source)` to receive others' frames. The gateway may drop these frames and the client limits the send rate. Give transient UI such as cursors an expiry. A serialized live payload can be at most 2 KiB.
 - The client stops on `resync`, `denied` or `error`. `resync` means the gateway reports a different durable history or an invalid cursor. The client preserves cached state and queued writes for recovery. Restart with a fresh storage key after resolving the history change and deciding what to do with those writes.
 
+## Open long rooms quickly
+
+Without a snapshot, a newcomer replays every edit the room ever had. Give the reducer a `schema` name, and give the server the same reducer under the same name. The server can then send the finished state instead:
+
+```ts
+createReplica({ ...options, schema: 'totals-1' })
+```
+
+```js
+import { snapshots } from '../sync/adapters/service/snapshots.mjs'
+gateway({ ...options, snapshots: snapshots({ store, dir, reducer: topic => ({ schema: 'totals-1', initial, reduce }) }) })
+```
+
+- The state must be plain JSON, at most 128 KiB, and `initial` and `reduce` must be the same on both sides. Change the name whenever either changes. A client with another name replays the edits as before.
+- The server sends a snapshot only when a client is more than 256 edits behind and the missing edits do not fit in one page.
+- Queued edits that may already be in the snapshot are hidden until the server confirms them, so none is counted twice.
+- Snapshots shorten joining. The server still keeps the full history on disk.
+
+## Show live data and who is here
+
+Set `stage: true` to receive values the server shows in the room, and who is in it. None of this is stored.
+
+```ts
+const replica = createReplica({ ...options, stage: true })
+replica.stage.subscribe(() => {
+  const { people, values } = replica.stage.getSnapshot()
+})
+```
+
+```js
+app.stage(tenant, room, { price: 42 })    // undefined removes a value
+app.people(tenant, room)                  // { connections, users, joined, left }
+```
+
+- `people.users` counts identities and `people.connections` counts tabs. `people` is `undefined` while disconnected.
+- Updates go out at most ten times a second and carry only the values that changed, each at its latest. A slow client skips updates and then gets everything at once. Use saved edits for anything that must not be skipped.
+- React apps can use `useStage(replica)` from the `react` module.
+- An embedding server that calls `attach()` must pass `raw` to offer this. The C++ relay does not offer it, or batches or snapshots, yet.
+
+## Batches
+
+Queued edits leave together, up to 32 at a time, when the server offers it. They are saved in order, and one answer covers them all. If the server refuses one, it saves none after it, and the client sends the batch again. The outbox still holds at most 128 edits, so someone offline for long can fill it.
+
 ## Show edits before they are saved
 
 Set `early: true` to see other people's edits while the server is still saving them. The server must have the mode on too: `early` in the gateway options. Without it, or without `early` in the client, everything works as before.
@@ -69,7 +112,7 @@ Any member who can write can send bytes that are not a valid edit. Clients skip 
 
 ## Transport
 
-Connect through an authenticated same-origin WebSocket endpoint or an adapter for the Blood Sync gateway. The browser sends the v1 room envelope and expects `hello`, `ack`, `page`, `changed`, `event`, `live` and `error` frames. The `hello` tenant, user, device, room and generation bind the local replica. Each durable append encodes `{ id, action }` as UTF-8 JSON in base64. The client applies an `event` directly when it follows the local cursor. It pulls a page for `changed`, for a gap, and periodically to catch missed notifications. Each socket retries explicit busy, overload and unavailable replies up to eight times using the same request bytes and randomized exponential backoff capped at eight seconds. A further refusal or a 15-second reply timeout triggers a reconnect. Safety polls use a randomized interval between 4.5 and 5.5 seconds.
+Connect through an authenticated same-origin WebSocket endpoint or an adapter for the Blood Sync gateway. The browser sends the v1 room envelope and expects `hello`, `ack`, `page`, `changed`, `event`, `live` and `error` frames. It ignores notices it does not know. The `hello` tenant, user, device, room and generation bind the local replica. Each durable append encodes `{ id, action }` as UTF-8 JSON in base64. The client applies an `event` directly when it follows the local cursor. It pulls a page for `changed`, for a gap, and periodically to catch missed notifications. Each socket retries explicit busy, overload and unavailable replies up to eight times using the same request bytes and randomized exponential backoff capped at eight seconds. A further refusal or a 15-second reply timeout triggers a reconnect. Safety polls use a randomized interval between 4.5 and 5.5 seconds.
 
 After committing a page to IndexedDB, it sends `applied` with the page's next cursor.
 

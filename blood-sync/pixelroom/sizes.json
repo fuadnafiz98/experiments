@@ -1,18 +1,18 @@
 {
   "../browser/dist/index.js": {
-    "raw": 13508,
-    "gzip": 5524,
-    "brotli": 5042
+    "raw": 14992,
+    "gzip": 6057,
+    "brotli": 5549
   },
   "../browser/dist/react.js": {
-    "raw": 120,
-    "gzip": 124,
-    "brotli": 104
+    "raw": 196,
+    "gzip": 144,
+    "brotli": 120
   },
   "dist/app.js": {
-    "raw": 318742,
-    "gzip": 104135,
-    "brotli": 89203
+    "raw": 320411,
+    "gzip": 104808,
+    "brotli": 89861
   },
   "dist/app.css": {
     "raw": 17886,
@@ -21,13 +21,23 @@
   },
   "dist/studio.js": {
     "raw": 250603,
-    "gzip": 77943,
-    "brotli": 66992
+    "gzip": 77942,
+    "brotli": 67091
   },
   "dist/studio.css": {
     "raw": 5066,
     "gzip": 2008,
     "brotli": 1709
+  },
+  "dist/pulse.js": {
+    "raw": 20881,
+    "gzip": 8805,
+    "brotli": 7989
+  },
+  "dist/pulse.css": {
+    "raw": 3873,
+    "gzip": 1497,
+    "brotli": 1274
   },
   "dist/index.html": {
     "raw": 827,

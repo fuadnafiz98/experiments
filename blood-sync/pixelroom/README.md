@@ -79,3 +79,35 @@ The test uses `/usr/bin/chromium` by default. Set `CHROMIUM` to use another inst
 After the browser build, run `node weak-link.mjs` from this directory. Pass a path to another browser ESM bundle to compare both versions concurrently in isolated contexts and rooms. Each uses the native gateway, eight offline edits, a 30-second outage, three simulated server refusals and a dropped receipt. The script checks the exact ordered state and empty queue. It measures recovery from the moment connectivity is restored. The 400 ms round trip and 64/256 kbit/s upload/download limits apply to WebSocket payloads. HTTP, handshakes, TCP behavior and mobile radio effects are outside the model. The injected lost acknowledgment is counted in downstream bytes.
 
 The included comparison can be repeated with `node weak-link.mjs comparison/browser-before.js`. One paired run in `comparison/weak-link.json` took 12.68 seconds to recover with 0.1.0 and 8.94 seconds with 0.1.1. Both clients applied all eight edits once. The updated client opened three sockets including initial connection, outage recovery and lost-receipt recovery. The original opened six. This single synthetic run does not estimate tail latency or CPU and RAM at scale.
+
+## Live data demo
+
+`/pulse` shows Wikipedia being edited right now, how many people are watching, and four counters anyone can tap. It uses the public Wikimedia feed, read only while someone has the page open. `PULSE_FEED=500` replaces it with 500 made-up edits a second, and `PULSE_FEED=off` turns it off.
+
+- `pulse-rules.mjs` holds the reducer that both the server and the browsers run.
+- `node pulse-test.mjs` runs its browser tests.
+- `node limits.mjs` measures joining a long room and tapping fast. Set `APP=pulse` for the demo, and `SDK=/path/to/index.js` to compare another build.
+- `node crowd.mjs <people> <joins a second> <taps a second>` puts a crowd on a server that has one CPU core. `BROWSER=1` adds a real browser and reports its frame rate.
+- `node pulse-film.mjs` records the video.
+
+Before and after snapshots and batches, in Chromium on one laptop, single runs:
+
+| | Before | After |
+|---|---:|---:|
+| Open a room with 10,000 edits | 4.9 s | 0.03 s |
+| Open a room with 50,000 edits | 24.9 s | 0.08 s |
+| 20 taps a second for 10 s, wait for the last to be saved | 4.8 s | 0.03 s |
+| 50 taps a second for 10 s | 233 of 500 refused | all saved |
+
+Crowds on one laptop core, unencrypted, 10 s each, single runs. Every tap was counted once and every visitor agreed on the totals and the number of people:
+
+| People | Joining and leaving a second | Taps a second | Server CPU | Tap to other screens, p95 |
+|---:|---:|---:|---:|---:|
+| 500 | 50 | 200 | 17% | 12 ms |
+| 2,000 | 200 | 200 | 50% | 45 ms |
+| 2,000 | 200 | 500 | 58% | 48 ms |
+| 4,000 | 400 | 200 | 65% | 109 ms |
+
+At 2,000 people and 1,000 taps a second the test crowd itself could not keep up, so its delays say nothing about the server. The counts were still exact.
+
+Every tap goes to every viewer. At 200 taps a second that is about 40 KB a second for each person, so bandwidth runs out before the CPU on a small server.

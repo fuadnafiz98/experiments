@@ -6,7 +6,15 @@ export type Options<S, A> = {
   reduce: (state: S, action: A, id: string) => S
   presence?: (value: unknown, source: string) => void
   early?: boolean
+  /** Names this reducer and its state. A server with the same name can send the state instead of a long history. */
+  schema?: string
+  /** Ask the server who is in the room and for the live values it shows there. */
+  stage?: boolean
 }
+
+export type People = { connections: number; users: number; joined: number; left: number }
+/** Not stored anywhere. `people` is undefined while disconnected. */
+export type Stage = { people?: People; values: Record<string, unknown> }
 
 export type Status = 'connecting' | 'synced' | 'syncing' | 'offline' | 'resync' | 'denied' | 'error'
 export type Snapshot<S> = { value: S; status: Status; cursor: string; pending: number; unsaved?: number }
@@ -65,6 +73,7 @@ function notify(callback: () => void) {
 
 export function createReplica<S, A>(options: Options<S, A>) {
   if (!validId(options.room) || !options.key) throw Error('Room and identity key required')
+  if (options.schema !== undefined && !validId(options.schema)) throw Error('Invalid schema name')
   const endpoint = new URL(options.endpoint, location.href)
   if (endpoint.protocol === 'http:') endpoint.protocol = 'ws:'
   if (endpoint.protocol === 'https:') endpoint.protocol = 'wss:'
@@ -77,6 +86,8 @@ export function createReplica<S, A>(options: Options<S, A>) {
   const listeners = new Set<() => void>()
   let row = initialRow()
   let view: Snapshot<S> = { value: options.initial, status: 'connecting', cursor: '0', pending: 0, ...options.early && { unsaved: 0 } }
+  const watchers = new Set<() => void>()
+  let stage: Stage = { values: {} }
   const early = new Map<string, Early<A>>()
   let earlyBytes = 0
   let database: IDBDatabase | undefined
@@ -107,6 +118,11 @@ export function createReplica<S, A>(options: Options<S, A>) {
   function forgetAll() {
     early.clear()
     earlyBytes = 0
+  }
+
+  function present(next: Stage) {
+    stage = next
+    for (const listener of watchers) notify(listener)
   }
 
   function preview(record: Row<S, A>) {
@@ -226,10 +242,13 @@ export function createReplica<S, A>(options: Options<S, A>) {
     let binding = ''
     let generation = ''
     let mayLive = true
-    let pending: { op: 'pull'; id: string; after: string } | { op: 'push'; id: string; data: string } | undefined
+    let pending: { op: 'pull'; id: string; after: string; schema?: string } |
+      { op: 'push'; id: string; data: string; more?: { id: string; data: string }[] } | undefined
+    let mostPushes = 1
+    let schema: string | undefined
     let dirty = true
     let firstPull = true
-    // Keep at most eight receipts in memory. A disconnect replays the durable
+    // Push only while fewer than eight receipts are held. A disconnect replays the durable
     // outbox with the same IDs, so losing this window cannot lose an edit.
     const receipts = new Map<bigint, string>()
     // Saved edits that are not in the local row yet, by sequence. A gap in front
@@ -271,6 +290,7 @@ export function createReplica<S, A>(options: Options<S, A>) {
       clearInterval(poll)
       flight?.settle(false)
       socket.close()
+      if (stage.people) present({ values: stage.values })
     }
 
     function retryAfterDisconnect() {
@@ -352,13 +372,17 @@ export function createReplica<S, A>(options: Options<S, A>) {
       return queued || dirty ? 'syncing' : 'synced'
     }
 
-    function arrive(seq: bigint, packet?: Packet<A>, size = 0, shown = false) {
+    function hold(seq: bigint, packet?: Packet<A>, size = 0, shown = false) {
       if (seq > BigInt(row.cursor) && !arrived.has(seq)) {
         if (validPacket(packet) && arrived.size < 256 && arrivedBytes + size <= 1048576) {
           arrived.set(seq, { packet: packet!, size, shown })
           arrivedBytes += size
         } else dirty = true
       }
+    }
+
+    function arrive(seq: bigint, packet?: Packet<A>, size = 0, shown = false) {
+      hold(seq, packet, size, shown)
       pump()
     }
 
@@ -439,12 +463,22 @@ export function createReplica<S, A>(options: Options<S, A>) {
         return
       } else earliest = time + 120
       if (packet) {
-        pending = { op: 'push', id: packet.id, data: encode(packet, 65536) }
+        const data = encode(packet, 65536)
+        const more: { id: string; data: string }[] = []
+        let size = data.length
+        // Edits leave in outbox order, so stop at the first one that does not fit.
+        for (let i = queue.indexOf(packet) + 1; i < queue.length && more.length < mostPushes - 1; i++) {
+          if (confirmed.includes(queue[i].id)) break
+          const next = encode(queue[i], 65536)
+          if ((size += next.length + 96) > 64000) break
+          more.push({ id: queue[i].id, data: next })
+        }
+        pending = { op: 'push', id: packet.id, data, ...more.length && { more } }
         if (send(pending)) timeout()
       } else {
         dirty = false
         firstPull = false
-        pending = { op: 'pull', id: requestId(), after: row.cursor }
+        pending = { op: 'pull', id: requestId(), after: row.cursor, ...schema && { schema } }
         if (send(pending)) timeout()
       }
     }
@@ -560,6 +594,8 @@ export function createReplica<S, A>(options: Options<S, A>) {
         binding = identity
         generation = frame.g
         mayLive = frame.live !== false
+        if (Number.isInteger(frame.batch)) mostPushes = Math.max(1, Math.min(32, frame.batch))
+        if (options.schema && frame.schema === options.schema) schema = options.schema
         clearTimeout(alarm)
         publish('syncing')
         if (!active()) return
@@ -571,6 +607,7 @@ export function createReplica<S, A>(options: Options<S, A>) {
           pump()
         }, 4500 + Math.random() * 1000)
         if (options.early && frame.early === true && !send({ op: 'early' })) return
+        if (options.stage && frame.stage === true && !send({ op: 'watch' })) return
         pump()
         return
       }
@@ -580,6 +617,12 @@ export function createReplica<S, A>(options: Options<S, A>) {
         let value: unknown
         try { value = decode(frame.data) } catch { return }
         if (options.presence) notify(() => options.presence!(value, frame.source))
+        return
+      }
+      if (frame.op === 'stage') {
+        const values = { ...frame.all ? {} : stage.values, ...frame.values }
+        for (const name in values) if (values[name] === null) delete values[name]
+        present({ people: frame.people ?? stage.people, values })
         return
       }
       if (frame.op === 'event' && validSequence(frame.after) && validSequence(frame.next) &&
@@ -610,6 +653,8 @@ export function createReplica<S, A>(options: Options<S, A>) {
         settle(frame.tag, BigInt(frame.seq))
         return
       }
+      // A newer server may send notices this version does not know.
+      if (frame.id === undefined) return
       if (!pending || frame.id !== pending.id) throw Error('Unmatched reply')
       clearTimeout(alarm)
       if (frame.op === 'error') {
@@ -627,16 +672,45 @@ export function createReplica<S, A>(options: Options<S, A>) {
       retryDelay = 250
       refusals = 0
       if (pending.op === 'push') {
-        if (frame.op !== 'ack' || !validSequence(frame.seq) || frame.seq === '0') throw Error('Bad receipt')
-        if (receipts.has(BigInt(frame.seq))) throw new Resync()
-        const { id, data } = pending
-        receipts.set(BigInt(frame.seq), id)
+        const edits = [{ id: pending.id, data: pending.data }, ...pending.more ?? []]
+        const seqs: unknown = pending.more ? frame.op === 'acks' && frame.seqs : frame.op === 'ack' && [frame.seq]
+        if (!Array.isArray(seqs) || seqs.length !== edits.length ||
+            !seqs.every(seq => validSequence(seq) && seq !== '0')) throw Error('Bad receipt')
+        const { id } = pending
+        for (const [i, seq] of seqs.entries()) {
+          if (receipts.has(BigInt(seq))) throw new Resync()
+          receipts.set(BigInt(seq), edits[i].id)
+        }
         if (flight?.id === id) flight.settle(true)
         pending = undefined
-        arrive(BigInt(frame.seq), decode(data), data.length)
+        for (const [i, seq] of seqs.entries()) hold(BigInt(seq), decode(edits[i].data), edits[i].data.length)
+        pump()
         return
       } else {
         const { after } = pending
+        if (frame.op === 'page' && 'state' in frame) {
+          if (!pending.schema || frame.after !== after || !validSequence(frame.next) || !validSequence(frame.head) ||
+              BigInt(frame.next) <= BigInt(after) || BigInt(frame.next) > BigInt(frame.head)) throw Error('Bad page')
+          await update(record => {
+            if (record.binding !== binding) throw new Resync()
+            if (BigInt(record.cursor) < BigInt(frame.next)) {
+              record.state = frame.state
+              record.cursor = frame.next
+              record.recent = []
+              // The state may already contain queued edits whose receipts were lost.
+              // Sending them again tells, so do not show them twice until then.
+              record.ambiguous = record.outbox.map(packet => packet.id)
+            }
+            retireConfirmed(record)
+            return true
+          })
+          if (!active() || !send({ op: 'applied', next: frame.next })) return
+          dirty ||= frame.next !== frame.head
+          publish(progress())
+          pending = undefined
+          pump()
+          return
+        }
         if (frame.op !== 'page' || frame.after !== after || !Array.isArray(frame.deltas) ||
             !validSequence(frame.next) || !validSequence(frame.head) ||
             BigInt(frame.next) !== BigInt(after) + BigInt(frame.deltas.length) || BigInt(frame.next) > BigInt(frame.head) ||
@@ -764,6 +838,14 @@ export function createReplica<S, A>(options: Options<S, A>) {
         return true
       }).then(() => publish())
     },
+    /** Who is here and what the server is showing. React apps can use `useStage`. */
+    stage: {
+      subscribe(listener: () => void) {
+        watchers.add(listener)
+        return () => { watchers.delete(listener) }
+      },
+      getSnapshot: () => stage,
+    },
     live(value: unknown) { return connection?.live(value) ?? false },
     pause() {
       if (stopped || terminal) return
@@ -785,6 +867,7 @@ export function createReplica<S, A>(options: Options<S, A>) {
       channel = undefined
       database?.close()
       listeners.clear()
+      watchers.clear()
     },
   }
 }

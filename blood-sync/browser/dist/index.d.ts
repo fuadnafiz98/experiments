@@ -6,6 +6,21 @@ export type Options<S, A> = {
     reduce: (state: S, action: A, id: string) => S;
     presence?: (value: unknown, source: string) => void;
     early?: boolean;
+    /** Names this reducer and its state. A server with the same name can send the state instead of a long history. */
+    schema?: string;
+    /** Ask the server who is in the room and for the live values it shows there. */
+    stage?: boolean;
+};
+export type People = {
+    connections: number;
+    users: number;
+    joined: number;
+    left: number;
+};
+/** Not stored anywhere. `people` is undefined while disconnected. */
+export type Stage = {
+    people?: People;
+    values: Record<string, unknown>;
 };
 export type Status = 'connecting' | 'synced' | 'syncing' | 'offline' | 'resync' | 'denied' | 'error';
 export type Snapshot<S> = {
@@ -21,6 +36,11 @@ export declare function createReplica<S, A>(options: Options<S, A>): {
     start(): Promise<void>;
     send(action: A): Promise<string>;
     discard(id: string): Promise<void>;
+    /** Who is here and what the server is showing. React apps can use `useStage`. */
+    stage: {
+        subscribe(listener: () => void): () => void;
+        getSnapshot: () => Stage;
+    };
     live(value: unknown): boolean;
     pause(): void;
     resume(): void;

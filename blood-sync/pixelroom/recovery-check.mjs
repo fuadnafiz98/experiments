@@ -3,6 +3,10 @@ import {once} from 'node:events'
 import {WebSocket} from 'ws'
 import {readFile} from 'node:fs/promises'
 
+const saved = frame => frame.op === 'acks' ? frame.seqs.length : frame.op === 'ack' ? 1 : 0
+// Without the offer in its greeting, a server gets one edit at a time.
+const greet = (frame, text, batched) => frame.op === 'hello' && !batched ? JSON.stringify({ ...frame, batch: undefined }) : text
+
 export async function checkRecovery(page,base) {
   const source = await readFile(new URL('../browser/dist/index.js', import.meta.url), 'utf8')
   await page.route('**/__test/recovery.js', route => route.fulfill({ contentType: 'text/javascript', body: source }))
@@ -84,26 +88,30 @@ export async function checkRecovery(page,base) {
   await page.evaluate(() => window.recovery.stop())
   console.log('Six transient refusals, one socket, byte-identical retries, one committed edit passed')
 
+  for (const batched of [false, true]) {
   let receipts = 0, consecutive = 0, longest = 0
-  await page.routeWebSocket('**/socket/window', socket => {
+  await page.routeWebSocket('**/socket/window' + batched, socket => {
     const upstream = socket.connectToServer()
     upstream.onMessage(text => {
       const frame = JSON.parse(text)
       if (frame.op === 'page') consecutive = 0
-      if (frame.op === 'ack') {
-        longest = Math.max(longest, ++consecutive)
-        if (++receipts === 6) { socket.close(); return }
+      const count = saved(frame)
+      if (count) {
+        longest = Math.max(longest, consecutive += count)
+        const before = receipts
+        receipts += count
+        if (before < 6 && receipts >= 6) { socket.close(); return }
       }
-      socket.send(text)
+      socket.send(greet(frame, text, batched))
     })
   })
-  await page.evaluate(async () => {
+  await page.evaluate(async batched => {
     const {createReplica} = await import('/__test/recovery.js')
     const replica = window.recovery = createReplica({
-      endpoint:'/socket',room:'window',key:'test',initial:[],reduce:(s,a) => [...s,a.pixels[1]]
+      endpoint:'/socket',room:'window' + batched,key:'test',initial:[],reduce:(s,a) => [...s,a.pixels[1]]
     })
     await replica.start()
-  })
+  }, batched)
   await page.waitForFunction(() => window.recovery.getSnapshot().status === 'synced')
   await page.evaluate(async () => {
     const replica = window.recovery
@@ -120,17 +128,17 @@ export async function checkRecovery(page,base) {
   assert.ok(longest > 8)
   assert.ok(receipts > 18)
   await page.evaluate(() => window.recovery.stop())
-  console.log('Confirmed edits without a page, interrupted batch and multi-page recovery passed')
+  console.log('Confirmed edits without a page, interrupted batch and multi-page recovery passed' + (batched ? ', in batches' : ''))
 
   let sinks = 0, gap = false
   consecutive = longest = 0
-  await page.routeWebSocket('**/socket/gap', socket => {
+  await page.routeWebSocket('**/socket/gap' + batched, socket => {
     const upstream = socket.connectToServer(), other = sinks++ === 0
     upstream.onMessage(async text => {
       const frame = JSON.parse(text)
       if (!other && gap) {
         if (frame.op === 'event' || frame.op === 'changed') return
-        if (frame.op === 'ack') longest = Math.max(longest, ++consecutive)
+        longest = Math.max(longest, consecutive += saved(frame))
         if (frame.op === 'page') {
           if (!consecutive) await page.evaluate(() => window.other.send({kind:'draw',pixels:[1,0]}).then(() => new Promise(resolve => {
             const check = () => window.other.getSnapshot().pending ? setTimeout(check, 5) : resolve()
@@ -139,13 +147,13 @@ export async function checkRecovery(page,base) {
           consecutive = 0
         }
       }
-      socket.send(text)
+      socket.send(greet(frame, text, batched))
     })
   })
-  await page.evaluate(async () => {
+  await page.evaluate(async batched => {
     const {createReplica} = await import('/__test/recovery.js')
     const open = async key => {
-      const replica = createReplica({endpoint:'/socket',room:'gap',key,initial:[],reduce:(s,a) => [...s,a.pixels[1]]})
+      const replica = createReplica({endpoint:'/socket',room:'gap' + batched,key,initial:[],reduce:(s,a) => [...s,a.pixels[1]]})
       await replica.start()
       await new Promise(resolve => {
         const check = () => replica.getSnapshot().status === 'synced' ? resolve() : setTimeout(check, 5)
@@ -157,14 +165,15 @@ export async function checkRecovery(page,base) {
     const replica = window.recovery = await open('test')
     replica.pause()
     for (let i=1;i<=12;i++) await replica.send({kind:'draw',pixels:[1,i]})
-  })
+  }, batched)
   gap = true
   await page.evaluate(() => window.recovery.resume())
   await page.waitForFunction(() => window.recovery.getSnapshot().status === 'synced' && window.recovery.getSnapshot().cursor === '13')
   assert.deepEqual(await page.evaluate(() => window.recovery.getSnapshot().value), Array.from({length:13},(_,i)=>i))
-  assert.equal(longest,8)
+  assert.equal(longest,batched ? 12 : 8)
   await page.evaluate(() => { window.recovery.stop(); window.other.stop() })
-  console.log('Bounded eight-receipt window behind a missing edit passed')
+  console.log('Bounded eight-receipt window behind a missing edit passed' + (batched ? ', in batches' : ''))
+  }
 
   let corrupt=true
   await page.routeWebSocket('**/socket/invalid-sequence', socket => {

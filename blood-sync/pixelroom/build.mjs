@@ -26,13 +26,15 @@ if(emitSkipped) throw Error(diagnostics.map(diagnostic=>ts.flattenDiagnosticMess
 await build({...config,entryPoints:['src/main.tsx'],external:['/inter.woff2'],outfile:'dist/app.js',jsx:'automatic',nodePaths:['./node_modules'],define:{'process.env.NODE_ENV':'"production"'}})
 copyFileSync('studio.html','dist/studio.html')
 await build({...config,entryPoints:['src/studio.tsx'],external:['/inter.woff2'],outdir:'dist',splitting:true,jsx:'automatic',nodePaths:['./node_modules'],define:{'process.env.NODE_ENV':'"production"'}})
+copyFileSync('pulse.html','dist/pulse.html')
+await build({...config,entryPoints:['src/pulse.ts'],external:['/inter.woff2'],outfile:'dist/pulse.js'})
 for(const name of readdirSync('dist')) if(/\.(js|css)$/.test(name)){
   const data=readFileSync(`dist/${name}`)
   writeFileSync(`dist/${name}.gz`,gzipSync(data,{level:9}))
   writeFileSync(`dist/${name}.br`,brotliCompressSync(data))
 }
 const sizes={}
-for(const path of ['../browser/dist/index.js','../browser/dist/react.js','dist/app.js','dist/app.css','dist/studio.js','dist/studio.css','dist/index.html','dist/inter.woff2']){
+for(const path of ['../browser/dist/index.js','../browser/dist/react.js','dist/app.js','dist/app.css','dist/studio.js','dist/studio.css','dist/pulse.js','dist/pulse.css','dist/index.html','dist/inter.woff2']){
   const data=readFileSync(path)
   sizes[path]={raw:data.length,gzip:gzipSync(data,{level:9}).length,brotli:brotliCompressSync(data).length}
 }

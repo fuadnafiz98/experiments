@@ -12,6 +12,9 @@ import { Sender, WebSocket, WebSocketServer } from 'ws'
 import { validNote } from '../sync/adapters/document.mjs'
 import { Rooms } from '../sync/adapters/rooms.mjs'
 import { binary, digest, gateway } from '../sync/adapters/service/gateway.mjs'
+import { snapshots } from '../sync/adapters/service/snapshots.mjs'
+import * as pulse from './pulse-rules.mjs'
+import { pulseSource } from './pulse-source.mjs'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 const cookieName = 'pixelroom'
@@ -74,6 +77,7 @@ function samePerson(value, person) {
 
 function validateAction(value, person, app) {
   if (!record(value)) return false
+  if (app === 'pulse') return pulse.validVote(value)
   if (app === 'notes') return Object.keys(value).length === 1 && validNote(binary(value.update, 24000))
   if (app === 'meadow') return Object.keys(value).length === 3 && value.team === person.avatar &&
     value.name === person.name && Number.isInteger(value.cell) && value.cell >= 0 && value.cell < 500
@@ -108,7 +112,7 @@ function validStroke(stroke) {
 }
 
 function validatePresence(value, person, app) {
-  if (!record(value)) return false
+  if (!record(value) || app === 'pulse') return false
   const { x, y, tab, stroke, ...identity } = value
   return samePerson(identity, person) && (app === 'socket' ? typeof tab === 'string' && /^[a-f0-9]{8}$/.test(tab) : tab === undefined) &&
     (stroke === undefined || (app === 'socket' && validStroke(stroke))) && ((x === null && y === null) ||
@@ -126,14 +130,21 @@ function validateFrame(data, room, generation, person, app) {
   if (frame.op === 'applied' && typeof frame.next === 'string' && cursorPattern.test(frame.next)) {
     return { ...envelope, next: frame.next }
   }
+  if (frame.op === 'watch') return envelope
   if (typeof frame.id !== 'string' || !roomPattern.test(frame.id)) throw Error('Invalid request ID')
   if (frame.op === 'pull' && typeof frame.after === 'string' && cursorPattern.test(frame.after)) {
-    return { ...envelope, id: frame.id, after: frame.after }
+    if (frame.schema !== undefined && !(typeof frame.schema === 'string' && roomPattern.test(frame.schema))) throw Error('Invalid schema')
+    return { ...envelope, id: frame.id, after: frame.after, ...frame.schema && { schema: frame.schema } }
   }
   if (frame.op === 'push') {
-    const packet = JSON.parse(decoder.decode(binary(frame.data)))
-    if (record(packet) && Object.keys(packet).length === 2 && packet.id === frame.id && validateAction(packet.action, person, app)) {
-      return { ...envelope, id: frame.id, data: frame.data }
+    const good = edit => {
+      if (!record(edit) || typeof edit.id !== 'string' || !roomPattern.test(edit.id)) return false
+      const packet = JSON.parse(decoder.decode(binary(edit.data)))
+      return record(packet) && Object.keys(packet).length === 2 && packet.id === edit.id && validateAction(packet.action, person, app)
+    }
+    const { more = [] } = frame
+    if (good(frame) && Array.isArray(more) && more.length < 32 && more.every(good)) {
+      return { ...envelope, id: frame.id, data: frame.data, ...more.length && { more: more.map(({ id, data }) => ({ id, data })) } }
     }
   }
   throw Error('Invalid request')
@@ -165,6 +176,8 @@ export async function startServer({
   publicOrigin = process.env.PUBLIC_ORIGIN ??
     (process.env.CODEX_PREVIEW_HOST ? `https://${process.env.CODEX_PREVIEW_HOST}` : undefined),
   visitorLimit = Number(process.env.VISITOR_LIMIT ?? 0),
+  feed = process.env.PULSE_FEED ?? 'wikipedia',
+  peopleLimit = 512,
 } = {}) {
   if (!Number.isInteger(visitorLimit) || visitorLimit < 0) throw Error('VISITOR_LIMIT must be a whole number')
   const visitors = new Map()
@@ -177,7 +190,7 @@ export async function startServer({
   const secret = await getSecret(dataDir)
   const versionOf = async name => digest(Buffer.concat(await Promise.all(['js', 'css'].map(kind => readFile(join(dist, `${name}.${kind}`)))))).slice(0, 16)
   const version = await versionOf('app')
-  const versions = { app: version, studio: await versionOf('studio') }
+  const versions = { app: version, studio: await versionOf('studio'), pulse: await versionOf('pulse') }
   const roomsDir = join(dataDir, 'rooms')
   const existing = await stat(roomsDir).then(() => true, error => {
     if (error.code === 'ENOENT') return false
@@ -185,15 +198,15 @@ export async function startServer({
   })
   const store = await Rooms.open(roomsDir, existing ? undefined : 1)
   store.supervise()
-  const upstream = gateway({ store, entries: [], capacity: 512, catchupBytes: 16384, relayed: () => true, early: { saved } })
+  const pulseTopic = digest(JSON.stringify(['pulse', 'world']))
+  const upstream = gateway({ store, entries: [], capacity: peopleLimit, catchupBytes: 16384, relayed: () => true, early: { saved },
+    snapshots: snapshots({ store, dir: join(dataDir, 'snapshots'), reducer: topic => topic === pulseTopic ? pulse : undefined }) })
   const peers = new WebSocketServer({ noServer: true, maxPayload: 90000, perMessageDeflate: false })
   const credentials = new Map()
   const staticCache = new Map()
   const tokenExpiry = Date.now() + 365 * 86400 * 1000
-  const syncPolicy = () => upstream.reload([...credentials.values()].map(({ entry }) => entry))
 
   const audiences = new Map()
-  let tidy
 
   function pack(text) {
     return Buffer.concat(Sender.frame(Buffer.from(text), { fin: true, mask: false, opcode: 1, rsv1: false }))
@@ -244,20 +257,22 @@ export async function startServer({
     if (!credential) {
       const entry = { hash: digest(randomBytes(32)), tenant: app === 'socket' ? 'pixelroom' : app, user: id, device: 'browser',
         rooms: [room], expires: tokenExpiry, write: true }
-      credential = { entry, connections: 0 }
+      credential = { entry, connections: 0, expiry: undefined }
       credentials.set(key, credential)
-      syncPolicy()
+      upstream.grant(entry)
     }
+    clearTimeout(credential.expiry)
     credential.connections++
     return {
       hash: credential.entry.hash,
       tenant: credential.entry.tenant,
       release() {
-        credential.connections--
-        if (!credential.connections) {
+        if (--credential.connections) return
+        // Edits already received are still saved, so the access outlives the tab for a moment.
+        credential.expiry = setTimeout(() => {
           credentials.delete(key)
-          tidy ??= setTimeout(() => { tidy = undefined; syncPolicy() }, 1000)
-        }
+          upstream.revoke(credential.entry.hash)
+        }, 1000)
       },
     }
   }
@@ -285,7 +300,7 @@ export async function startServer({
       return answer(res, 200, JSON.stringify({ version }), { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
     }
     if (url.pathname === '/health' && req.method === 'GET') return answer(res, store.healthy ? 200 : 503)
-    const path = url.pathname === '/' ? '/index.html' : url.pathname
+    const path = url.pathname === '/' ? '/index.html' : url.pathname === '/pulse' ? '/pulse.html' : url.pathname
     const contentType = mime.get(extname(path))
     if (!contentType || !/^\/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(path)) {
       return answer(res, 404)
@@ -299,7 +314,7 @@ export async function startServer({
       if (!file?.startsWith(`${dist}${sep}`) || !(await stat(file)).isFile()) return answer(res, 404)
       let body = await readFile(file)
       if (path.endsWith('.html')) {
-        body = Buffer.from(body.toString().replace(/"\/(app|studio)\.(js|css)"/g, (_, name, kind) => `"/${name}.${kind}?v=${versions[name]}"`))
+        body = Buffer.from(body.toString().replace(/"\/(app|studio|pulse)\.(js|css)"/g, (_, name, kind) => `"/${name}.${kind}?v=${versions[name]}"`))
         asset = { body, br: brotliCompressSync(body), gzip: gzipSync(body) }
       } else {
         const [br, gzip] = await Promise.all(['br', 'gz'].map(kind => readFile(`${file}.${kind}`).catch(() => undefined)))
@@ -310,7 +325,7 @@ export async function startServer({
     const accepted = (req.headers['accept-encoding'] ?? '').split(',').map(value => value.trim())
     const encoding = ['br', 'gzip'].find(name => asset[name] && accepted.includes(name))
     const body = encoding ? asset[encoding] : asset.body
-    const [, named] = path.match(/^\/(app|studio)\.(?:js|css)$/) ?? []
+    const [, named] = path.match(/^\/(app|studio|pulse)\.(?:js|css)$/) ?? []
     const lasting = /^\/(?:chunk|notes)-[A-Z0-9]{8}\.js$/.test(path) ||
       (named !== undefined && url.searchParams.get('v') === versions[named])
     const headers = { 'Content-Type': contentType, 'Content-Length': body.length,
@@ -320,18 +335,23 @@ export async function startServer({
     answer(res, 200, req.method === 'HEAD' ? undefined : body, headers)
   }
 
+  const source = feed === 'off' ? undefined : pulseSource({
+    mode: feed === 'wikipedia' ? feed : Number(feed),
+    watching: () => upstream.people('pulse', 'world').connections > 0,
+    show: values => upstream.stage('pulse', 'world', values),
+  })
   let heartbeat
   try {
     server.on('upgrade', (req, socket, head) => {
       socket.on('error', () => socket.destroy())
-      const match = req.url.match(/^\/(socket|notes|meadow)\/([A-Za-z0-9_-]{1,64})$/)
+      const match = req.url.match(/^\/(?:(socket|notes|meadow)\/([A-Za-z0-9_-]{1,64})|(pulse)\/(world))$/)?.filter(Boolean)
       const id = readIdentity(req, secret)
       const expectedOrigin = origin?.origin ?? `http://${req.headers.host}`
       if (!match) return rejectUpgrade(socket, '404 Not Found')
       if (!id || req.headers.origin !== expectedOrigin) {
         return rejectUpgrade(socket, '403 Forbidden')
       }
-      if (peers.clients.size >= 512) return rejectUpgrade(socket, '503 Service Unavailable')
+      if (peers.clients.size >= peopleLimit) return rejectUpgrade(socket, '503 Service Unavailable')
       const visitor = visitorLimit && visitorAddress(req)
       if (visitor) {
         const open = visitors.get(visitor) ?? 0
@@ -383,7 +403,8 @@ export async function startServer({
           if (client.bufferedAmount + text.length > 262144) client.terminate()
           else client.send(text, { binary: false }, error => { if (error) client.terminate() })
         }
-        link = upstream.attach(hash, room, { reply, close: () => client.terminate() })
+        link = upstream.attach(hash, room, { reply, close: () => client.terminate(),
+          raw: { buffered: () => client.bufferedAmount, write: packet => socket.write(packet) } })
         if (!link) { client.terminate(); return }
         client.on('message', (data, isBinary) => {
           try {
@@ -417,6 +438,7 @@ export async function startServer({
     await once(server, 'listening')
   } catch (error) {
     clearInterval(heartbeat)
+    source?.stop()
     peers.close()
     await upstream.stop()
     await store.close()
@@ -426,10 +448,12 @@ export async function startServer({
   let closing
   return {
     port: server.address().port,
+    stats: () => upstream.stats(),
     close() {
       closing ??= (async () => {
         clearInterval(heartbeat)
-        clearTimeout(tidy)
+        source?.stop()
+        for (const { expiry } of credentials.values()) clearTimeout(expiry)
         const closed = new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
         for (const client of peers.clients) client.terminate()
         peers.close()
