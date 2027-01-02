@@ -1,14 +1,15 @@
 # A multiplayer game in Blood and in Rust
 
-Does optimised Rust beat Blood on something harder than passing messages on? Optimised means safe here: the Rust program forbids `unsafe`. **In plain code yes, clearly. Once both are tuned it is level in the game itself, and Rust is 1 to 2% ahead as a whole server.** Measured on 1 January 2027, medians of five runs:
+Does optimised Rust beat Blood on something harder than passing messages on? Optimised means safe here: the Rust program forbids `unsafe`. **In plain code yes, clearly. Once both are tuned it is level in the game itself, and Rust is 1 to 3% ahead as a whole server.** Measured on 1 and 2 January 2027, medians of five runs:
 
 | | Blood takes longer than safe Rust by |
 | --- | ---: |
 | Plain code | 23 to 27% |
 | Tuned code | 0 to 1% |
 | Tuned code, compiled with a profile | level (1% slower spread out, 2% faster in a crowd) |
-| Whole server, per tick | 1 to 2% |
+| Whole server, per tick | 1 to 3% |
 | Whole server, CPU | 1 to 4% |
+| Whole server, memory | 0.6 to 0.7 MiB more, 10.1 against 9.4 with 6,000 players |
 
 On one core both keep 6,000 players at 30 ticks a second, and get back on schedule after being stopped for 100 ms. 6,600 is the edge for both.
 
@@ -28,26 +29,40 @@ An arena shooter with one authoritative server. Each tick it reads everyone's in
 
 | World | Players | Server | Tick p50, ms | Tick p99, ms | Own CPU per tick, ms | All CPU per tick, ms | Late p50, ms | Late p99, ms | Shutdown, ms | Memory, MiB |
 | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| spread | 2,000 | blood | 9.3 to 9.7 | 12.8 to 14.4 | 0.87 to 1.13 | 6.3 to 6.7 | 0.1 to 0.1 | 0.3 to 0.8 | 8 to 22 | 12.1 to 12.6 |
-| spread | 2,000 | rust | 9.0 to 9.6 | 11.7 to 14.1 | 0.87 to 0.93 | 6.2 to 6.7 | 0.1 to 0.1 | 0.1 to 0.4 | 8 to 17 | 12.5 to 12.6 |
-| spread | 4,000 | blood | 19.3 to 19.5 | 25.3 to 27.3 | 1.80 to 1.93 | 13.3 to 13.6 | 0.1 to 0.1 | 0.1 to 0.2 | 16 to 25 | 13.1 to 13.2 |
-| spread | 4,000 | rust | 18.8 to 19.3 | 23.8 to 31.6 | 1.67 to 1.87 | 12.9 to 13.6 | 0.1 to 0.1 | 0.1 to 0.7 | 14 to 28 | 12.6 to 12.6 |
-| spread | 6,000 | blood | 29.2 to 30.2 | 35.8 to 41.1 | 2.67 to 3.20 | 20.2 to 21.2 | 0.1 to 0.1 | 2.6 to 14.0 | 25 to 31 | 18.5 to 20.2 |
-| spread | 6,000 | rust | 28.8 to 29.9 | 35.2 to 48.1 | 2.73 to 2.87 | 19.7 to 21.0 | 0.1 to 0.1 | 3.2 to 41.1 | 25 to 32 | 12.6 to 12.6 |
-| spread | 6,600 | blood | 32.2 to 36.4 | 37.4 to 54.4 | 3.20 to 3.53 | 22.1 to 25.5 | 0.1 to 253.4 | 9.0 to 478.5 | 25 to 37 | 20.0 to 20.1 |
-| spread | 6,600 | rust | 31.6 to 32.6 | 36.9 to 53.2 | 3.00 to 3.20 | 21.7 to 23.0 | 0.1 to 127.8 | 5.8 to 150.7 | 28 to 33 | 12.6 to 12.6 |
-| frozen | 6,000 | blood | 29.0 to 29.6 | 38.2 to 52.4 | 2.73 to 3.13 | 20.3 to 20.8 | 0.1 to 0.1 | 94.5 to 97.7 | 26 to 31 | 18.5 to 18.6 |
-| frozen | 6,000 | rust | 28.7 to 29.3 | 35.8 to 38.4 | 2.73 to 2.87 | 19.7 to 20.4 | 0.1 to 0.1 | 94.2 to 96.6 | 24 to 32 | 12.6 to 12.6 |
-| crowd | 1,000 | blood | 5.4 to 5.6 | 6.6 to 8.9 | 1.00 to 1.07 | 4.0 to 4.1 | 0.1 to 0.2 | 0.3 to 0.5 | 12 to 21 | 12.6 to 12.6 |
-| crowd | 1,000 | rust | 5.3 to 5.7 | 6.8 to 9.2 | 0.87 to 1.07 | 3.9 to 4.3 | 0.1 to 0.2 | 0.1 to 0.8 | 9 to 18 | 12.6 to 12.6 |
-| crowd | 2,000 | blood | 11.4 to 11.6 | 12.7 to 16.9 | 2.13 to 2.40 | 8.4 to 8.6 | 0.1 to 0.1 | 0.1 to 0.3 | 8 to 20 | 12.6 to 12.6 |
-| crowd | 2,000 | rust | 11.3 to 11.5 | 13.5 to 15.7 | 2.00 to 2.20 | 8.3 to 8.4 | 0.1 to 0.1 | 0.1 to 0.3 | 15 to 19 | 12.6 to 12.6 |
-| crowd | 4,000 | blood | 23.5 to 23.9 | 28.2 to 31.5 | 4.60 to 5.00 | 17.3 to 17.8 | 0.1 to 0.1 | 0.1 to 0.1 | 17 to 24 | 15.5 to 15.8 |
-| crowd | 4,000 | rust | 23.1 to 23.7 | 27.8 to 34.1 | 4.47 to 4.73 | 17.1 to 17.7 | 0.1 to 0.1 | 0.1 to 0.8 | 18 to 27 | 12.6 to 12.6 |
+| spread | 2,000 | blood | 9.2 to 9.6 | 11.9 to 14.5 | 0.87 to 1.07 | 6.4 to 6.9 | 0.1 to 0.1 | 0.1 to 0.3 | 7 to 20 | 5.2 to 5.2 |
+| spread | 2,000 | rust | 8.9 to 9.4 | 10.8 to 14.8 | 0.67 to 0.93 | 6.3 to 6.5 | 0.1 to 0.1 | 0.1 to 0.6 | 9 to 19 | 4.5 to 4.6 |
+| spread | 4,000 | blood | 19.1 to 19.5 | 25.7 to 28.0 | 1.93 to 2.13 | 13.3 to 13.7 | 0.1 to 0.1 | 0.1 to 1.5 | 13 to 29 | 7.6 to 7.6 |
+| spread | 4,000 | rust | 18.7 to 19.1 | 23.3 to 32.8 | 1.73 to 1.93 | 12.9 to 13.9 | 0.1 to 0.1 | 0.1 to 1.0 | 13 to 27 | 7.0 to 7.1 |
+| spread | 6,000 | blood | 29.2 to 29.8 | 35.2 to 40.6 | 2.87 to 3.13 | 20.2 to 20.7 | 0.1 to 0.1 | 1.9 to 10.9 | 23 to 35 | 10.0 to 10.1 |
+| spread | 6,000 | rust | 28.3 to 29.5 | 35.1 to 43.5 | 2.47 to 2.87 | 19.4 to 20.7 | 0.1 to 0.1 | 1.9 to 42.5 | 20 to 30 | 9.4 to 9.5 |
+| spread | 6,600 | blood | 31.8 to 33.8 | 39.1 to 45.7 | 3.20 to 3.47 | 22.1 to 24.3 | 0.1 to 103.1 | 7.5 to 283.3 | 21 to 30 | 10.8 to 10.8 |
+| spread | 6,600 | rust | 31.1 to 32.3 | 35.4 to 41.3 | 2.73 to 3.00 | 21.1 to 22.4 | 0.1 to 23.2 | 6.5 to 52.2 | 24 to 37 | 10.1 to 10.2 |
+| frozen | 6,000 | blood | 29.0 to 30.1 | 36.1 to 50.4 | 2.87 to 3.20 | 20.0 to 21.3 | 0.1 to 0.8 | 94.2 to 97.0 | 19 to 32 | 10.0 to 10.1 |
+| frozen | 6,000 | rust | 28.4 to 29.6 | 35.4 to 45.5 | 2.40 to 2.73 | 19.5 to 20.6 | 0.1 to 0.1 | 94.1 to 103.8 | 26 to 27 | 9.4 to 9.5 |
+| crowd | 1,000 | blood | 5.5 to 5.6 | 6.5 to 7.9 | 0.93 to 1.07 | 3.9 to 4.1 | 0.1 to 0.2 | 0.3 to 0.7 | 14 to 20 | 3.9 to 3.9 |
+| crowd | 1,000 | rust | 5.2 to 5.5 | 6.8 to 9.0 | 0.87 to 1.00 | 3.9 to 4.1 | 0.1 to 0.3 | 0.4 to 1.0 | 6 to 15 | 3.3 to 3.4 |
+| crowd | 2,000 | blood | 11.4 to 11.6 | 12.6 to 19.6 | 2.20 to 2.40 | 8.3 to 8.7 | 0.1 to 0.1 | 0.1 to 0.7 | 9 to 22 | 5.1 to 5.1 |
+| crowd | 2,000 | rust | 11.1 to 11.4 | 14.1 to 19.7 | 2.00 to 2.27 | 8.2 to 8.6 | 0.1 to 0.1 | 0.3 to 0.7 | 8 to 18 | 4.5 to 4.5 |
+| crowd | 4,000 | blood | 23.3 to 23.8 | 26.8 to 31.9 | 4.67 to 5.07 | 17.1 to 17.9 | 0.1 to 0.1 | 0.1 to 0.2 | 23 to 27 | 7.5 to 7.5 |
+| crowd | 4,000 | rust | 22.6 to 23.3 | 28.4 to 29.4 | 4.27 to 4.47 | 16.7 to 17.3 | 0.1 to 0.1 | 0.1 to 0.2 | 18 to 28 | 6.9 to 6.9 |
 
 - **Late** is how far behind schedule a tick started.
 - **Shutdown** is CPU after the last tick.
+- **Memory** is the peak the kernel counted for the server. Earlier tables used `ru_maxrss`, which starts at the size of the Python script that launches the server, about 12 MiB, and so hid how small the servers were.
 - These numbers do not compare with the ones here before. The players used to be woken for every frame, about 5,000 times a tick, and the server paid for it, which it would not over a network. They now look once a millisecond.
+
+### Where the memory went
+
+With 6,000 players Blood used 19.8 MiB and Rust 11.3. In single runs, step by step:
+
+| Change | Blood, MiB | Rust, MiB |
+| --- | ---: | ---: |
+| Before | 19.8 | 11.3 |
+| One receive buffer for everyone instead of 1 KB each. Rust had this already | 13.6 to 15.5 | |
+| What each player knows is allocated once at its full size, not grown by doubling. Rust had this already | 12.4 | |
+| One send buffer for everyone. A player keeps only what did not fit | 10.1 | 9.4 |
+
+The 0.6 MiB that is left does not grow with the players. Half of it is the larger program file.
 
 ### Why both fell behind at 6,000
 

@@ -10,7 +10,8 @@ const FULL: usize = 65536;
 /// Linux acknowledges every input on its own. That costs about 13 ms a tick with 6,000 players, which keeps a slow server slow.
 const SLOW: Duration = Duration::from_millis(36);
 
-struct Conn { stream: TcpStream, open: bool, rest: [u8; 4], kept: usize, out: Vec<u8> }
+/// `unsent` is what did not fit last time.
+struct Conn { stream: TcpStream, open: bool, rest: [u8; 4], kept: usize, unsent: Vec<u8> }
 
 impl Conn {
     /// The last whole input that has arrived.
@@ -39,17 +40,18 @@ impl Conn {
     }
 
     /// Writes what fits. The rest goes out with the next tick.
-    fn tell(&mut self) {
+    fn tell(&mut self, out: &[u8]) {
         let mut from = 0;
-        while from < self.out.len() {
-            match self.stream.write(&self.out[from..]) {
+        while from < out.len() {
+            match self.stream.write(&out[from..]) {
                 Ok(size) => from += size,
                 Err(e) if e.kind() == ErrorKind::WouldBlock => break,
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
                 Err(_) => { self.open = false; break }
             }
         }
-        self.out.drain(..from);
+        self.unsent.clear();
+        self.unsent.extend_from_slice(&out[from..]);
     }
 }
 
@@ -59,12 +61,13 @@ pub fn serve(port: u16, players: usize, grid: i32, hz: u64, ticks: usize) {
     let mut sight = Sight::new(players);
     let mut inputs = vec![Input::default(); players];
     let mut clients = vec![Known::default(); players];
+    let mut out = Vec::new();
     println!("ready");
     let mut conns: Vec<Conn> = (0..players).map(|_| {
         let (stream, _) = listener.accept().unwrap();
         stream.set_nodelay(true).unwrap();
         stream.set_nonblocking(true).unwrap();
-        Conn { stream, open: true, rest: [0; 4], kept: 0, out: Vec::new() }
+        Conn { stream, open: true, rest: [0; 4], kept: 0, unsent: Vec::new() }
     }).collect();
     println!("play");
 
@@ -84,8 +87,10 @@ pub fn serve(port: u16, players: usize, grid: i32, hz: u64, ticks: usize) {
         world.look(&mut sight);
         for (i, (conn, client)) in conns.iter_mut().zip(&mut clients).enumerate() {
             if !conn.open { continue }
-            if conn.out.len() > FULL { skipped += 1 } else { world.view_fast(&mut sight, i, client, &mut conn.out) }
-            conn.tell();
+            out.clear();
+            out.extend_from_slice(&conn.unsent);
+            if out.len() > FULL { skipped += 1 } else { world.view_fast(&mut sight, i, client, &mut out) }
+            conn.tell(&out);
         }
         work.push(now.elapsed().as_micros());
         due += period;

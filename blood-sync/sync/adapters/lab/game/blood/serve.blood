@@ -16,49 +16,56 @@ priv struct Conn {
     fd: std.os.Fd
     open: bool = true
     rest: std.bytes.Bytes = std.bytes.Bytes.new()
-    out: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// What did not fit last time.
+    unsent: std.bytes.Bytes = std.bytes.Bytes.new()
 }
 
-/// The last whole input that has arrived.
-priv fn hear(mut conn: Conn, mut input: Input) needs { std.sys.Net } {
+/// The last whole input that has arrived. `heard` is shared by every player, who only keeps the start of an unfinished input.
+priv fn hear(mut conn: Conn, mut heard: std.bytes.Bytes, mut input: Input) needs { std.sys.Net } {
+    heard.clear()
+    heard.push_bytes(conn.rest.view_of())
+    conn.rest.clear()
     while conn.open {
-        let size = std.sys.Net.recv_upto(conn.fd, mut conn.rest, READ) catch {
+        let size = std.sys.Net.recv_upto(conn.fd, mut heard, READ) catch {
             std.sys.IoError { kind, .. } => {
                 if kind != .WouldBlock { conn.open = false }
-                return
+                break
             }
         }
         if size == 0 { conn.open = false }
-        let whole = conn.rest.len() & ~3
+        let whole = heard.len() & ~3
         if whole > 0 {
-            let b = conn.rest.view_of()
+            let b = heard.view_of()
             input = Input { dx: b[whole - 4].to_i8(), dy: b[whole - 3].to_i8(), aim: b[whole - 2], fire: b[whole - 1] }
-            conn.rest.consume(whole)
+            heard.consume(whole)
         }
-        if size < READ { return }
+        if size < READ { break }
     }
+    if heard.len() > 0 { conn.rest.push_bytes(heard.view_of()) }
 }
 
 /// Writes what fits. The rest goes out with the next tick.
-priv fn tell(mut conn: Conn) needs { std.sys.Net } {
+priv fn tell(mut conn: Conn, out: std.bytes.Bytes) needs { std.sys.Net } {
     let from: u64 = 0
-    while from < conn.out.len() {
-        from += std.sys.Net.send_from(conn.fd, conn.out, from) catch {
+    while from < out.len() {
+        from += std.sys.Net.send_from(conn.fd, out, from) catch {
             std.sys.IoError { kind, .. } => {
                 if kind != .WouldBlock { conn.open = false }
                 break
             }
         }
     }
-    conn.out.consume(from)
+    conn.unsent.clear()
+    if from < out.len() { conn.unsent.push_bytes(out.view_of()[from..out.len()]) }
 }
 
 fn play(listener: std.os.Fd, mut conns: Vec<Conn>, players: u64, grid: i32, hz: u64, ticks: u64) needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.os.Libc } fails { std.sys.IoError } {
     let world = World.new(players, grid)
     let sight = Sight.new(players)
     let inputs: Vec<Input> = Vec.filled(players, Input {})
-    let clients: Vec<Known> = []
-    for _ in 0..players { clients.push(Known {}) }
+    let clients: Vec<Known> = Vec.filled(players, Known {})
+    let heard = std.bytes.Bytes.with_capacity(READ + 4)
+    let out = std.bytes.Bytes.new()
     std.sys.Stdio.write_out(b"ready\n")?
     for _ in 0..players { conns.push(Conn { fd: std.sys.Net.accept_nonblocking(listener)? }) }
     std.sys.Stdio.write_out(b"play\n")?
@@ -79,13 +86,15 @@ fn play(listener: std.os.Fd, mut conns: Vec<Conn>, players: u64, grid: i32, hz: 
             for conn in conns { let _ = std.os.set_option(conn.fd, std.os.IPPROTO_TCP, TCP_QUICKACK, 0) ?? () }
         }
         last = now
-        for i in 0..players { hear(mut conns[i], mut inputs[i]) }
+        for i in 0..players { hear(mut conns[i], mut heard, mut inputs[i]) }
         world.step(inputs)
         world.look(mut sight)
         for i in 0..players {
             if !conns[i].open { continue }
-            if conns[i].out.len() > FULL { skipped += 1 } else { world.view_fast(mut sight, i, mut clients[i], mut conns[i].out) }
-            tell(mut conns[i])
+            out.clear()
+            out.push_bytes(conns[i].unsent.view_of())
+            if out.len() > FULL { skipped += 1 } else { world.view_fast(mut sight, i, mut clients[i], mut out) }
+            tell(mut conns[i], out)
         }
         work.push(std.perf.now_ns() - now)
         due += period
@@ -100,7 +109,7 @@ fn play(listener: std.os.Fd, mut conns: Vec<Conn>, players: u64, grid: i32, hz: 
 fn serve(port: u64, players: u64, grid: i32, hz: u64, ticks: u64) needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.os.Libc } fails { std.sys.IoError } {
     let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(port.to_u16()), std.sys.ListenOptions { backlog: 1024 })?
     defer std.sys.Net.close_quiet(move listener)
-    let conns: Vec<Conn> = []
+    let conns: Vec<Conn> = Vec.with_capacity(players)
     let played = (try play(listener, mut conns, players, grid, hz, ticks))
     for conn in move conns { std.sys.Net.close_quiet(conn.fd) }
     played?
